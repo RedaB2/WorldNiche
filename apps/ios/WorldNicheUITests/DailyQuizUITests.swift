@@ -16,13 +16,14 @@ final class DailyQuizUITests: XCTestCase {
         let response = ProcessInfo.processInfo.environment["WORLDNICHE_REMINDER_PERMISSION"]
         try XCTSkipUnless(response == "allow" || response == "deny", "Select allow or deny on a fresh simulator.")
         let app = XCUIApplication()
-        let offer = app.alerts["Daily quiz reminder?"]
+        let offer = app.staticTexts["Daily quiz reminder?"]
         let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
         let permission = springboard.alerts.firstMatch
 
         launchReminderFixture(app, choice: "fresh")
         XCTAssertTrue(offer.waitForExistence(timeout: 12))
-        offer.buttons["No thanks"].tap()
+        XCTAssertTrue(app.buttons["No thanks"].isHittable)
+        app.buttons["No thanks"].tap()
         XCTAssertEqual(openReminderSettings(app).value as? String, "0")
         XCTAssertFalse(permission.exists)
         app.terminate()
@@ -32,7 +33,8 @@ final class DailyQuizUITests: XCTestCase {
         app.terminate()
         launchReminderFixture(app, choice: "fresh")
         XCTAssertTrue(offer.waitForExistence(timeout: 12))
-        offer.buttons["Remind me"].tap()
+        XCTAssertTrue(app.buttons["Remind me"].isHittable)
+        app.buttons["Remind me"].tap()
         XCTAssertTrue(permission.waitForExistence(timeout: 12), "Expected iOS to request notification permission.")
         XCTAssertTrue(permission.staticTexts.containing(NSPredicate(format: "label CONTAINS[c] 'notifications'")).firstMatch.exists)
         let allow = response == "allow"
@@ -70,7 +72,7 @@ final class DailyQuizUITests: XCTestCase {
     private func openReminderSettings(_ app: XCUIApplication) -> XCUIElement {
         let profile = app.buttons.matching(NSPredicate(format: "label == %@", "Profile")).firstMatch
         XCTAssertTrue(profile.waitForExistence(timeout: 10))
-        XCTAssertFalse(app.alerts["Daily quiz reminder?"].exists)
+        XCTAssertFalse(app.staticTexts["Daily quiz reminder?"].exists)
         profile.tap()
         let settings = app.buttons["profileSettings"]
         XCTAssertTrue(settings.waitForExistence(timeout: 10))

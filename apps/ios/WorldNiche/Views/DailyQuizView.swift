@@ -148,6 +148,46 @@ struct QuizStreakView: View {
     }
 }
 
+struct QuizReminderOffer: View {
+    let enable: () -> Void
+    let decline: () -> Void
+    @AccessibilityFocusState private var titleFocused: Bool
+
+    var body: some View {
+        ZStack {
+            Color.black.opacity(0.35).ignoresSafeArea()
+            ViewThatFits(in: .vertical) {
+                card
+                ScrollView { card }
+            }
+            .padding()
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityAddTraits(.isModal)
+        .accessibilityAction(.escape, decline)
+        .onAppear { titleFocused = true }
+    }
+
+    private var card: some View {
+        VStack(spacing: 16) {
+            Text("Daily quiz reminder?")
+                .font(.headline)
+                .accessibilityAddTraits(.isHeader)
+                .accessibilityFocused($titleFocused)
+            Text("Get a notification around 7 p.m. on days you haven’t answered the quiz. You can turn this off in Profile settings.")
+                .font(.subheadline)
+            Button.haptic("Remind me", action: enable)
+                .buttonStyle(.borderedProminent)
+            Button.haptic("No thanks", role: .cancel, action: decline)
+                .buttonStyle(.bordered)
+        }
+        .multilineTextAlignment(.center)
+        .fixedSize(horizontal: false, vertical: true)
+        .editorialCard()
+        .frame(maxWidth: 360)
+    }
+}
+
 struct QuizReminderSettings: View {
     @Environment(SocialStore.self) private var social
     @Environment(\.openURL) private var openURL
