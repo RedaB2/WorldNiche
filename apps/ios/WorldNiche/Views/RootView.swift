@@ -8,14 +8,14 @@ struct RootView: View {
     @State private var introResolved = false
     @State private var presentsIntro = false
     @State private var presentsIntroSignIn = false
-    @State private var showReminderOffer = false
     @State private var notificationQuiz = false
     @State private var notificationNavigationID = 0
     private let introProgress = IntroProgress.appProgress()
     private let notifications = QuizNotifications.shared
 
     private var shouldPresentReminderOffer: Bool {
-        introResolved && notifications.presentsReminderOffer && !social.presentsInvitation && !presentsIntroSignIn
+        introResolved && notifications.presentsReminderOffer && !social.deletionPending
+            && !social.presentsInvitation && !presentsIntroSignIn && !notificationQuiz
     }
 
     var body: some View {
@@ -39,17 +39,19 @@ struct RootView: View {
                 .id(notificationNavigationID)
             }
         }
+        .disabled(shouldPresentReminderOffer)
+        .accessibilityHidden(shouldPresentReminderOffer)
+        .overlay {
+            if shouldPresentReminderOffer {
+                QuizReminderOffer(
+                    enable: { Task { await notifications.setEnabled(true, social: social) } },
+                    decline: { notifications.clearPreference() }
+                )
+            }
+        }
         .task(id: scenePhase) {
-            if scenePhase == .active { await notifications.refresh(social) }
-        }
-        .onChange(of: shouldPresentReminderOffer, initial: true) { _, shouldPresent in
-            showReminderOffer = shouldPresent
-        }
-        .alert("Daily quiz reminder?", isPresented: $showReminderOffer) {
-            Button("Remind me") { Task { await notifications.setEnabled(true, social: social) } }
-            Button("No thanks", role: .cancel) { notifications.clearPreference() }
-        } message: {
-            Text("Get a notification around 7 p.m. on days you haven’t answered the quiz. You can turn this off in Profile settings.")
+            // A newly attached scene can still be inactive on its first appearance.
+            if scenePhase != .background { await notifications.refresh(social) }
         }
         .onChange(of: notifications.openQuiz, initial: true) { _, request in
             if request != nil {
