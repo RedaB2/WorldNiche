@@ -1,4 +1,5 @@
 import XCTest
+import UserNotifications
 
 final class DailyQuizUITests: XCTestCase {
     override func setUpWithError() throws { continueAfterFailure = false }
@@ -15,6 +16,14 @@ final class DailyQuizUITests: XCTestCase {
         // XCTest cannot reset notification authorization. The release check selects a fresh simulator.
         let response = ProcessInfo.processInfo.environment["WORLDNICHE_REMINDER_PERMISSION"]
         try XCTSkipUnless(response == "allow" || response == "deny", "Select allow or deny on a fresh simulator.")
+        // A booted simulator can run apps before SpringBoard finishes loading notification providers.
+        // Read the test runner's settings so WorldNiche still starts with untouched permission state.
+        let notificationService = expectation(description: "The simulator notification service responds")
+        UNUserNotificationCenter.current().getNotificationSettings { _ in notificationService.fulfill() }
+        guard XCTWaiter.wait(for: [notificationService], timeout: 480) == .completed else {
+            XCTFail("The simulator notification service did not initialize before the permission test.")
+            return
+        }
         let app = XCUIApplication()
         let offer = app.staticTexts["Daily quiz reminder?"]
         let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
