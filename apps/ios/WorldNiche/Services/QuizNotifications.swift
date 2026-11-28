@@ -39,7 +39,13 @@ final class QuizNotifications {
 
     func refresh(_ social: SocialStore) async {
         self.social = social
-        guard social.api != nil else { return }
+        guard social.api != nil, !working else { return }
+        if preference == nil {
+            // The in-app offer needs only the saved choice. Ask iOS when the user opts in.
+            presentsReminderOffer = !social.deletionPending
+            await synchronize()
+            return
+        }
         let settings = await center.notificationSettings()
         guard !Task.isCancelled, !working else { return }
         blocked = settings.authorizationStatus == .denied
@@ -48,8 +54,7 @@ final class QuizNotifications {
         } else if enabled && !social.deletionPending && [.authorized, .provisional, .ephemeral].contains(settings.authorizationStatus) {
             UIApplication.shared.registerForRemoteNotifications()
         }
-        let needsPermission = settings.authorizationStatus == .notDetermined && preference != false
-        presentsReminderOffer = !social.deletionPending && (preference == nil || needsPermission)
+        presentsReminderOffer = !social.deletionPending && enabled && settings.authorizationStatus == .notDetermined
         await synchronize()
     }
 
