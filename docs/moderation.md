@@ -77,3 +77,27 @@ Run `node --test backend/tests/moderate_profile.mjs` for isolated Edge-handler t
 `backend/tests/hosted_social.mjs --live --project-ref PROJECT` creates three disposable accounts through admin-generated links, sends no emails, exercises normal authenticated APIs, and cleans up only the exact accounts created in that run. Keys come from process environment; `WORLDNICHE_TEST_PHOTO` points to a harmless JPEG. Never use a person's account. Actual Apple revocation requires a separate consenting Apple test identity.
 
 `backend/tests/hosted_moderation.mjs --live --project-ref PROJECT --cooldown` exercises the deployed provider and scheduled recovery with four disposable identities. It requires explicitly supplied credentials and a harmless JPEG, never sends email, and verifies cleanup in its final step. Use `--dry-run` without live credentials to inspect its planned scenarios.
+
+## Travel reviews on the travel branch
+
+Migration `20261211000200_travel_reviews.sql` adds a human queue separate from profile consent and automatic profile checks. The migration and queue are local development changes. Before any authorized rollout, arrange operator coverage for this queue, review the customer disclosures and refresh the existing retention job from `backend/supabase/maintenance.sql` to cover resolved travel reports.
+
+Each account can review a country once, linked to its own synced, self-reported visit. The app shows the traveler’s selected rating, trip type, highlight and optional year and cost after publication. It does not display a profile name, photo or exact trip date. Free-form tips stay private until approved. A new edit gets a new revision and requires a fresh decision. The profile moderation worker receives no review or journal content.
+
+In the protected database SQL editor, check pending tips and reports with this query.
+
+```sql
+select * from wn_private.travel_review_queue
+order by coalesce(created_at,published_at),revision limit 100;
+```
+
+Use `wn_private.moderate_travel_review(revision, action)` with the exact UUID you inspected. The SQL editor needs the database owner's privileges. Never expose this function or queue in the app.
+
+| Action | Result |
+| --- | --- |
+| `approve_tip` | Publish the exact pending tip. |
+| `reject_tip` | Keep the tip private and prompt the owner to revise it. |
+| `remove` | Delete the current revision if present and resolve its reports. |
+| `dismiss_reports` | Resolve that revision’s reports and lift its moderation hold. |
+
+A report hides the revision for its reporter. Three distinct unresolved reports hide it for everyone else. Reports retain the visible review snapshot across edits for operator review. A stale decision never applies to a newer revision. For repeat violations use the existing account restriction workflow. A block also removes the friendship and its in-app postcards. Account deletion cascades to contributions and related reports. The updated retention job drops reports resolved more than 90 days ago.
