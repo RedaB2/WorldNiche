@@ -1,0 +1,46 @@
+# Travel journal and Passport
+
+This branch adds native travel features and four database migrations. The submitted app and hosted services remain unchanged. See [deployment](deployment.md) for the existing release process.
+
+## Local setup
+
+The checked-in app configuration runs in guest mode. Xcode 27 builds the app from `apps/ios/WorldNiche.xcodeproj`. Use the WorldNiche scheme. No signing keys, live login or AI credentials are needed for synthetic tests.
+
+The local PostgreSQL harness applies the existing ten migrations through `20261125011621_quiz_reminders.sql`, then these files in order from [backend/supabase/migrations](../backend/supabase/migrations).
+
+| Migration | Adds |
+| --- | --- |
+| `20261211000100_travel_visits.sql` | Owner-only visits, revisioned sync, private country rankings and export |
+| `20261211000200_travel_reviews.sql` | Country reviews, recommendation signals, reporting and a human moderation queue |
+| `20261211000300_travel_photos.sql` | Private photo storage, transfer and deletion |
+| `20261211000400_friend_postcards.sql` | Individual, revocable postcards between friends |
+
+Run these checks from the repository root. The backend suite creates a disposable local database. Never run its bootstrap or fixtures against a hosted project.
+
+```sh
+bash scripts/check.sh private
+bash scripts/check.sh swift
+bash scripts/check.sh backend
+```
+
+## What counts
+
+Reading, bookmarks, country notes and shared exploration keep their existing meaning. Only **Log visit** adds travel. Every return creates a separate visit. Passport groups visits into country stamps and counts only dated entries in each year. A duration contributes only when entered. Changing the country of a saved visit requires logging a new visit and removing the old one.
+
+Each guest or account has a separate protected local log. Signing in leaves guest data on the device. Saves commit the visit and pending change together before the editor closes. The service checks the live session and expected owner on each request. Sync retries on another save, opening Journal, returning to the app or tapping **Sync**. A fresh signed-in installation restores acknowledged changes in pages. Guest visits, unsynced changes, conflict drafts and suggestion preferences cannot be restored from the server.
+
+Concurrent edits retain a private draft under **Journal → Compare edits**. A deleted visit leaves a marker without the country or trip details. A stale edit cannot bring it back. If another device deletes a visit while this device has pending photo additions, those photos stay in the private conflict until you recover or discard them. Only an explicit **Save as new visit** creates a replacement. Deleting a visit also removes its linked review, photos and friend postcards when the deletion syncs. Signing out retains the local workspace for the same account. Clearing device data or completing account deletion removes all local workspaces.
+
+## Privacy and sharing
+
+- **Photos** supports eight private images per visit. The app re-encodes selected images without source metadata, up to 1,600 pixels and 768 KiB per JPEG. The originals stay in Photos. Photo transfer has a separate progress state. Account JSON exports exclude album image bytes.
+- **Share totals** previews the period and counts. **Make a postcard** renders a single image with the selected country, up to three chosen photos, an optional date and a new greeting. Sharing outside the app creates copies the app cannot revoke.
+- **Share with friends** requires the sender’s sharing preference and a selected friend. The recipient sees the country and any explicitly selected year or highlights. Revoke from **Journal → Postcards → Sent**. Opting out, blocking, ending the friendship or a community restriction revokes access. Restoring the friendship or account does not restore previous postcards.
+- **Reviews** are self-reported. One synced visit supports one review per account and country. Publishing is a separate action, independent of exploration sharing. Signed-in readers see the selected trip details without a profile name or photo. Free text requires human approval on each revision. See [moderation](moderation.md#travel-reviews-on-the-travel-branch).
+- **Where next?** starts with rotating ideas. Opting in uses device-local preferences, private rankings, trip highlights, ratings and feedback. Budget signals require at least three recent cost reports and a two-thirds majority to influence order. They describe traveler impressions. On supported devices Apple Intelligence can choose a sourced story from the shortlist. The local list works offline. Notes, cities, exact dates and photos stay out of recommendation inputs.
+
+## QA and rollout limits
+
+Run `WorldNicheUITests/TravelUITests` with the existing regression suites on a phone and an unfolded Duo. Inspect the empty guest log, repeat visits, rankings, photo and share previews, yearly Passport, recommendations and review controls. Synthetic Swift tests exercise lost acknowledgements, offline changes, account expiry, account switching and reinstall. Database tests independently check grants, moderation, privacy, pagination and deletion cascades.
+
+Simulator fixtures use intercepted responses. They do not exercise hosted Auth, a real Apple account, device model availability or production operations. Before an authorized rollout, review privacy disclosures, plan review queue coverage and assess photo storage capacity. The updated retention schedule in `backend/supabase/maintenance.sql` is a separate operational change. No new Edge Function or paid AI service is required.

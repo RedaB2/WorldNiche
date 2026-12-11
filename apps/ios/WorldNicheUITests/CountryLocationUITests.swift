@@ -103,7 +103,7 @@ final class CountryLocationUITests: XCTestCase {
             app.launchArguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXL"]
         }
         app.launch()
-        let atlas = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "Atlas")).firstMatch
+        let atlas = app.buttons["countrySearch"]
         XCTAssertTrue(atlas.waitForExistence(timeout: 10))
         atlas.tap()
         return app

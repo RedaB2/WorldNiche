@@ -179,8 +179,8 @@ final class GlobeInteractionUITests: XCTestCase {
         app.buttons["Close"].firstMatch.tap()
         XCTAssertEqual(globe.value as? String, "100% zoom")
         expectCountry("Spain", app: app)
-        let journal = app.tabBars.buttons["Journal"]
-        (journal.exists ? journal : app.buttons["Journal"].firstMatch).tap()
+        app.buttons["openSaved"].tap()
+        app.buttons["Explored"].tap()
         XCTAssertTrue(app.staticTexts["1"].waitForExistence(timeout: 4), "Only the pre-existing fixture country should be explored")
     }
 

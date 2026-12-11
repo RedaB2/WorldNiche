@@ -18,6 +18,9 @@ struct CountryDetailView: View {
     @State private var musicRequestID = UUID()
     @State private var musicRefreshID = 0
     @State private var showCompanion = false
+    @State private var showVisit = false
+    @State private var showReviews = false
+    @State private var showNote = false
     @State private var refreshID = 0
     private static let feedService = DiscoveryFeedService()
 
@@ -104,6 +107,14 @@ struct CountryDetailView: View {
                 .buttonBorderShape(.capsule)
                 .accessibilityIdentifier("askNiche")
                 .padding(.horizontal, 24).padding(.bottom, 8)
+            }
+            .sheet(isPresented: $showVisit) { VisitEditor(country: country) }
+            .sheet(isPresented: $showReviews) { CountryReviewsView(country: country) }
+            .sheet(isPresented: $showNote) { JournalNoteView(country: country) }
+            .onChange(of: social.travel.owner) {
+                showVisit = false
+                showReviews = false
+                showNote = false
             }
             .sheet(isPresented: $showCompanion) {
                 CompanionView(country: country, fact: displayedFact, music: music)
@@ -235,6 +246,7 @@ struct CountryDetailView: View {
                 .scaledFont(size: 48, weight: .regular, design: .serif)
                 .tracking(-2).foregroundStyle(Palette.pine)
                 .accessibilityIdentifier("countryTitle")
+            travelActions
             Text(country.overview)
                 .scaledFont(size: 16).lineSpacing(5).foregroundStyle(Palette.pine)
                 .fixedSize(horizontal: false, vertical: true)
@@ -254,6 +266,33 @@ struct CountryDetailView: View {
             countryLocation
             Rectangle().fill(Palette.line).frame(height: 1).padding(.top, 8)
         }
+    }
+
+    private var travelActions: some View {
+        let count = social.travel.visits.lazy.filter { $0.countryId == country.id }.count
+        let note = journal.note(for: country.id)
+        return VStack(alignment: .leading, spacing: 6) {
+            if count > 0 {
+                Label(count == 1 ? "1 visit" : "\(count) visits", systemImage: "checkmark.seal.fill")
+                    .foregroundStyle(Palette.clay).font(.footnote.weight(.semibold))
+                    .accessibilityIdentifier("countryVisitCount")
+            }
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 12) { actions(hasVisited: count > 0, hasNote: !note.isEmpty) }.fixedSize(horizontal: true, vertical: false)
+                VStack(alignment: .leading, spacing: 6) { actions(hasVisited: count > 0, hasNote: !note.isEmpty) }
+            }
+        }.font(.subheadline.weight(.medium))
+    }
+
+    @ViewBuilder
+    private func actions(hasVisited: Bool, hasNote: Bool) -> some View {
+        Button.haptic(hasVisited ? "Log again" : "Log visit", systemImage: "plus") { showVisit = true }
+            .buttonStyle(.borderedProminent).tint(Palette.forest).foregroundStyle(.white).buttonBorderShape(.capsule)
+            .frame(minHeight: 44).accessibilityIdentifier("countryLogVisit")
+        Button.haptic("Reviews", systemImage: "star.bubble") { showReviews = true }
+            .frame(minHeight: 44).accessibilityIdentifier("countryReviews")
+        Button.haptic(hasNote ? "Edit note" : "Note", systemImage: "square.and.pencil") { showNote = true }
+            .frame(minHeight: 44).accessibilityIdentifier("countryNote")
     }
 
     private var countryLocation: some View {

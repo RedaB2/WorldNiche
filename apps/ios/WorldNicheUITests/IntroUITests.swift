@@ -83,7 +83,7 @@ final class IntroUITests: XCTestCase {
 
     @MainActor
     private func discoveryDestination(_ app: XCUIApplication) -> XCUIElement {
-        let tab = app.tabBars.buttons["Discover"]
-        return tab.exists ? tab : app.buttons["Discover"].firstMatch
+        let tab = app.tabBars.buttons["Explore"]
+        return tab.exists ? tab : app.buttons["Explore"].firstMatch
     }
 }

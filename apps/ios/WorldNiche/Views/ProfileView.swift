@@ -162,7 +162,7 @@ struct ProfileView: View {
                 .tint(Palette.clay)
                 .accessibilityLabel("Countries explored")
                 .accessibilityValue("\(journal.visitedIDs.count) of 195")
-            Text("Explored means discovering a country in WorldNiche. It doesn’t mean you’ve travelled there.")
+            Label("Country readings", systemImage: "book.pages")
                 .font(.footnote)
                 .foregroundStyle(Palette.muted)
         }
@@ -416,7 +416,7 @@ private struct ProfileEditorView: View {
                         .accessibilityIdentifier("profileSharingToggle")
                         .disabled(!social.isSignedIn || social.profile?.communityRestricted == true)
                 } footer: {
-                    Text("Only friends you add can see what you explore. Saved countries and your physical location stay private. Change this anytime in Settings.")
+                    Text("Only friends you add can see what you explore. Your visits, notes and saved countries stay private. Change this anytime in Settings.")
                 }
                 Section {
                     Link("Community guidelines", destination: social.communityURL)
@@ -570,7 +570,7 @@ struct ProfileSettingsView: View {
                         }
                     }
                 } header: { Text("Account") } footer: {
-                    Text("An account is optional. Discover, Atlas and your journal work without one.")
+                    Text("An account is optional. Explore, Journal and Passport work without one.")
                 }
                 QuizReminderSettings()
                 Section {
@@ -588,7 +588,7 @@ struct ProfileSettingsView: View {
                             .disabled(social.isBusy)
                     }
                 } header: { Text("Sharing") } footer: {
-                    Text(social.isSignedIn ? "Friends can see your shared exploration list. Saved countries are private. Revoking links prevents unused invitations from connecting new friends." : "Sign in to share explored countries with friends. Your local profile and journal stay private.")
+                    Text(social.isSignedIn ? "Friends can see your shared exploration list. Visits, notes and saved countries are private. Turning sharing off revokes sent friend postcards. Revoking links disables unused invitations." : "Sign in to share explored countries with friends. Your local profile and journal stay private.")
                 }
                 if social.isSignedIn {
                     Section {
@@ -634,7 +634,7 @@ struct ProfileSettingsView: View {
                         .accessibilityIdentifier("deleteAccountAndData")
                     }
                 } header: { Text("Data controls") } footer: {
-                    Text("Clearing this device removes its profile and journal. It does not delete an online account. Account deletion removes your account, profile, friendships, private journal and shared exploration, then clears this device. It needs an internet connection.")
+                    Text("Clearing this device erases its profile, journals and any unsynced visits. It does not delete an online account. Account deletion removes your account, profile, friendships, private journal and shared exploration, then clears this device. It needs an internet connection.")
                 }
                 if authorizingApple {
                     Section { ProgressView("Confirming your Apple account…") }
@@ -688,12 +688,12 @@ struct ProfileSettingsView: View {
                     Task { await social.clearLocalData() }
                 }
             } message: {
-                Text("This removes your local profile, explored countries and saved countries, and signs you out on this device. An online account and its shared data will remain until you sign in and delete it.")
+                Text("This erases local visits, notes, bookmarks, exploration progress and any unsynced changes, and signs you out. An online account and its shared data will remain until you sign in and delete it.")
             }
             .confirmationDialog("Delete your account and all data?", isPresented: $showDeleteConfirmation, titleVisibility: .visible) {
                 Button("Delete account and all data", role: .destructive) { deleteAccount() }
             } message: {
-                Text("Your account, profile, friends, invitation links and shared exploration will be permanently removed, along with your profile and journal on this device. This can’t be undone.")
+                Text("Your account, visits, reviews, notes, profile, friends, invitation links and shared exploration will be permanently removed, along with your local profile and journal. This can’t be undone.")
             }
             .confirmationDialog("Delete WorldNiche data and finish Apple removal manually?", isPresented: $showManualRevocationConfirmation, titleVisibility: .visible) {
                 Button("Delete account and all data", role: .destructive) {
@@ -1040,8 +1040,8 @@ private struct ProfilePrivacyView: View {
                 Text("Your journal is available on this device, including when you are offline. Guest journals stay on the device. WorldNiche doesn’t request your physical location or contacts. The system photo picker shares only the photo you choose, without giving WorldNiche access to your photo library.")
             }
             Section("When you connect") {
-                Text("An optional account uses Sign in with Apple. Apple can keep your personal email hidden. Your chosen name, optional photo, friends, invitations and sharing preference are stored online. With your permission, submitted names and photos are sent to OpenAI for safety checks; otherwise our team reviews them. You can change this choice in Settings. Only approved updates appear to friends. Photos are saved without their original camera or location metadata. Your email isn’t shown to friends.")
-                Text("Quiz participation maintains your streak. Friends who share exploration can compare weekly correct-answer counts. New accounts start with exploration sharing on, with a switch during profile setup and in Settings. After signing in, saved countries, private notes and first and recent exploration dates sync to your account, even with sharing off. Friends can only see explored countries while sharing is on. Existing accounts keep their saved preference. Guest exploration isn’t imported. This is app activity, not a record of travel. Bookmarks and notes stay private and are never sent for AI moderation.")
+                Text("An optional account uses Sign in with Apple. Apple can keep your personal email hidden. Your chosen name, optional photo, friends, invitations and sharing preference are stored online. With your permission, submitted names and photos are sent to OpenAI for safety checks; otherwise our team reviews them. You can change this choice in Settings. Only approved updates appear to friends. Profile photos are saved without their original camera or location metadata. Your email isn’t shown to friends.")
+                Text("Quiz participation maintains your streak. Friends who share exploration can compare weekly correct-answer counts. New accounts start with exploration sharing on, with a switch during profile setup and in Settings. After signing in, saved countries, private notes and first and recent exploration dates sync to your account, even with sharing off. Friends can only see explored countries while sharing is on. Existing accounts keep their saved preference. Guest exploration isn’t imported. Visits, rankings and journal photos sync privately to your account. Your Passport, journal photos and notes stay private. You can share a country postcard with a selected friend or publish a separate review. Review tips are checked by a human before publication.")
                 Text("The account service also stores invitation links, blocks and reports used to protect the community. A first name or nickname is enough; you don’t need to share your real name.")
             }
             Section("Content and conversations") {

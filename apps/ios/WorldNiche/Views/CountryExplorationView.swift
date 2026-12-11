@@ -84,11 +84,11 @@ struct CountryExplorationFinish: View {
                 } onPressingChanged: { pressing = $0 }
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(explored ? "\(country.name), explored" : "Mark \(country.name) explored")
-                .accessibilityHint(explored ? "Saved to your journal" : "Completes this discovery and saves it to your journal")
+                .accessibilityHint(explored ? "Saved to your discoveries" : "Completes this discovery and saves it in Explore")
                 .accessibilityAddTraits(explored ? .isStaticText : .isButton)
                 .accessibilityAction { complete() }
                 .accessibilityIdentifier(explored ? "countryExplored" : "completeCountryExploration")
-                Text(explored ? "A new perspective, saved to your journal." : "Or keep pulling up and hold.")
+                Text(explored ? "Saved to your discoveries." : "Or keep pulling up and hold.")
                     .scaledFont(size: 12).foregroundStyle(Palette.muted)
                     .multilineTextAlignment(.center)
             } else {
