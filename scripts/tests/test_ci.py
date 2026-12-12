@@ -1,78 +1,166 @@
 """Keep routing conservative and never retry an application test failure."""
-import importlib.util
+import json
 import subprocess
 import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import Mock, patch
 
+from scripts import ci_changes as CHANGES, ci_simulator as SIMULATOR
+from scripts.ci_inventory import inventory
+from scripts.ci_plan import APP, UI, swift_suites
+
 ROOT = Path(__file__).resolve().parents[2]
 
 
-def load(name):
-    spec = importlib.util.spec_from_file_location(name, ROOT / "scripts" / f"{name}.py")
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
-
-
-CHANGES = load("ci_changes")
-SIMULATOR = load("ci_simulator")
-
-
 class ChangeRoutingTests(unittest.TestCase):
-    def test_website_and_listing_only_skip_native(self):
-        self.assertFalse(CHANGES.needs_native([
-            "apps/web/landing-site/index.html", "apps/web/invite-hosting/tests/landing-preview.test.mjs",
-            "marketing/app-store/badge.svg", "docs/deployment.md",
-        ]))
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+        self.git("init", "-q", "-b", "main")
+        self.git("config", "user.name", "CI Fixture")
+        self.git("config", "user.email", "ci@example.invalid")
+        self.base = self.add("README.md")
+        self.groups = inventory(ROOT)
+        for method, value in [("inventory", self.groups), ("swift_suites", swift_suites(ROOT))]:
+            mock = patch.object(CHANGES, method, return_value=value)
+            mock.start()
+            self.addCleanup(mock.stop)
 
-    def test_native_shared_and_unknown_changes_run_native(self):
-        for path in ["apps/ios/WorldNiche/App.swift", "scripts/check.sh", "scripts/ci_simulator.py",
-                     ".github/workflows/ci.yml", "ops/production.json", "backend/schema.sql", "new-config"]:
-            with self.subTest(path=path):
-                self.assertTrue(CHANGES.needs_native(["apps/web/index.html", path]))
-        self.assertTrue(CHANGES.needs_native([]))
+    def git(self, *args):
+        return subprocess.check_output(["git", "-C", str(self.root), *args], text=True).strip()
 
-    def test_manual_or_missing_base_runs_native(self):
-        for event, base in [("workflow_dispatch", "abc"), ("push", "0" * 40), ("push", "")]:
-            self.assertTrue(CHANGES.detect(event, base, "def"))
+    def add(self, path, text="fixture"):
+        target = self.root / path
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(text + "\n")
+        self.git("add", ".")
+        self.git("commit", "-qm", "fixture")
+        return self.git("rev-parse", "HEAD")
 
-    def test_git_diff_handles_branch_base_deletions_and_renames(self):
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
+    def pr(self, head, action="opened", before=None, draft=True, base=None, branch="main", **overrides):
+        event = {"action": action, "before": before, "after": head, "pull_request": {
+            "draft": draft, "base": {"ref": branch, "sha": base or self.base},
+            "head": {"sha": head, "ref": "feature"},
+        }}
+        return CHANGES.route("pull_request", {**event, **overrides}, self.root)[0]
 
-            def git(*args):
-                return subprocess.check_output(["git", "-C", directory, *args], text=True).strip()
+    def broad(self, selected):
+        self.assertLessEqual(self.groups["full"], set(selected["ui"]))
+        self.assertEqual(selected["swift"], sorted(swift_suites(ROOT)))
+        self.assertFalse(selected["diagnostic"])
 
-            git("init", "-q", "-b", "main")
-            git("config", "user.name", "CI Fixture")
-            git("config", "user.email", "ci@example.invalid")
-            for folder in ["apps/ios", "apps/web"]:
-                (root / folder).mkdir(parents=True)
-            (root / "apps/ios/App.swift").write_text("fixture\n")
-            (root / "apps/web/index.html").write_text("old\n")
-            git("add", ".")
-            git("commit", "-qm", "base")
-            base = git("rev-parse", "HEAD")
-            git("checkout", "-qb", "website")
-            (root / "apps/web/index.html").write_text("new\n")
-            git("commit", "-qam", "website")
-            head = git("rev-parse", "HEAD")
-            git("checkout", "-q", "main")
-            (root / "apps/ios/App.swift").write_text("base branch moved\n")
-            git("commit", "-qam", "native on main")
-            moved_base = git("rev-parse", "HEAD")
-            self.assertFalse(CHANGES.detect("pull_request", moved_base, head, cwd=root))
-            self.assertFalse(CHANGES.detect("push", base, head, cwd=root))
-            git("checkout", "-q", "website")
-            git("mv", "apps/ios/App.swift", "apps/web/moved.swift")
-            git("commit", "-qm", "move native file out")
-            self.assertTrue(CHANGES.detect("push", head, git("rev-parse", "HEAD"), cwd=root))
+    def test_docs_after_native_then_ready_without_new_commit(self):
+        native = self.add(APP + "Views/RootView.swift")
+        self.broad(self.pr(native))
+        docs = self.add("docs/update.md")
+        partial = self.pr(docs, "synchronize", native)
+        self.assertTrue(partial["diagnostic"])
+        self.assertFalse(partial["build"] or partial["swift"])
+        for action in ("ready_for_review", "reopened", "edited", "synchronize"):
+            self.broad(self.pr(docs, action, native, draft=False))
+        self.assertFalse(self.pr(docs, base=native)["build"])
+
+    def test_all_commits_in_draft_update_are_compared_against_event_before(self):
+        native = self.add(APP + "Services/Social/SocialStore.swift")
+        self.add(UI + "JournalUITests.swift")
+        head = self.add("apps/web/index.html")
+        selected = self.pr(head, "synchronize", native)
+        self.assertLessEqual(self.groups["journal"] | self.groups["smoke"], set(selected["ui"]))
+        self.assertTrue(selected["diagnostic"])
+        self.broad(self.pr(head, "ready_for_review", draft=False))
+        push, _ = CHANGES.route("push", {"before": native, "after": head}, self.root)
+        self.assertEqual(selected["ui"], push["ui"])
+        self.assertFalse(push["diagnostic"])
+
+    def test_draft_method_fix_after_failure_still_requires_the_suite(self):
+        path = UI + "JournalUITests.swift"
+        source = ("final class JournalUITests: XCTestCase {\n"
+                  "    @MainActor func testNoteSaveRelaunchEditCancelAndErase() {\n"
+                  "        save()\n    }\n}")
+        before = self.add(path, source)
+        fixed = self.add(path, source.replace("save()", "waitForSave()"))
+        feedback = self.pr(fixed, "synchronize", before)
+        self.assertTrue(feedback["diagnostic"])
+        self.assertEqual(set(feedback["ui"]), self.groups["smoke"] |
+                         {"JournalUITests/testNoteSaveRelaunchEditCancelAndErase"})
+        ready = self.pr(fixed, "ready_for_review", draft=False)
+        self.assertLessEqual(self.groups["journal"] | self.groups["smoke"], set(ready["ui"]))
+        shared = self.add(path, source + "\nfunc helper() {}")
+        self.assertEqual(self.pr(shared, "synchronize", fixed)["ui"], ready["ui"])
+
+    def test_stacked_pr_includes_parent_even_on_a_tiny_followup(self):
+        self.git("update-ref", "refs/remotes/origin/main", self.base)
+        parent = self.add("backend/supabase/migrations/private.sql")
+        feature = self.add(UI + "JournalUITests.swift")
+        head = self.add("docs/typo.md")
+        self.broad(self.pr(head, base=parent, branch="parent"))
+        self.assertTrue(self.pr(head, "synchronize", feature, base=parent, branch="parent")["diagnostic"])
+        self.broad(self.pr(head, "ready_for_review", draft=False, base=parent, branch="parent"))
+
+    def test_missing_history_force_pushes_and_unknown_events_are_broad(self):
+        previous = self.add("docs/first.md")
+        self.git("checkout", "-qb", "rewritten", self.base)
+        head = self.add("docs/second.md")
+        for before in (previous, None, "0" * 40, "--help", "f" * 40):
+            self.broad(self.pr(head, "synchronize", before))
+        self.broad(self.pr(head, "synchronize", self.base, after=previous))
+        self.broad(self.pr(head, "synchronize", self.base, forced=True))
+        self.broad(self.pr(head, base="0" * 40))
+        self.broad(self.pr(head, branch="missing-stack"))
+        for event in ("push", "workflow_dispatch", "merge_group", "unknown"):
+            self.broad(CHANGES.route(event, {}, self.root)[0])
+
+    def test_deleted_or_renamed_native_inputs_and_changed_workflows(self):
+        start = self.add(APP + "Views/IntroView.swift")
+        self.git("mv", APP + "Views/IntroView.swift", "outside.swift")
+        moved = self.add("docs/other.md")
+        self.broad(self.pr(moved, base=start))
+        self.git("rm", "outside.swift")
+        removed = self.add("apps/web/readme.md")
+        self.broad(self.pr(removed, base=moved))
+        self.broad(self.pr(self.add(".github/workflows/ci.yml"), base=removed))
+
+    def test_integrating_a_merge_uses_cumulative_validation(self):
+        self.git("checkout", "-qb", "feature")
+        native = self.add(APP + "Views/RootView.swift")
+        self.git("checkout", "-q", "main")
+        advanced = self.add("docs/other.md")
+        self.git("checkout", "-q", "feature")
+        self.git("merge", "-q", "--no-edit", "main")
+        merged = self.git("rev-parse", "HEAD")
+        self.broad(self.pr(merged, "synchronize", native, base=advanced))
+
+    def test_base_advancing_does_not_charge_web_for_unrelated_changes(self):
+        self.git("checkout", "-qb", "web")
+        head = self.add("apps/web/site.html")
+        self.git("checkout", "-q", "main")
+        base = self.add(APP + "Views/RootView.swift")
+        self.assertFalse(self.pr(head, base=base)["build"])
+
+    def test_text_edit_does_not_supersede_code_checks_but_retargeting_does(self):
+        native = self.add(APP + "Views/RootView.swift")
+        text = self.pr(native, "edited", draft=False, changes={"body": {"from": "old"}})
+        self.assertFalse(text["build"] or text["swift"])
+        self.broad(self.pr(native, "edited", draft=False, changes={"base": {}, "title": {}}))
+
+    def test_workflow_uses_distinct_always_running_gate_names(self):
+        workflow = (ROOT / ".github/workflows/ci.yml").read_text()
+        self.assertIn("ready_for_review", workflow)
+        self.assertIn("draft == true && 'Draft feedback' || 'Required checks'", workflow)
+        self.assertIn("if: always()\n    needs: [secrets, web, backend, swift, native]", workflow)
 
 
 class SimulatorVerdictTests(unittest.TestCase):
     def setUp(self):
+        self.ui = ["JournalUITests/testExample", "DailyQuizUITests/testAnother"]
+        self.log = ("Test Case '-[WorldNicheUITests.DailyQuizUITests testAnother]' "
+                    "passed (90.452 seconds).\nTest Case '-[WorldNicheUITests.JournalUITests testExample]' "
+                    "passed (0.123 seconds).\n")
+        env = patch.dict(SIMULATOR.os.environ, {"CI_UI": json.dumps(self.ui), "CI_DENY": "[]"}, clear=True)
+        env.start()
+        self.addCleanup(env.stop)
         # Sanitized summary of PR5's actual XCTest startup failure.
         self.startup = {
             "result": "Failed", "passedTests": 0, "failedTests": 1, "skippedTests": 0,
@@ -84,33 +172,75 @@ class SimulatorVerdictTests(unittest.TestCase):
                                "WorldNiche-Runner at -[XCTWaiter(StallHandling) handleStalledWait:])",
             }],
         }
-        self.passed = {"result": "Passed", "passedTests": 16, "failedTests": 0,
-                       "skippedTests": 0, "totalTestCount": 12, "testFailures": []}
+        self.passed = {"result": "Passed", "passedTests": 2, "failedTests": 0,
+                       "skippedTests": 0, "totalTestCount": 2, "testFailures": []}
 
     def test_recorded_pre_test_runner_crash_is_retryable(self):
-        self.assertEqual(SIMULATOR.classify(65, self.startup, "Testing started\n"), "runner-startup")
+        self.assertEqual(SIMULATOR.classify(65, self.startup, "Testing started\n", self.ui), "runner-startup")
 
     def test_started_test_or_assertion_is_never_retryable(self):
         log = "Test Case '-[WorldNicheUITests.JournalUITests testExample]' started."
-        self.assertEqual(SIMULATOR.classify(65, self.startup, log), "test-failure")
+        self.assertEqual(SIMULATOR.classify(65, self.startup, log, self.ui), "test-failure")
+        self.assertEqual(SIMULATOR.classify(65, self.startup, self.log, self.ui), "test-failure")
         self.startup["testFailures"][0]["testIdentifierString"] = "JournalUITests/testExample()"
-        self.assertEqual(SIMULATOR.classify(65, self.startup, ""), "test-failure")
+        self.assertEqual(SIMULATOR.classify(65, self.startup, "", self.ui), "test-failure")
 
     def test_launch_timeout_after_eight_passes_is_not_retried(self):
         self.startup.update(passedTests=8, totalTestCount=9)
         self.startup["testFailures"][0]["failureText"] = "Failed to launch io.worldniche.app: Timed out"
-        self.assertEqual(SIMULATOR.classify(65, self.startup, ""), "test-failure")
+        self.assertEqual(SIMULATOR.classify(65, self.startup, "", self.ui), "test-failure")
 
     def test_unknown_runner_failure_is_not_retried(self):
         self.startup["testFailures"][0]["failureText"] = "unexpected application crash"
-        self.assertEqual(SIMULATOR.classify(65, self.startup, ""), "test-failure")
+        self.assertEqual(SIMULATOR.classify(65, self.startup, "", self.ui), "test-failure")
 
     def test_success_requires_exit_code_and_complete_results(self):
-        self.assertEqual(SIMULATOR.classify(0, self.passed, ""), "passed")
-        self.assertNotEqual(SIMULATOR.classify(65, self.passed, ""), "passed")
-        for summary in [{}, {**self.passed, "passedTests": 0}, {**self.passed, "passedTests": 13}, {**self.passed, "skippedTests": 1},
+        self.assertEqual(SIMULATOR.classify(0, self.passed, self.log, self.ui), "passed")
+        self.assertNotEqual(SIMULATOR.classify(65, self.passed, self.log, self.ui), "passed")
+        for summary in [{}, {**self.passed, "passedTests": 1}, {**self.passed, "totalTestCount": 3},
+                        {**self.passed, "skippedTests": 1}, {**self.passed, "testFailures": [{}]},
                         {**self.passed, "failedTests": 1}, {**self.passed, "result": "Failed"}]:
-            self.assertNotEqual(SIMULATOR.classify(0, summary, ""), "passed")
+            self.assertNotEqual(SIMULATOR.classify(0, summary, self.log, self.ui), "passed")
+
+    def test_exact_passes_required_even_if_counts_match(self):
+        first, second = self.log.splitlines(keepends=True)
+        for log in ["", first, first + first, first + second + second,
+                    self.log.replace("testExample", "testOther"), self.log.replace("JournalUI", "OtherUI")]:
+            with self.subTest(log=log):
+                self.assertNotEqual(SIMULATOR.classify(0, self.passed, log, self.ui), "passed")
+
+    def test_bad_selection_stops_before_simulator_creation(self):
+        for key, values in [
+            ("CI_UI", ["", "[]", "null", "{}", "[1]", '["Class"]', '["X/testOne","X/testOne"]',
+                       '["X/testOne/extra"]', '["-only-testing:X/testOne"]']),
+            ("CI_DENY", ["", "null", "{}", '["JournalUITests/testExample"]',
+                         '["Other/testFirstLaunchQuizReminderPermission"]']),
+        ]:
+            for value in values:
+                with self.subTest(key=key, value=value), patch.dict(SIMULATOR.os.environ, {key: value}), \
+                        patch.object(SIMULATOR, "report"):
+                    attempt = Mock()
+                    self.assertEqual(SIMULATOR.run_tests(attempt), 1)
+                    attempt.assert_not_called()
+
+    def test_deny_failure_never_outputs_partial_success_and_retry_is_local_to_batch(self):
+        deny = ["DailyQuizUITests/testFirstLaunchQuizReminderPermission"]
+        self.ui[1:] = deny
+        SIMULATOR.os.environ["CI_UI"] = json.dumps(self.ui)
+        with self.assertRaises(ValueError):
+            SIMULATOR.selection()
+        with tempfile.TemporaryDirectory() as directory, patch.object(SIMULATOR, "report"):
+            output = Path(directory) / "outputs"
+            SIMULATOR.os.environ.update(CI_DENY=json.dumps(deny), GITHUB_OUTPUT=str(output))
+            self.assertEqual(SIMULATOR.run_tests(Mock(side_effect=["passed", "test-failure"])), 1)
+            self.assertFalse(output.exists())
+            attempt = Mock(side_effect=["passed", "runner-startup", "passed"])
+            self.assertEqual(SIMULATOR.run_tests(attempt), 0)
+            self.assertEqual([call.args for call in attempt.call_args_list],
+                             [(1, "allow", self.ui), (1, "deny", deny), (2, "deny", deny)])
+            key, value = output.read_text().strip().split("=", 1)
+            self.assertEqual(key, "verified")
+            self.assertEqual(json.loads(value), {"ui": self.ui, "deny": deny})
 
     def test_retry_is_bounded_and_does_not_mask_later_failure(self):
         for outcomes, expected_code, calls in [
@@ -127,12 +257,14 @@ class SimulatorVerdictTests(unittest.TestCase):
     def test_attempt_waits_for_boot_and_preserves_results_before_cleanup(self):
         commands = []
 
-        def capture(command, path, timeout, check=True):
+        def capture(command, path, timeout, check=True, env=None):
             commands.append(command)
             if "create" in command:
                 path.write_text("fixture-device\n")
+            elif "test-without-building" in command:
+                self.assertEqual(env["TEST_RUNNER_WORLDNICHE_REMINDER_PERMISSION"], "allow")
+                path.write_text(self.log)
             elif "xcresulttool" in command:
-                import json
                 path.write_text(json.dumps(self.passed))
             else:
                 path.write_text("")
@@ -140,13 +272,15 @@ class SimulatorVerdictTests(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as directory, patch.object(SIMULATOR, "OUTPUT", Path(directory)), \
                 patch.object(SIMULATOR, "capture", side_effect=capture), patch.object(SIMULATOR, "report"):
-            self.assertEqual(SIMULATOR.run_attempt(1), "passed")
-            self.assertTrue((Path(directory) / "attempt-1/summary.json").exists())
+            self.assertEqual(SIMULATOR.run_tests(), 0)
+            self.assertTrue((Path(directory) / "allow/attempt-1/summary.json").exists())
         actions = [command[2] if command[0] == "xcrun" else command[1] for command in commands]
         self.assertEqual(actions, ["create", "boot", "bootstatus", "test-without-building", "get", "shutdown", "delete"])
         self.assertIn(SIMULATOR.RUNTIME, commands[0])
         self.assertIn("-b", commands[2])
         self.assertIn("platform=iOS Simulator,id=fixture-device", commands[3])
+        self.assertEqual([arg for arg in commands[3] if arg.startswith("-only-testing:")],
+                         [f"-only-testing:WorldNicheUITests/{test}" for test in self.ui])
         self.assertTrue(all(command[-1] == "fixture-device" for command in commands[-2:]))
 
     def test_boot_timeout_never_starts_tests_and_still_cleans_up(self):
@@ -161,7 +295,7 @@ class SimulatorVerdictTests(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as directory, patch.object(SIMULATOR, "OUTPUT", Path(directory)), \
                 patch.object(SIMULATOR, "capture", side_effect=capture), patch.object(SIMULATOR, "report"):
-            self.assertEqual(SIMULATOR.run_attempt(1), "environment-failure")
+            self.assertEqual(SIMULATOR.run_attempt(1, "allow", self.ui), "environment-failure")
         self.assertFalse(any(command[0] == "xcodebuild" for command in commands))
         self.assertEqual([command[2] for command in commands[-2:]], ["shutdown", "delete"])
 

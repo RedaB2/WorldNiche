@@ -6,21 +6,37 @@ from pathlib import Path
 import re
 import subprocess
 import sys
+from time import monotonic
 
 OUTPUT = Path("outputs/ci/simulator")
-RUNTIME = "com.apple.CoreSimulator.SimRuntime.iOS-27-0"
+RUNTIME = "com.apple.CoreSimulator.SimRuntime.iOS-27-2"
 DEVICE = "com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro-Max"
+PASSED = re.compile(r"^Test Case '-\[WorldNicheUITests\.(\w+) (\w+)\]' passed \((\d+(?:\.\d+)?) seconds\)\.$", re.M)
 
 
-def classify(code, summary, log):
-    if (code == 0 and summary.get("result") == "Passed"
-            and summary.get("passedTests", 0) >= 16 and summary.get("failedTests") == 0
+def selection():
+    ui = json.loads(os.environ.get("CI_UI", ""))
+    deny = json.loads(os.environ.get("CI_DENY", ""))
+    if (not isinstance(ui, list) or not ui or any(not isinstance(test, str) or
+            not re.fullmatch(r"[A-Za-z_]\w*/test\w+", test) for test in ui) or len(set(ui)) != len(ui)):
+        raise ValueError("CI_UI must list unique Class/testMethod identifiers.")
+    permission = [test for test in ui if test.endswith("/testFirstLaunchQuizReminderPermission")]
+    if len(permission) > 1 or deny != permission:
+        raise ValueError("CI_DENY must select only the first-launch permission test from CI_UI.")
+    return {"ui": ui, "deny": deny}
+
+
+def classify(code, summary, log, expected):
+    passed = [f"{suite}/{method}" for suite, method, _ in PASSED.findall(log)]
+    if (code == 0 and summary.get("result") == "Passed" and expected and sorted(passed) == sorted(expected)
+            and summary.get("passedTests") == summary.get("totalTestCount") == len(expected)
+            and summary.get("failedTests") == 0
             and summary.get("skippedTests") == 0 and not summary.get("testFailures")):
         return "passed"
     failures = summary.get("testFailures", [])
     # A real test starting is an absolute veto, even if XCTest also reports a stall.
     started = re.search(r"Test Case .+ started\.", log)
-    if (code != 0 and not started and summary.get("passedTests") == 0
+    if (code != 0 and not started and not passed and summary.get("passedTests") == 0
             and summary.get("skippedTests") == 0 and summary.get("failedTests") == 1
             and summary.get("totalTestCount") == 1 and len(failures) == 1):
         failure = failures[0]
@@ -38,11 +54,11 @@ def report(message, level=None):
             summary.write(message + "\n\n")
 
 
-def capture(command, path, timeout, check=True):
+def capture(command, path, timeout, check=True, env=None):
     print("+ " + " ".join(map(str, command)), flush=True)
     try:
         with path.open("w") as log:
-            result = subprocess.run(command, stdout=log, stderr=subprocess.STDOUT, timeout=timeout)
+            result = subprocess.run(command, stdout=log, stderr=subprocess.STDOUT, timeout=timeout, env=env)
     finally:
         print(path.read_text(errors="replace"), flush=True)
     if check and result.returncode:
@@ -66,40 +82,47 @@ def check_environment():
     validate_runtime(runtimes)
 
 
-def run_attempt(number):
-    directory = OUTPUT / f"attempt-{number}"
+def run_attempt(number, permission, expected):
+    directory = OUTPUT / permission / f"attempt-{number}"
     directory.mkdir(parents=True, exist_ok=False)
     device_id = None
     phase = "simulator setup"
     bundle = directory / "tests.xcresult"
     try:
-        capture(["xcrun", "simctl", "create", f"WorldNiche-CI-{number}", DEVICE, RUNTIME],
+        start = monotonic()
+        capture(["xcrun", "simctl", "create", f"WorldNiche-CI-{permission}-{number}", DEVICE, RUNTIME],
                 directory / "device.txt", 60)
         device_id = (directory / "device.txt").read_text().strip()
         capture(["xcrun", "simctl", "boot", device_id], directory / "boot.log", 60)
         capture(["xcrun", "simctl", "bootstatus", device_id, "-b"], directory / "bootstatus.log", 300)
         phase = "UI test execution"
+        ready = monotonic()
         code = capture([
             "xcodebuild", "test-without-building",
             "-project", "apps/ios/WorldNiche.xcodeproj", "-scheme", "WorldNiche",
             "-derivedDataPath", "outputs/ci/DerivedData",
             "-destination", f"platform=iOS Simulator,id={device_id}",
             "-parallel-testing-enabled", "NO", "-resultBundlePath", str(bundle),
-            "-only-testing:WorldNicheUITests/ProfileSetupUITests",
-            "-only-testing:WorldNicheUITests/JournalUITests",
-            "-only-testing:WorldNicheUITests/DailyQuizUITests",
-            "-only-testing:WorldNicheUITests/CountryReadingUITests/testOverviewHistoricalSourceAndChartAcrossCountries",
-            "-only-testing:WorldNicheUITests/CountryReadingUITests/testRadioChartShowsStationSampleAndProviderCredit",
-            "-only-testing:WorldNicheUITests/CountryReadingUITests/testNextFactPersistsAndMatchesTheCompanionSourceWhenMusicIsUnavailable",
+            *(f"-only-testing:WorldNicheUITests/{test}" for test in expected),
             "CODE_SIGNING_ALLOWED=NO",
-        ], directory / "xcodebuild.log", 30 * 60, check=False)
+        ], directory / "xcodebuild.log", 30 * 60, check=False,
+            env={**os.environ, "TEST_RUNNER_WORLDNICHE_REMINDER_PERMISSION": permission})
+        finished = monotonic()
         phase = "test result verification"
         capture(["xcrun", "xcresulttool", "get", "test-results", "summary", "--path", str(bundle), "--compact"],
                 directory / "summary.json", 300)
         summary = json.loads((directory / "summary.json").read_text())
-        verdict = classify(code, summary, (directory / "xcodebuild.log").read_text(errors="replace"))
-        report(f"Attempt {number}: {verdict}; {summary.get('passedTests', 0)} passed, "
+        log = (directory / "xcodebuild.log").read_text(errors="replace")
+        verdict = classify(code, summary, log, expected)
+        report(f"{permission} attempt {number} {verdict}. Setup {ready - start:.1f}s, tests {finished - ready:.1f}s. "
+               f"{summary.get('passedTests', 0)}/{len(expected)} passed, "
                f"{summary.get('failedTests', 0)} failed, {summary.get('skippedTests', 0)} skipped.")
+        times = sorted(((float(t), f"{suite}/{method}") for suite, method, t in PASSED.findall(log)), reverse=True)
+        if times:
+            report("Slowest passes include " + ", ".join(f"{test} ({t:.1f}s)" for t, test in times[:3]))
+        missing = set(expected) - {test for _, test in times}
+        if missing and verdict != "runner-startup":
+            report("No verified pass for " + ", ".join(sorted(missing)))
         return verdict
     except (OSError, RuntimeError, subprocess.TimeoutExpired, ValueError) as error:
         report(f"Could not complete {phase}: {error}. No automatic retry; inspect simulator-results.", "error")
@@ -114,11 +137,11 @@ def run_attempt(number):
                     report(f"Simulator cleanup {action} failed: {error}", "warning")
 
 
-def run_tests(attempt=run_attempt):
+def run_batch(permission, expected, attempt):
     for number in (1, 2):
-        verdict = attempt(number)
+        verdict = attempt(number, permission, expected)
         if verdict == "passed":
-            report("All selected UI tests passed."
+            report(f"All selected {permission} tests passed."
                    + (" Recovered from the known XCTest startup stall on a fresh simulator." if number == 2 else ""))
             return 0
         if verdict == "runner-startup" and number == 1:
@@ -132,6 +155,21 @@ def run_tests(attempt=run_attempt):
             message = "UI validation failed. Application failures and unknown errors are not retried."
         report(message + " See the simulator-results artifact.", "error")
         return 1
+
+
+def run_tests(attempt=run_attempt):
+    try:
+        plan = selection()
+    except ValueError as error:
+        report(f"Invalid simulator selection. {error}", "error")
+        return 1
+    for permission, expected in (("allow", plan["ui"]), ("deny", plan["deny"])):
+        if expected and run_batch(permission, expected, attempt):
+            return 1
+    if os.environ.get("GITHUB_OUTPUT"):
+        with open(os.environ["GITHUB_OUTPUT"], "a") as output:
+            output.write("verified=" + json.dumps(plan, separators=(",", ":")) + "\n")
+    return 0
 
 
 if __name__ == "__main__":
