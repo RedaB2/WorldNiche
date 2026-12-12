@@ -24,3 +24,13 @@ The release privacy manifest declares the same twelve categories. It also declar
 The [public privacy policy](https://worldniche.app/privacy) describes account collection, moderation consent, provider requests, IP-derived approximate location, operational logs and deletion limits. Site version 15 was published and checked live. The app's About and Settings text names Global Voices as the replacement news provider. Earlier betas still use the previous source until updated.
 
 Sources used for the classification: [Apple's App Privacy definitions](https://developer.apple.com/app-store/app-privacy-details/), [Supabase log documentation](https://supabase.com/docs/guides/platform/logs), and [Supabase log field reference](https://supabase.com/docs/guides/observability/log-field-reference). Revisit these answers whenever collection, providers or purposes change. Published labels do not replace the remaining release checks in [App Store readiness](app-store-readiness.md).
+
+## Travel branch review
+
+Optional photo matching uses only permitted Photos metadata while the review is open. Source photo identifiers, coordinates, raw capture dates and unconfirmed suggestions stay on device.
+
+Post-visit reminders require a chosen home country and explicit opt-in before requesting or using approximate location while the app is open. Background checks require a separate opt-in and Always access. On-device matching can suggest the country just left, excluding home. A Lock Screen preview may name the country. No visit is logged automatically.
+
+WorldNiche never saves or transmits the coordinates. Local reminder data includes an owner marker, home and current country codes, country changes and timing, and up to six unconfirmed reminders. Each is available for review for seven days from its due time. The next app run or check removes expired entries. Opting out or changing accounts clears this data.
+
+See [travel privacy and rollout checks](travel.md). Reassess the signed-in journal, rankings, photos, reviews and friend postcards for the next release before changing the published disclosures.

@@ -174,3 +174,11 @@ enum CountryRepository {
         }
     }
 }
+
+extension Country {
+    static let travelRegions = ["Africa", "Asia", "Europe", "Americas", "Oceania"]
+    var travelRegion: String {
+        if region.contains("America") || region == "Caribbean" { return "Americas" }
+        return Self.travelRegions.first { region.contains($0) } ?? "Oceania"
+    }
+}

@@ -1,13 +1,42 @@
 import XCTest
 import UserNotifications
 
-final class DailyQuizUITests: XCTestCase {
-    override func setUpWithError() throws { continueAfterFailure = false }
+/// A cold simulator can take minutes to answer the runner's first settings
+/// query. Start it during other tests without requesting any permission.
+enum SimulatorNotificationService {
+    private static let readiness: DispatchGroup = {
+        let group = DispatchGroup()
+        group.enter()
+        DispatchQueue.global(qos: .userInitiated).async {
+            UNUserNotificationCenter.current().getNotificationSettings { _ in group.leave() }
+        }
+        return group
+    }()
+
+    static func prepareIfNeeded() {
+        let choice = ProcessInfo.processInfo.environment["WORLDNICHE_REMINDER_PERMISSION"]
+        if choice == "allow" || choice == "deny" { _ = readiness }
+    }
+
+    static func whenReady(_ callback: @escaping @Sendable () -> Void) {
+        readiness.notify(queue: .main, execute: callback)
+    }
+}
+
+// Keep both Settings checks together. The standard alphabetical suite can
+// run the journal and profile tests while the cold notification service starts.
+final class QuizReminderUITests: XCTestCase {
+    override func setUpWithError() throws {
+        continueAfterFailure = false
+        SimulatorNotificationService.prepareIfNeeded()
+    }
 
     @MainActor
     func testPreviouslyDisabledQuizReminderStaysOff() {
         let app = XCUIApplication()
         launchReminderFixture(app, choice: "off")
+        openCompletedStreak(app, expectsOffer: false)
+        app.buttons["Done"].tap()
         XCTAssertEqual(openReminderSettings(app).value as? String, "0")
     }
 
@@ -19,7 +48,7 @@ final class DailyQuizUITests: XCTestCase {
         // A booted simulator can run apps before SpringBoard finishes loading notification providers.
         // Read the test runner's settings so WorldNiche still starts with untouched permission state.
         let notificationService = expectation(description: "The simulator notification service responds")
-        UNUserNotificationCenter.current().getNotificationSettings { _ in notificationService.fulfill() }
+        SimulatorNotificationService.whenReady { notificationService.fulfill() }
         guard XCTWaiter.wait(for: [notificationService], timeout: 480) == .completed else {
             XCTFail("The simulator notification service did not initialize before the permission test.")
             return
@@ -29,19 +58,47 @@ final class DailyQuizUITests: XCTestCase {
         let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
         let permission = springboard.alerts.firstMatch
 
-        launchReminderFixture(app, choice: "fresh")
+        // First use remains fully interactive. Complete a real quiz once and
+        // return from its answer before any in-app suggestion appears.
+        launchReminderFixture(app, choice: "fresh", completed: false)
+        let quiz = app.buttons["dailyQuiz"]
+        XCTAssertTrue(quiz.waitForExistence(timeout: 12))
+        XCTAssertFalse(offer.exists)
+        XCTAssertFalse(permission.exists)
+        quiz.tap()
+        app.buttons["quizChoice-AT"].tap()
+        XCTAssertTrue(app.staticTexts["countryTitle"].waitForExistence(timeout: 12))
+        XCTAssertFalse(offer.exists)
+        XCTAssertFalse(permission.exists)
+        app.buttons["Close"].tap()
         XCTAssertTrue(offer.waitForExistence(timeout: 12))
+        XCTAssertFalse(permission.exists)
+        app.buttons["Not now"].tap()
+        XCTAssertFalse(offer.exists)
+        app.terminate()
+        launchReminderFixture(app, choice: "resume")
+        openCompletedStreak(app, expectsOffer: false)
+        XCTAssertFalse(permission.exists)
+
+        app.terminate()
+        launchReminderFixture(app, choice: "fresh")
+        openCompletedStreak(app, expectsOffer: true)
         XCTAssertTrue(app.buttons["No thanks"].isHittable)
         app.buttons["No thanks"].tap()
+        XCTAssertFalse(offer.exists)
+        app.buttons["Done"].tap()
         XCTAssertEqual(openReminderSettings(app).value as? String, "0")
         XCTAssertFalse(permission.exists)
         app.terminate()
         launchReminderFixture(app, choice: "resume")
+        openCompletedStreak(app, expectsOffer: false)
+        app.buttons["Done"].tap()
         XCTAssertEqual(openReminderSettings(app).value as? String, "0")
 
         app.terminate()
         launchReminderFixture(app, choice: "fresh")
-        XCTAssertTrue(offer.waitForExistence(timeout: 12))
+        openCompletedStreak(app, expectsOffer: true)
+        XCTAssertFalse(permission.exists)
         XCTAssertTrue(app.buttons["Remind me"].isHittable)
         app.buttons["Remind me"].tap()
         XCTAssertTrue(permission.waitForExistence(timeout: 12), "Expected iOS to request notification permission.")
@@ -50,6 +107,7 @@ final class DailyQuizUITests: XCTestCase {
         let answer = allow ? permission.buttons["Allow"] : permission.buttons.matching(NSPredicate(format: "label BEGINSWITH[c] 'Don'")).firstMatch
         XCTAssertTrue(answer.isHittable)
         answer.tap()
+        app.buttons["Done"].tap()
         let reminder = openReminderSettings(app)
         XCTAssertEqual(reminder.value as? String, allow ? "1" : "0")
         XCTAssertEqual(app.buttons["Open notification settings"].exists, !allow)
@@ -71,10 +129,26 @@ final class DailyQuizUITests: XCTestCase {
     }
 
     @MainActor
-    private func launchReminderFixture(_ app: XCUIApplication, choice: String) {
+    private func launchReminderFixture(_ app: XCUIApplication, choice: String, completed: Bool = true) {
         app.launchArguments = ["-worldniche-skip-intro", "-worldniche-social-fixture", "quiz",
                                "-worldniche-reading-fixture", "unavailable", "-worldniche-reminder-fixture", choice]
+        if completed { app.launchArguments.append("-worldniche-completed-quiz") }
         app.launch()
+    }
+
+    @MainActor
+    private func openCompletedStreak(_ app: XCUIApplication, expectsOffer: Bool) {
+        let streak = app.buttons.matching(NSPredicate(format: "identifier == 'quizStreak' AND label == '2-day streak'")).firstMatch
+        XCTAssertTrue(streak.waitForExistence(timeout: 12))
+        let offer = app.staticTexts["Daily quiz reminder?"]
+        XCTAssertFalse(offer.exists)
+        streak.tap()
+        XCTAssertTrue(app.staticTexts["Friends leaderboard"].waitForExistence(timeout: 8))
+        if expectsOffer {
+            XCTAssertTrue(offer.waitForExistence(timeout: 12))
+        } else {
+            XCTAssertFalse(offer.waitForExistence(timeout: 1))
+        }
     }
 
     @MainActor
@@ -90,6 +164,11 @@ final class DailyQuizUITests: XCTestCase {
         XCTAssertTrue(reminder.waitForExistence(timeout: 8))
         return reminder
     }
+
+}
+
+final class DailyQuizUITests: XCTestCase {
+    override func setUpWithError() throws { continueAfterFailure = false }
 
     // Allow review recordings to show each screen after its transition finishes.
     @MainActor private func holdForRecording() async throws {

@@ -1,0 +1,81 @@
+# Travel journal and Passport
+
+This branch adds native travel features and four database migrations. The submitted app and hosted services remain unchanged. See [deployment](deployment.md) for the existing release process.
+
+## Local setup
+
+The checked-in app configuration runs in guest mode. Xcode 27 builds the app from `apps/ios/WorldNiche.xcodeproj`. Use the WorldNiche scheme. No signing keys, live login or AI credentials are needed for synthetic tests.
+
+The local PostgreSQL harness applies the existing ten migrations through `20261125011621_quiz_reminders.sql`, then these files in order from [backend/supabase/migrations](../backend/supabase/migrations).
+
+| Migration | Adds |
+| --- | --- |
+| `20261211000100_travel_visits.sql` | Owner-only visits, revisioned sync, private country rankings and export |
+| `20261211000200_travel_reviews.sql` | Country reviews, recommendation signals, reporting and a human moderation queue |
+| `20261211000300_travel_photos.sql` | Private photo storage, transfer and deletion |
+| `20261211000400_friend_postcards.sql` | Individual, revocable postcards between friends |
+
+Run these checks from the repository root. The backend suite creates a disposable local database. Never run its bootstrap or fixtures against a hosted project.
+
+```sh
+bash scripts/check.sh private
+bash scripts/check.sh swift
+bash scripts/check.sh backend
+```
+
+## What counts
+
+Reading, bookmarks, country notes and shared exploration keep their existing meaning. Travel comes from **Log visit** or countries you explicitly confirm in **Find visits in Photos**. Use **Log visit** for each return trip. Passport groups visits into country stamps and counts only dated entries in each year. A duration contributes only when entered. Changing the country of a saved visit requires logging a new visit and removing the old one.
+
+**Find visits in Photos** skips countries already in the active journal. Confirmation rechecks the account and current visits, then saves at most one visit per new country in a single local write. Signed-in users need a complete journal before confirming. A completed sync, even of an empty journal, stays valid offline across launches. A partial restore must finish first.
+
+Each guest or account has a separate protected local log. Signing in leaves guest data on the device. Saves commit the visit and pending change together before the editor closes. The service checks the live session and expected owner on each request. A network failure with pending edits schedules retries after 3, 15 and 60 seconds. Another save, opening Journal, returning to the app or tapping **Refresh** starts a new attempt. A fresh signed-in installation restores acknowledged changes in pages. Guest visits, unsynced changes, conflict drafts and suggestion preferences cannot be restored from the server.
+
+**Journal → Rank countries** shows the last saved order for the active account once the local session and Apple authorization checks finish. Edits update the cache and queue together. A profile or friend request cannot block the travel refresh. Pull down on the ranking, timeline or Passport to refresh. Only a completed journal response and local write show **Synced privately**. Photo transfers have separate progress.
+
+The existing `sync_travel_visits` RPC reads and writes one private `wn_private.travel_rankings` row per account. Ranking revisions can change without a new visit. Repeated trips keep one spot until the last matching visit is deleted. If two devices reorder offline, compare both orders before choosing which to keep. Guest rankings stay local and separate after sign-in.
+
+Concurrent edits retain a private draft under **Journal → Compare edits**. A deleted visit leaves a marker without the country or trip details. A stale edit cannot bring it back. If another device deletes a visit while this device has pending photo additions, those photos stay in the private conflict until you recover or discard them. Only an explicit **Save as new visit** creates a replacement. Deleting a visit also removes its linked review, photos and friend postcards when the deletion syncs. Signing out retains the local workspace for the same account. Clearing device data or completing account deletion removes all local workspaces.
+
+## Privacy and sharing
+
+- **Find visits in Photos** is available during onboarding, in Journal and beside **Log visit** on Passport, including filtered years. Opening the screen never requests permission. Allow limited or full library access, or skip it. The search matches existing photo coordinates to bundled country shapes and suggests years from available photo dates on the device. It never requests the device’s location or image contents. Scan results stay in memory. The app saves only the countries and optional years you confirm as ordinary private visits. It never attaches or uploads images from a scan.
+- **Photos** supports eight private images per visit. The profile and journal photo pickers work independently of library permission. The app re-encodes selected journal images without source metadata, up to 1,600 pixels and 768 KiB per JPEG. The originals stay in Photos. Photo transfer has a separate progress state. Account JSON exports exclude album image bytes.
+- **Share totals** previews the period and counts. **Make a postcard** renders a single image with the selected country, up to three chosen photos, an optional date and a new greeting. Sharing outside the app creates copies the app cannot revoke.
+- **Share with friends** requires the sender’s sharing preference and a selected friend. The recipient sees the country and any explicitly selected year or highlights. Revoke from **Journal → Postcards → Sent**. Opting out, blocking, ending the friendship or a community restriction revokes access. Restoring the friendship or account does not restore previous postcards.
+- **Reviews** are self-reported. One synced visit supports one review per account and country. Publishing is a separate action, independent of exploration sharing. Signed-in readers see the selected trip details without a profile name or photo. Free text requires human approval on each revision. See [moderation](moderation.md#travel-reviews-on-the-travel-branch).
+- **Where next?** starts with rotating ideas. Opting in uses device-local preferences, private rankings, trip highlights, ratings and feedback. Budget signals require at least three recent cost reports and a two-thirds majority to influence order. They describe traveler impressions. On supported devices Apple Intelligence can choose a sourced story from the shortlist. The local list works offline. Notes, cities, exact dates and photos stay out of recommendation inputs.
+
+## QA and rollout limits
+
+Run `WorldNicheUITests/TravelUITests` with the existing regression suites on a phone and an unfolded Duo. Inspect the empty guest log, repeat visits, rankings, photo and share previews, yearly Passport, recommendations and review controls. Synthetic Swift tests exercise lost acknowledgements, offline changes, account expiry, account switching and reinstall. Database tests independently check grants, moderation, privacy, pagination and deletion cascades.
+
+The disposable PostgreSQL race test uses separate sessions for two clients and another account. The Swift travel checks cover pending writes, concurrent reorders, lost acknowledgements and account changes. `RankingSyncUITests` separately verifies the native UI against intercepted transport, including a slow refresh and a clean workspace.
+
+Use synthetic photo records to check limited access, full access, denial and cancellation. Verify that changing accounts or photo access invalidates the old selection. Confirm a country with no year, retry, and check that a single private visit appears without attachments. Verify that both photo pickers still work when library access is denied.
+
+Simulator fixtures use intercepted responses. They do not exercise hosted Auth, a real Apple account, device model availability or production operations. Before an authorized rollout, review privacy disclosures, plan review queue coverage and assess photo storage capacity. The updated retention schedule in `backend/supabase/maintenance.sql` is a separate operational change. No new Edge Function or paid AI service is required.
+
+## Reminder choices
+
+The daily quiz and post-visit reminders have separate controls in **Profile → Settings**. Both start with the person’s existing choice. For undecided users, a card appears after answering a quiz or opening a completed streak. Passport offers a separate setup card. Leaving the card or choosing **Not now** pauses that offer for 14 days. **No thanks** and explicitly turning a reminder off stop future offers. Only a deliberate action starts a permission request. A system notification denial affects both types of alerts.
+
+### Post-visit reminders
+
+Select **Post-visit reminders**, choose your home country and tap **Turn on reminders**. You can start abroad. Without a confirmed home country this feature stays off. Allow location while using WorldNiche and notifications. **Check in background** is an additional choice. It requests **Always** access so [significant location changes](https://developer.apple.com/documentation/corelocation/cllocationmanager/startmonitoringsignificantlocationchanges/) can wake the app. If iOS keeps While Using access, foreground checks continue. Earlier arrival settings and notifications are retired without converting consent.
+
+The first reliable country sets a baseline. After at least three hours in a country other than home, a reliable reading in a different country schedules a local notification about the country just left. iOS runs the 20-minute delay independently of the app. With a US home and qualifying stops in the UK and France, entering France prompts for the UK. Returning to the US prompts for France. Home never prompts. A quick return during the delay cancels that departure when the device detects it.
+
+The Lock Screen may show the departed country. Tapping opens a private draft with the date unknown. Cancel dismisses it. Only **Save** creates a visit. Passport also lists recent stops with controls to review or dismiss each one. There is no automatic rating, public review or sharing.
+
+Matching uses bundled country outlines. Uncertain borders, fast travel and stale readings are skipped. The app never saves or transmits coordinates. Consent, home, the active account marker and recent country codes and times stay in protected local storage outside backups. Up to six unanswered suggestions expire after seven days each. A later departure from the same country replaces its unanswered suggestion. Earlier logged visits do not block a new trip. A manual entry added during a stay or before review can suppress that suggestion. After 30 days without a usable sample the next reading starts fresh. Cleanup runs on launch or the next check.
+
+Changing home, switching accounts, disabling the feature or losing access clears affected reminders when WorldNiche learns of the change. A location event or a synced visit can arrive too late to cancel an alert. Location samples are intermittent and cannot prove the length or purpose of a stay. Long layovers can trigger suggestions. Force quitting, locked journal data on a cold wake, reduced accuracy, low power, disabled Background App Refresh or notification settings can delay or prevent delivery. Test locked-device delivery and power use on consenting hardware before rollout.
+
+### Verification
+
+Run `bash scripts/check.sh swift` for the offline detector, queue and offer policy. Use `PhotoImportUITests/testPassportPhotoAccess`, `QuizReminderUITests` and `PostVisitUITests` with synthetic data on a phone and an unfolded Duo. Run system permission scenarios on fresh, isolated simulators.
+
+For `PostVisitUITests/testSystemPostVisit`, set `TEST_RUNNER_WORLDNICHE_POST_VISIT_TEST=live`. Set a simulated location in France with `xcrun simctl location "$id" set 48.57,7.76` at least a minute before launch. The test picks Germany as home. After `BACKGROUND_CHANGE` move across the Rhine into Germany with `xcrun simctl location "$id" set 48.57,7.84`. Leave WorldNiche in the background and watch for the France notification. This debug simulator mode uses a five-second minimum stay and a seven-second delay.
+
+The `background`, `cold`, `cancel` and `off` modes supply synthetic UK and France samples to the same handler. All use real local notifications with an accelerated clock. Cold launch allows 15 seconds for delivery. The `deny` and `deny-notifications` modes decline location and notification permission respectively. No remote push credentials are required.

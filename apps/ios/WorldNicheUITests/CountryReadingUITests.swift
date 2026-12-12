@@ -1,7 +1,10 @@
 import XCTest
 
 final class CountryReadingUITests: XCTestCase {
-    override func setUpWithError() throws { continueAfterFailure = false }
+    override func setUpWithError() throws {
+        continueAfterFailure = false
+        SimulatorNotificationService.prepareIfNeeded()
+    }
 
     @MainActor
     func testOverviewHistoricalSourceAndChartAcrossCountries() {
@@ -110,8 +113,8 @@ final class CountryReadingUITests: XCTestCase {
         capture("Random country starts unexplored", app)
         XCTAssertEqual(progress(app), "0 percent", "Choosing a destination must not mark it explored")
         app.navigationBars["A little more local"].buttons["Close"].tap()
-        let journal = app.tabBars.buttons["Journal"]
-        (journal.exists ? journal : app.buttons["Journal"].firstMatch).tap()
+        app.buttons["openSaved"].tap()
+        app.buttons["Explored"].tap()
         XCTAssertTrue(app.staticTexts["0"].waitForExistence(timeout: 4), "Choosing a destination must not add journal history")
 
         openCountry(country, in: app)
@@ -121,20 +124,20 @@ final class CountryReadingUITests: XCTestCase {
         let partial = progress(app)
         XCTAssertGreaterThan(percentage(app), 0)
         app.navigationBars["A little more local"].buttons["Close"].tap()
-        let searchClose = app.navigationBars["Atlas"].buttons["Close"]
-        if searchClose.exists { searchClose.tap() }
-        let discover = app.tabBars.buttons["Discover"]
-        (discover.exists ? discover : app.buttons["Discover"].firstMatch).tap()
+        closeLibrary(app)
+        let discover = app.tabBars.buttons["Explore"]
+        (discover.exists ? discover : app.buttons["Explore"].firstMatch).tap()
         landing.tap()
         XCTAssertTrue(app.staticTexts["countryTitle"].waitForExistence(timeout: 5))
         XCTAssertEqual(app.staticTexts["countryTitle"].label, country)
-        XCTAssertEqual(progress(app), partial, "Discover and Atlas must share the same saved progress")
+        XCTAssertEqual(progress(app), partial, "Globe and search must share the same saved progress")
         app.buttons["toggleCountryGlobe"].tap()
         readToEnd(app)
         app.buttons["completeCountryExploration"].press(forDuration: 1.2)
         XCTAssertTrue(app.descendants(matching: .any)["countryExplored"].firstMatch.waitForExistence(timeout: 4))
         app.navigationBars["A little more local"].buttons["Close"].tap()
-        (journal.exists ? journal : app.buttons["Journal"].firstMatch).tap()
+        app.buttons["openSaved"].tap()
+        app.buttons["Explored"].tap()
         XCTAssertTrue(app.staticTexts["1"].waitForExistence(timeout: 4))
         openCountry(country, in: app)
         XCTAssertEqual(progress(app), "Explored")
@@ -192,10 +195,9 @@ final class CountryReadingUITests: XCTestCase {
         XCTAssertEqual(progress(app), "Explored")
         XCTAssertEqual(app.buttons["saveCountry"].label, "Unsave country")
         app.navigationBars["A little more local"].buttons["Close"].tap()
-        let searchClose = app.navigationBars["Atlas"].buttons["Close"]
-        if searchClose.exists { searchClose.tap() }
-        let journal = app.tabBars.buttons["Journal"]
-        (journal.exists ? journal : app.buttons["Journal"].firstMatch).tap()
+        closeLibrary(app)
+        app.buttons["openSaved"].tap()
+        app.buttons["Explored"].tap()
         XCTAssertTrue(app.staticTexts["1"].waitForExistence(timeout: 4))
     }
 
@@ -261,10 +263,22 @@ final class CountryReadingUITests: XCTestCase {
     }
 
     @MainActor
+    private func closeLibrary(_ app: XCUIApplication) {
+        let navigation = app.navigationBars["Countries"]
+        // Active native search replaces the sheet toolbar on compact displays.
+        if !app.buttons["closeLibrary"].exists, navigation.buttons["Close"].exists {
+            navigation.buttons["Close"].tap()
+        }
+        let close = app.buttons["closeLibrary"]
+        if close.waitForExistence(timeout: 3) { close.tap() }
+    }
+
+    @MainActor
     private func openCountry(_ country: String, in app: XCUIApplication, selectAtlas: Bool = true) {
         if selectAtlas {
-            let atlas = app.tabBars.buttons["Atlas"]
-            (atlas.exists ? atlas : app.buttons["Atlas"].firstMatch).tap()
+            if app.buttons["closeLibrary"].exists { app.buttons["closeLibrary"].tap() }
+            app.buttons["Explore"].firstMatch.tap()
+            app.buttons["countrySearch"].tap()
         }
         let search = app.searchFields.firstMatch
         if !search.exists { app.scrollViews.firstMatch.swipeDown() }

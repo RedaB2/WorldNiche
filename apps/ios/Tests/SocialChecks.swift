@@ -18,6 +18,9 @@ private let configuration = SocialConfiguration(
 private final class MemoryVault: SocialSessionVault, @unchecked Sendable {
     private let lock = NSLock()
     private var data: Data?
+    private(set) var loads = 0
+    private(set) var clears = 0
+    @MainActor var markerDefaults: UserDefaults?
     var failLoad = false
     var failSave = false
     var failClear = false
@@ -25,6 +28,7 @@ private final class MemoryVault: SocialSessionVault, @unchecked Sendable {
     init(data: Data) { self.data = data }
     func load() throws -> Data? {
         lock.lock(); defer { lock.unlock() }
+        loads += 1
         if failLoad { throw SocialError.storageFailure }
         return data
     }
@@ -35,6 +39,7 @@ private final class MemoryVault: SocialSessionVault, @unchecked Sendable {
     }
     func clear() throws {
         lock.lock(); defer { lock.unlock() }
+        clears += 1
         if failClear { throw SocialError.storageFailure }
         data = nil
     }
@@ -69,6 +74,9 @@ private final class SocialFixture: @unchecked Sendable {
     private var name = "Mira"
     private var profileAvatar = "globe"
     private var journalEntries: [String: [String: Any]] = [:]
+    private var travelRows = [UUID: [String: [String: Any]]]()
+    private var travelRankings = [UUID: [String: Any]]()
+    private var travelRevision = 0
     private var syncedIDs: [String] = ["JP"]
     private var deletionAcknowledged = true
     private var overrides: [String: Data] = [:]
@@ -85,6 +93,7 @@ private final class SocialFixture: @unchecked Sendable {
         requests = []; failures = [:]; failureCodes = [:]; account = user; hasProfile = profile
         self.sharing = sharing; name = user == userA ? "Mira" : "Noah"; profileAvatar = "globe"
         journalEntries = [:]
+        travelRows = [:]; travelRankings = [:]; travelRevision = 0
         syncedIDs = ["JP"]; deletionAcknowledged = true; overrides = [:]; appleAccount = false
         moderatingPhotos = false; approvedPhoto = nil; pendingPhoto = nil; losePhotoCommitResponse = false
         profileCheckConsent = profile ? false : nil; nextPhotoUploadFailure = nil
@@ -180,6 +189,29 @@ private final class SocialFixture: @unchecked Sendable {
                       "share_exploration": true, "country_ids": ["FR"], "explored_count": 1],
                      ["id": friendB.uuidString, "display_name": "Sam", "avatar": "sun",
                       "share_exploration": false, "country_ids": ["FR"], "explored_count": 1]]
+        case "/rest/v1/rpc/travel_photos":
+            value = ["owner": account.uuidString, "records": [], "more": false] as [String: Any]
+        case "/rest/v1/rpc/sync_travel_visits":
+            guard body["p_owner"] as? String == account.uuidString else { return (403, Data()) }
+            var receipts = [[String: Any]]()
+            for var row in body["p_changes"] as? [[String: Any]] ?? [] {
+                guard let id = row["id"] as? String else { return (400, Data()) }
+                travelRevision += 1
+                row["revision"] = travelRevision
+                travelRows[account, default: [:]][id] = row
+                receipts.append(row)
+            }
+            let since = body["p_since"] as? Int ?? 0
+            let rows = travelRows[account, default: [:]].values.filter { ($0["revision"] as? Int ?? 0) > since }
+                .sorted { ($0["revision"] as? Int ?? 0) < ($1["revision"] as? Int ?? 0) }
+            let revision = travelRankings[account]?["revision"] as? Int ?? 0
+            if var ranking = body["p_ranking"] as? [String: Any], ranking["revision"] as? Int == revision {
+                ranking["revision"] = revision + 1
+                travelRankings[account] = ranking
+            }
+            var result: [String: Any] = ["owner": account.uuidString, "rows": rows, "receipts": receipts, "more": false]
+            result["ranking"] = travelRankings[account]
+            value = result
         case "/rest/v1/rpc/sync_journal":
             let time = Date().timeIntervalSince1970
             if journalEntries["JP"] == nil { journalEntries["JP"] = ["country_id": "JP", "saved": false, "note": "", "first_explored_at": time - 200, "last_explored_at": time - 200] }
@@ -306,7 +338,9 @@ private final class CheckSuite {
         return defaults
     }
     func api(vault: MemoryVault) -> SocialAPI {
-        SocialAPI(configuration: configuration, transport: transport, vault: vault)
+        let defaults = vault.markerDefaults ?? isolatedDefaults()
+        vault.markerDefaults = defaults
+        return SocialAPI(configuration: configuration, transport: transport, vault: vault, defaults: defaults)
     }
     func cleanup() { for name in domains { UserDefaults.standard.removePersistentDomain(forName: name) }; try? FileManager.default.removeItem(at: photoDirectory) }
 
@@ -732,6 +766,49 @@ private final class CheckSuite {
         check(fixture.observed().isEmpty, "Previously healthy storage must also fail closed after cleanup fails")
     }
 
+    func failedEraseAcrossLaunches() async {
+        fixture.reset()
+        let domain = "io.worldniche.tests.erase.\(UUID().uuidString)"
+        domains.append(domain)
+        let vault = MemoryVault(savedSession())
+        func launch() -> SocialStore {
+            let defaults = UserDefaults(suiteName: domain)!
+            vault.markerDefaults = defaults
+            return SocialStore(journal: DiscoveryJournal(defaults: defaults), defaults: defaults,
+                               configuration: configuration, api: api(vault: vault))
+        }
+
+        let first = launch()
+        await first.refresh()
+        check(first.isSignedIn && first.travel.owner == userA, "The erase fixture begins in the original account")
+        vault.failClear = true
+        fixture.clearRequests()
+        await first.clearLocalData()
+        check(!first.isSignedIn && first.errorMessage != nil && first.travel.owner == nil,
+              "A failed Keychain erase hides the signed-in workspace and reports incomplete cleanup")
+        let loads = vault.loads
+        let blocked = launch()
+        await blocked.refresh()
+        check(!blocked.isSignedIn && blocked.profile == nil && blocked.travel.owner == nil,
+              "A relaunch cannot restore a credential pending erasure")
+        check(vault.loads == loads && vault.clears == 2 && fixture.observed().isEmpty,
+              "Relaunch retries removal before any vault read or network request")
+
+        vault.failClear = false
+        let recovered = launch()
+        await recovered.refresh()
+        check(!recovered.isSignedIn && vault.loads == loads && vault.clears == 3 && fixture.observed().isEmpty,
+              "Successful retry finishes erasure without restoring the account")
+        check((try? vault.load()) == nil, "The old credential is gone")
+        fixture.switchAccount(to: userB)
+        await recovered.signInWithApple(identityToken: appleIdentityToken, nonce: appleNonce, name: nil)
+        let next = launch()
+        await next.refresh()
+        check(next.isSignedIn && next.travel.owner == userB && vault.clears == 3,
+              "Only a new authorization restores access after the marker clears")
+        await next.clearLocalData()
+    }
+
     func pendingDeletionPreservesAppleProof() async {
         fixture.reset()
         let defaults = isolatedDefaults()
@@ -1014,6 +1091,179 @@ private final class CheckSuite {
         check(journal.note(for: "MA").isEmpty && !store.isSignedIn, "Late account sync cannot expose a note in the guest workspace")
         await store.signInWithApple(identityToken: appleIdentityToken, nonce: appleNonce, name: nil)
         check(journal.note(for: "MA") == "Before signing out", "Returning to the account restores its own private note")
+    }
+
+    func privateTravelRecovery() async {
+        fixture.reset(sharing: true)
+        let defaults = isolatedDefaults()
+        let journal = DiscoveryJournal(defaults: defaults)
+        let country = CountryRepository.country(id: "JP")!
+        journal.visit(country)
+        journal.saveNote("Long ago?", for: country)
+        journal.toggleSaved(country)
+        let service = api(vault: MemoryVault())
+        let store = SocialStore(journal: journal, defaults: defaults, configuration: configuration, api: service)
+        await store.refresh()
+        let guest = TravelVisit(countryId: "JP", memory: "Only in guest")
+        check(store.travel.visits.isEmpty, "Legacy notes, reading and bookmarks are not trips")
+        check(store.travel.save(guest), "Guest saves without credentials")
+        await store.signInWithApple(identityToken: appleIdentityToken, nonce: appleNonce, name: nil)
+        check(store.travel.owner == userA && store.travel.visits.isEmpty, "Apple entry selects a fresh travel workspace")
+        let visit = TravelVisit(countryId: "FR", year: 2024, styles: ["Art"], memory: "Private visit", city: "Lyon")
+        fixture.fail("/rest/v1/rpc/sync_travel_visits", statuses: [503])
+        check(store.travel.save(visit), "An offline edit commits before any response")
+        await store.syncTravel()
+        check(store.travel.hasPendingChanges && store.travel.errorMessage != nil, "Travel failure stays visible")
+        let resumed = SocialStore(journal: journal, defaults: defaults, configuration: configuration, api: service)
+        check(resumed.travel.visits.isEmpty, "No private trips before session recovery")
+        await resumed.refresh()
+        check(resumed.travel.isSynced(visit) && resumed.travel.errorMessage == nil, "Foreground recovery retries the durable queue")
+        let changes = fixture.observed("/rest/v1/rpc/sync_travel_visits")
+        check(changes.allSatisfy { $0.json()["p_owner"] as? String == userA.uuidString && $0.cacheControl == "no-store" },
+              "Travel requests identify the owner and disable caching")
+        check(!fixture.observed().contains { String(decoding: $0.body, as: UTF8.self).contains("Only in guest") },
+              "No implicit guest transfer")
+        check(!fixture.observed().contains { $0.path != "/rest/v1/rpc/sync_travel_visits"
+            && String(decoding: $0.body, as: UTF8.self).contains("Private visit") }, "No travel text in social projections")
+        let reinstall = isolatedDefaults()
+        let fresh = SocialStore(journal: DiscoveryJournal(defaults: reinstall), defaults: reinstall,
+                                configuration: configuration, api: service)
+        await fresh.refresh()
+        check(fresh.travel.visits == [visit], "Empty install restores trips from the authenticated endpoint")
+        let dataURL = await fresh.exportData()
+        let text = dataURL.flatMap { try? String(contentsOf: $0, encoding: .utf8) } ?? ""
+        check(text.contains("Private visit") && !text.contains("Only in guest"), "Private export contains only this workspace")
+        await resumed.signOut()
+        check(resumed.travel.visits == [guest], "Sign out restores guest trips")
+        fixture.switchAccount(to: userB)
+        await resumed.signInWithApple(identityToken: appleIdentityToken, nonce: appleNonce, name: nil)
+        check(resumed.travel.visits.isEmpty && !resumed.travel.delete(visit), "Another account cannot read or delete travel")
+        await resumed.signOut()
+        fixture.switchAccount(to: userA)
+        await resumed.signInWithApple(identityToken: appleIdentityToken, nonce: appleNonce, name: nil)
+        fixture.fail("/functions/v1/delete-account", statuses: [503])
+        await resumed.deleteAccountAndData()
+        check(resumed.deletionPending && resumed.travel.visits.isEmpty && !resumed.travel.save(visit),
+              "Pending deletion quarantines local travel")
+        await resumed.deleteAccountAndData()
+        let erased = TravelStore(defaults: defaults)
+        erased.activate(userA)
+        check(erased.visits.isEmpty, "Confirmed account erasure removes travel files")
+    }
+
+    func independentRankingRefresh() async {
+        fixture.reset()
+        let profilePath = "/rest/v1/rpc/get_my_profile"
+        let visitsPath = "/rest/v1/rpc/sync_travel_visits"
+        let defaults = isolatedDefaults()
+        let cache = TravelStore(defaults: defaults)
+        cache.activate(userA)
+        let ids = ["JP", "FR"]
+        check(cache.save(TravelVisit(countryId: "FR")) && cache.save(TravelVisit(countryId: "JP"))
+              && cache.rankCountries(ids), "Prepared cached visits and ranking")
+        cache.suspend()
+        let store = SocialStore(journal: DiscoveryJournal(defaults: defaults), defaults: defaults,
+                                configuration: configuration, api: api(vault: MemoryVault(savedSession())))
+        check(!store.travel.isAvailable && store.travel.rankedCountryIDs.isEmpty,
+              "A defaults owner alone cannot unlock the cached order")
+        fixture.fail(visitsPath, statuses: [503])
+        responseGate.arm(profilePath)
+        let launching = Task { await store.refresh() }
+        guard await waitForHeldResponse() else {
+            responseGate.release(); launching.cancel(); check(false, "Expected a stalled launch profile"); return
+        }
+        check(!store.hasLoadedProfile && store.travel.rankedCountryIDs == ids && store.travel.owner == userA,
+              "An authenticated launch opens the matching cache while profile is stalled")
+        for _ in 0..<300 where store.travel.errorMessage == nil { try? await Task.sleep(for: .milliseconds(2)) }
+        check(fixture.observed(visitsPath).count == 1 && store.travel.hasPendingRanking,
+              "Launch sync starts independently of the profile response and keeps failed ranking edits")
+        await store.refresh()
+        check(fixture.observed(visitsPath).count == 2 && !store.travel.hasPendingChanges
+              && !store.hasLoadedProfile && store.travel.lastSyncedAt != nil,
+              "Foreground retry completes while the social request is still held")
+        responseGate.release()
+        await launching.value
+        await store.signOut()
+        check(store.travel.rankedCountryIDs.isEmpty, "Sign-out hides the saved ranking")
+
+        // A fresh installation has no local owner or saved ranking to rely on.
+        let other = isolatedDefaults()
+        let fresh = SocialStore(journal: DiscoveryJournal(defaults: other), defaults: other,
+                                configuration: configuration, api: api(vault: MemoryVault()))
+        responseGate.arm(profilePath)
+        let login = Task { await fresh.signInWithApple(identityToken: appleIdentityToken, nonce: appleNonce, name: nil) }
+        guard await waitForHeldResponse() else {
+            responseGate.release(); login.cancel(); check(false, "Expected a stalled sign-in profile"); return
+        }
+        for _ in 0..<300 where fresh.travel.rankedCountryIDs != ids { try? await Task.sleep(for: .milliseconds(2)) }
+        check(fresh.travel.rankedCountryIDs == ids && !fresh.hasLoadedProfile,
+              "A fresh sign-in restores the ranking before profile completion")
+        responseGate.release()
+        await login.value
+        responseGate.arm(visitsPath)
+        let rankingPull = Task { await fresh.syncTravel() }
+        guard await waitForHeldResponse() else {
+            responseGate.release(); rankingPull.cancel(); check(false, "Expected a held ranking pull"); return
+        }
+        await fresh.signOut()
+        fixture.switchAccount(to: userB)
+        await fresh.signInWithApple(identityToken: appleIdentityToken, nonce: appleNonce, name: nil)
+        responseGate.release()
+        await rankingPull.value
+        check(fresh.travel.owner == userB && fresh.travel.rankedCountryIDs.isEmpty && fresh.travel.visits.isEmpty,
+              "A late response from another account cannot reopen rankings or visits")
+        await fresh.clearLocalData()
+        await store.clearLocalData()
+    }
+
+    func travelSessionExpiry() async {
+        for expiredToken in [true, false] {
+            fixture.reset()
+            let defaults = isolatedDefaults()
+            let journal = DiscoveryJournal(defaults: defaults)
+            let vault = MemoryVault(savedSession())
+            let service = api(vault: vault)
+            let store = SocialStore(journal: journal, defaults: defaults, configuration: configuration, api: service)
+            await store.refresh()
+            let visit = TravelVisit(countryId: "ES", memory: "Owner draft")
+            if expiredToken {
+                fixture.fail("/rest/v1/rpc/sync_travel_visits", statuses: [401])
+                fixture.fail("/auth/v1/token", statuses: [400])
+            } else {
+                fixture.fail("/rest/v1/rpc/sync_travel_visits", statuses: [403], code: "28000")
+            }
+            check(store.travel.save(visit), "A durable visit edit precedes a rejected credential")
+            await store.syncTravel()
+            check(!store.isSignedIn && store.travel.owner == nil && store.travel.visits.isEmpty,
+                  "Expiry during automatic sync immediately hides the previous account")
+            check((try? vault.load()) == nil, "A rejected session cannot reopen the account on next launch")
+            await store.signInWithApple(identityToken: appleIdentityToken, nonce: appleNonce, name: nil)
+            check(store.travel.visits == [visit] && store.travel.isSynced(visit),
+                  "Reauthorizing the same account retries the previous edit")
+            await store.clearLocalData()
+        }
+
+        fixture.reset()
+        let defaults = isolatedDefaults()
+        let offline = TravelStore(defaults: defaults)
+        offline.activate(userA)
+        let visit = TravelVisit(countryId: "AU")
+        check(offline.save(visit), "Prepared offline visit")
+        let vault = MemoryVault(savedSession(expiresIn: -1))
+        let store = SocialStore(journal: DiscoveryJournal(defaults: defaults), defaults: defaults,
+                                configuration: configuration, api: api(vault: vault))
+        fixture.fail("/auth/v1/token", statuses: [URLError.notConnectedToInternet.rawValue])
+        await store.refresh()
+        check(store.travel.visits == [visit] && store.travel.hasPendingChanges && store.isSignedIn,
+              "An offline token refresh keeps the owner's private log usable")
+        await store.syncTravel()
+        check(store.travel.isSynced(visit), "A later retry refreshes authorization and commits once")
+        vault.failClear = true
+        await store.signOut()
+        check(!store.isSignedIn && store.travel.visits.isEmpty && store.errorMessage != nil,
+              "A failed vault clear cannot leave signed-in trips on screen")
+        vault.failClear = false
+        await store.clearLocalData()
     }
 
     func sharingAndDeletion() async {
@@ -2172,12 +2422,16 @@ private final class CheckSuite {
         await suite.appleAuthenticationRaces()
         await suite.persistentRestoration()
         await suite.secureStorageRecovery()
+        await suite.failedEraseAcrossLaunches()
         await suite.pendingDeletionPreservesAppleProof()
         await suite.appleCredentialRevocation()
         await suite.appleProfilePrivacy()
         await suite.appleDeletionContract()
         await suite.reportContract()
         await suite.privateJournalRecovery()
+        await suite.privateTravelRecovery()
+        await suite.independentRankingRefresh()
+        await suite.travelSessionExpiry()
         await suite.sharingAndDeletion()
         await suite.deletionAuthExpiry()
         await suite.deletionConfirmationRetry()

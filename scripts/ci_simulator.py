@@ -14,7 +14,7 @@ DEVICE = "com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro-Max"
 
 def classify(code, summary, log):
     if (code == 0 and summary.get("result") == "Passed"
-            and summary.get("passedTests", 0) >= 16 and summary.get("failedTests") == 0
+            and summary.get("passedTests", 0) >= 24 and summary.get("failedTests") == 0
             and summary.get("skippedTests") == 0 and not summary.get("testFailures")):
         return "passed"
     failures = summary.get("testFailures", [])
@@ -79,6 +79,8 @@ def run_attempt(number):
         capture(["xcrun", "simctl", "boot", device_id], directory / "boot.log", 60)
         capture(["xcrun", "simctl", "bootstatus", device_id, "-b"], directory / "bootstatus.log", 300)
         phase = "UI test execution"
+        # A cold hosted simulator can spend several minutes initializing
+        # notifications and launching apps. Leave time for all 24 tests.
         code = capture([
             "xcodebuild", "test-without-building",
             "-project", "apps/ios/WorldNiche.xcodeproj", "-scheme", "WorldNiche",
@@ -87,12 +89,15 @@ def run_attempt(number):
             "-parallel-testing-enabled", "NO", "-resultBundlePath", str(bundle),
             "-only-testing:WorldNicheUITests/ProfileSetupUITests",
             "-only-testing:WorldNicheUITests/JournalUITests",
+            "-only-testing:WorldNicheUITests/TravelUITests",
+            "-only-testing:WorldNicheUITests/PhotoImportUITests/testConfirmOnlySelectedVisitsAndRescan",
             "-only-testing:WorldNicheUITests/DailyQuizUITests",
+            "-only-testing:WorldNicheUITests/QuizReminderUITests",
             "-only-testing:WorldNicheUITests/CountryReadingUITests/testOverviewHistoricalSourceAndChartAcrossCountries",
             "-only-testing:WorldNicheUITests/CountryReadingUITests/testRadioChartShowsStationSampleAndProviderCredit",
             "-only-testing:WorldNicheUITests/CountryReadingUITests/testNextFactPersistsAndMatchesTheCompanionSourceWhenMusicIsUnavailable",
             "CODE_SIGNING_ALLOWED=NO",
-        ], directory / "xcodebuild.log", 30 * 60, check=False)
+        ], directory / "xcodebuild.log", 45 * 60, check=False)
         phase = "test result verification"
         capture(["xcrun", "xcresulttool", "get", "test-results", "summary", "--path", str(bundle), "--compact"],
                 directory / "summary.json", 300)

@@ -25,6 +25,7 @@ final class SocialStore {
     var presentsInvitation = false
     private let configuration: SocialConfiguration?
     let quiz: DailyQuizStore
+    let travel: TravelStore
     let api: SocialAPI?
     private let defaults: UserDefaults
     private let photoDirectory: URL?
@@ -103,12 +104,13 @@ final class SocialStore {
          quizClock: @escaping () -> Date = Date.init, onLocalErase: @escaping () -> Void = {},
          appleCredentialIsAuthorized: @escaping @Sendable (String) async -> Bool? = { _ in nil }) {
         self.onLocalErase = onLocalErase
+        self.travel = TravelStore(defaults: defaults)
         self.quiz = DailyQuizStore(defaults: defaults, clock: quizClock)
         self.journal = journal
         self.defaults = defaults
         self.photoDirectory = photoDirectory
         self.configuration = configuration
-        self.api = api ?? configuration.map { SocialAPI(configuration: $0) }
+        self.api = api ?? configuration.map { SocialAPI(configuration: $0, defaults: defaults) }
         self.appleCredentialIsAuthorized = appleCredentialIsAuthorized
         appleRevocationNeedsManualAction = defaults.bool(forKey: "niche.appleRevocationNeedsManualAction")
         deletionPending = defaults.bool(forKey: "niche.deletionPending")
@@ -116,6 +118,8 @@ final class SocialStore {
             profile = try? JSONDecoder().decode(ExplorerProfile.self, from: data)
         }
         localOwnerID = defaults.string(forKey: "niche.localOwnerID").flatMap(UUID.init(uuidString:)) ?? profile?.id
+        // Never display a previous account's travel while restoring Keychain.
+        if deletionPending || self.api != nil { travel.suspend() }
         if quiz.owner != localOwnerID { quiz.activate(localOwnerID) }
         pendingProfileSetup = localOwnerID.map { defaults.bool(forKey: "niche.profileSetupPending.\($0.uuidString)") } ?? false
         deletionTargetID = defaults.string(forKey: "niche.deletionTargetID").flatMap(UUID.init(uuidString:))
@@ -131,10 +135,21 @@ final class SocialStore {
             invitationNeedsAttempt = true
             presentsInvitation = true
         } else { defaults.removeObject(forKey: Self.pendingInvitationKey) }
+        self.api?.onSessionExpiry = { [weak self] owner in
+            guard let self, self.localOwnerID == owner, self.isSignedIn, !self.deletionPending else { return }
+            self.record(SocialError.signInRequired)
+            self.errorMessage = "Your session ended. Sign in again to reconnect your private journal."
+        }
     }
 
     func refresh() async {
-        guard let api, !refreshing, !refreshingVisibleProfiles, !isBusy else { return }
+        guard let api else { return }
+        // A foreground return can overlap a slow social request. The journal
+        // has a separate, owner-bound worker that coalesces concurrent pulls.
+        guard !refreshing, !refreshingVisibleProfiles, !isBusy else {
+            await syncTravel()
+            return
+        }
         refreshing = true
         var current = generation
         defer { refreshing = false }
@@ -169,6 +184,9 @@ final class SocialStore {
         switchWorkspace(to: userID)
         current = generation
         isSignedIn = true
+        // Secure local session and Apple revocation checks are complete.
+        // Publish this account's cache before either network request.
+        async let visitSync: Void = syncTravel()
         do {
             let remote = try await api.profile()
             guard generation == current, !Task.isCancelled, !deletionPending else { return }
@@ -183,6 +201,7 @@ final class SocialStore {
             lastVisibleProfileRefresh = Date()
             if !presentsInvitation { errorMessage = nil }
             await synchronizeExploration()
+            await visitSync
             await resumeInvitation()
             resumeProfileCheckIfNeeded()
         } catch {
@@ -277,6 +296,7 @@ final class SocialStore {
         defaults.removeObject(forKey: profileSharingKey(owner))
         profileSaveMessage = "Profile saved."
         await synchronizeExploration()
+        await syncTravel()
         await resumeInvitation()
     }
 
@@ -464,8 +484,12 @@ final class SocialStore {
         generation = UUID()
         var current = generation
         isSignedIn = false
+        if localOwnerID != nil { travel.suspend() }
         hasLoadedProfile = false
-        defer { isBusy = false }
+        defer {
+            if !isSignedIn && !deletionPending { switchWorkspace(to: nil) }
+            isBusy = false
+        }
         do {
             let userID = try await api.signInWithApple(identityToken: identityToken, nonce: nonce)
             guard generation == current, !Task.isCancelled else { return }
@@ -487,6 +511,7 @@ final class SocialStore {
             switchWorkspace(to: userID)
             current = generation
             isSignedIn = true
+            async let visitSync: Void = syncTravel()
             if defaults.object(forKey: profileSharingKey(userID)) == nil {
                 defaults.set(newProfileSharing, forKey: profileSharingKey(userID))
             }
@@ -501,11 +526,17 @@ final class SocialStore {
             }
             guard generation == current, !Task.isCancelled, !deletionPending else { return }
             persistProfile()
-            friends = try await api.friends()
+            let remoteFriends = try await api.friends()
+            guard generation == current, !Task.isCancelled, !deletionPending else { return }
+            friends = remoteFriends
             await synchronizeExploration()
+            await visitSync
             await resumeInvitation(allowWhileBusy: true)
             resumeProfileCheckIfNeeded()
-        } catch { record(error) }
+        } catch {
+            guard generation == current, !Task.isCancelled else { return }
+            record(error)
+        }
     }
 
     private func appleNameKey(_ userID: UUID) -> String { "niche.pendingAppleName.\(userID.uuidString)" }
@@ -536,6 +567,7 @@ final class SocialStore {
         generation = UUID()
         let current = generation
         isSignedIn = false
+        travel.suspend()
         friends = []
         var storageError: (any Error)?
         do {
@@ -554,6 +586,14 @@ final class SocialStore {
     func dismissAppleRevocationNotice() {
         appleRevocationNeedsManualAction = false
         defaults.removeObject(forKey: "niche.appleRevocationNeedsManualAction")
+    }
+
+    func syncTravel() async {
+        let workspace = travel.workspaceID
+        guard isSignedIn, !deletionPending, let owner = localOwnerID, travel.owner == owner,
+              let api, await api.currentUserID() == owner, travel.workspaceID == workspace,
+              isSignedIn, !deletionPending else { return }
+        await travel.synchronize()
     }
 
     func synchronizeExploration() async {
@@ -770,18 +810,22 @@ final class SocialStore {
         errorMessage = nil
         isBusy = true
         defer { isBusy = false }
-        do {
-            try await api?.signOut()
-            generation = UUID()
-            isSignedIn = false
-            appleUserID = nil
-            requiresAppleAuthorizationForDeletion = false
-            friends = []
-            invitationURL = nil
-            dismissInvitation()
-            switchWorkspace(to: nil)
-            removeExports()
-        } catch { record(error) }
+        do { try await api?.signOut() }
+        catch {
+            record(error)
+            // A Keychain write can fail after the in-memory session ended.
+            // Only an intact session can keep its private workspace visible.
+            if await api?.currentUserID() != nil { return }
+        }
+        generation = UUID()
+        isSignedIn = false
+        appleUserID = nil
+        requiresAppleAuthorizationForDeletion = false
+        friends = []
+        invitationURL = nil
+        dismissInvitation()
+        switchWorkspace(to: nil)
+        removeExports()
     }
 
     /// Local clearing explicitly signs out here; it never claims remote deletion.
@@ -791,8 +835,11 @@ final class SocialStore {
         isBusy = true
         generation = UUID()
         defer { isBusy = false }
-        do { try await api?.forgetSession(); clearLocalState() }
-        catch { record(error) }
+        do { try await api?.forgetSession() }
+        catch {
+            errorMessage = "You’re signed out. Unlock this device and reopen WorldNiche to finish clearing the saved sign-in."
+        }
+        clearLocalState()
     }
 
     enum DeletionAttempt: Equatable { case complete, appleAuthorizationRequired, incomplete }
@@ -822,6 +869,7 @@ final class SocialStore {
             defaults.set(userID.uuidString, forKey: "niche.deletionTargetID")
         }
         deletionPending = true
+        travel.suspend()
         defaults.set(true, forKey: "niche.deletionPending")
         if appleManualRevocation { defaults.set(true, forKey: "niche.deletionManualAppleRevocation") }
         generation = UUID()
@@ -851,15 +899,29 @@ final class SocialStore {
             errorMessage = "Finish deleting your account before exporting data."
             return nil
         }
+        let current = generation
         errorMessage = nil
         isBusy = true
         defer { isBusy = false }
+        // A guest may request export before the initial session check finishes.
+        if !travel.isAvailable, localOwnerID == nil, !isSignedIn, let api,
+           await api.currentUserID() == nil, current == generation {
+            travel.activate(nil)
+        }
+        guard travel.isAvailable, travel.owner == localOwnerID, current == generation else {
+            errorMessage = "Reopen your journal before exporting this account."
+            return nil
+        }
         do {
             struct LocalExport: Encodable {
                 let profile: ExplorerProfile?
                 let exploredCountryIDs: [String]
                 let savedCountryIDs: [String]
                 let dailyQuiz: [String: QuizAttempt]
+                let visits: [TravelVisit]
+                let rankedCountryIDs: [String]
+                let unresolvedVisitEdits: [TravelVisit]
+                let unresolvedRanking: [String]?
                 let journalEntries: [JournalEntry]
                 let readingProgress: [String: CountryReadingProgress]?
                 let factRotations: [String: FactRotation]?
@@ -867,6 +929,8 @@ final class SocialStore {
             let local = LocalExport(profile: profile, exploredCountryIDs: journal.visitedIDs,
                                     savedCountryIDs: journal.savedIDs.sorted(),
                                     dailyQuiz: quiz.attempts,
+                                    visits: travel.visits, rankedCountryIDs: travel.rankedCountryIDs,
+                                    unresolvedVisitEdits: travel.conflicts, unresolvedRanking: travel.rankingConflict,
                                     journalEntries: journal.snapshot.entries.values.sorted { $0.countryId < $1.countryId },
                                     readingProgress: journal.snapshot.readingProgress,
                                     factRotations: journal.snapshot.factRotations)
@@ -883,6 +947,7 @@ final class SocialStore {
                 let accountData = try await api.exportData()
                 document["account"] = try JSONSerialization.jsonObject(with: accountData)
             }
+            guard generation == current, !deletionPending, !Task.isCancelled else { return nil }
             let data = try JSONSerialization.data(withJSONObject: document, options: [.prettyPrinted, .sortedKeys])
             let directory = exportDirectory
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
@@ -917,7 +982,9 @@ final class SocialStore {
     /// A guest journal and each account have separate local workspaces. Signing
     /// into an already-sharing account never silently publishes guest activity.
     private func switchWorkspace(to owner: UUID?) {
+        travel.activate(owner, transport: api)
         guard owner != localOwnerID else { return }
+        removeExports()
         cancelJournalSync()
         cancelProfileCheck()
         profileCheckFailed = false
@@ -959,6 +1026,8 @@ final class SocialStore {
     }
 
     private func clearLocalState() {
+        do { try travel.clearLocalData() }
+        catch { errorMessage = "Couldn’t erase all local visits. Unlock your device and retry clearing local data." }
         cancelJournalSync()
         cancelProfileCheck()
         profileCheckFailed = false

@@ -95,8 +95,7 @@ final class JournalUITests: XCTestCase {
 
     @MainActor
     private func openJournal(_ app: XCUIApplication) {
-        let tab = app.tabBars.buttons["Journal"]
-        let button = tab.exists ? tab : app.buttons["Journal"].firstMatch
+        let button = app.buttons["openSaved"]
         XCTAssertTrue(button.waitForExistence(timeout: 8))
         button.tap()
     }

@@ -12,6 +12,22 @@ RELEASE = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(RELEASE)
 
 
+class PhotoAccessTests(unittest.TestCase):
+    def test_photo_metadata_does_not_require_device_location(self):
+        info = plistlib.loads((ROOT / "apps/ios/Config/AppInfo.plist").read_bytes())
+        self.assertTrue(info["NSPhotoLibraryUsageDescription"].strip())
+        self.assertIs(info["PHPhotoLibraryPreventAutomaticLimitedAccessAlert"], True)
+        scanner = (ROOT / "apps/ios/WorldNiche/Services/PhotoCountryLibrary.swift").read_text()
+        self.assertNotIn("CLLocationManager", scanner)
+
+    def test_country_reminders_prefer_approximate_location_without_continuous_tracking(self):
+        info = plistlib.loads((ROOT / "apps/ios/Config/AppInfo.plist").read_bytes())
+        self.assertTrue(info["NSLocationWhenInUseUsageDescription"].strip())
+        self.assertTrue(info["NSLocationAlwaysAndWhenInUseUsageDescription"].strip())
+        self.assertIs(info["NSLocationDefaultAccuracyReduced"], True)
+        self.assertNotIn("location", info.get("UIBackgroundModes", []))
+
+
 class ReleaseConfigurationTests(unittest.TestCase):
     def setUp(self):
         self.directory = tempfile.TemporaryDirectory()

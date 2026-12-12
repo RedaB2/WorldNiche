@@ -61,24 +61,47 @@ struct KeychainSessionVault: SocialSessionVault {
     }
 }
 
+/// UserDefaults is thread-safe. Only a boolean crosses the boundary between
+/// Keychain restoration at startup and session cleanup on the API actor.
+private struct SessionClearMarker: @unchecked Sendable {
+    private static let key = "niche.social.sessionClearPending"
+    let defaults: UserDefaults
+
+    var isPending: Bool { defaults.bool(forKey: Self.key) }
+
+    func clear(_ vault: any SocialSessionVault) throws {
+        defaults.set(true, forKey: Self.key)
+        try vault.clear()
+        defaults.removeObject(forKey: Self.key)
+    }
+}
+
 /// Authentication and transport stay separate from the UI. Tokens only live in Keychain.
 actor SocialAPI {
     private let configuration: SocialConfiguration
     private let transport: URLSession
     private let vault: any SocialSessionVault
+    private let clearMarker: SessionClearMarker
     private var session: SocialSession?
     private var refreshTask: Task<SocialSession, Error>?
     private var refreshTaskID: UUID?
     private var generation = UUID()
     private var storageFailed = false
+    // A background upload can be the first call to learn a session has ended.
+    @MainActor var onSessionExpiry: (@MainActor @Sendable (UUID) -> Void)?
 
     @MainActor init(configuration: SocialConfiguration, transport: URLSession = SocialAPI.makePrivateTransport(),
-         vault: any SocialSessionVault = KeychainSessionVault()) {
+         vault: any SocialSessionVault = KeychainSessionVault(), defaults: UserDefaults = .standard) {
         self.configuration = configuration
         self.transport = transport
         self.vault = vault
+        let marker = SessionClearMarker(defaults: defaults)
+        self.clearMarker = marker
         do {
-            if let data = try vault.load() { session = try JSONDecoder().decode(SocialSession.self, from: data) }
+            // A failed or interrupted erase always wins over an old credential.
+            // Even after a successful retry, stay signed out until a fresh login.
+            if marker.isPending { try marker.clear(vault) }
+            else if let data = try vault.load() { session = try JSONDecoder().decode(SocialSession.self, from: data) }
         } catch { storageFailed = true }
     }
 
@@ -112,6 +135,7 @@ actor SocialAPI {
     }
 
     private func signIn(path: String, query: String? = nil, body: [String: Any], invalidCredential: SocialError) async throws -> UUID {
+        if clearMarker.isPending { try clearSession() }
         guard !storageFailed else { throw SocialError.storageFailure }
         generation = UUID()
         refreshTask?.cancel()
@@ -350,12 +374,23 @@ actor SocialAPI {
         refreshTaskID = nil
         session = nil
         do {
-            try vault.clear()
+            try clearMarker.clear(vault)
             storageFailed = false
         } catch {
             storageFailed = true
             throw error
         }
+    }
+
+    private func expireSession() async throws -> Never {
+        guard let owner = session?.user.id else { throw SocialError.signInRequired }
+        do { try clearSession() }
+        catch {
+            await onSessionExpiry?(owner)
+            throw error
+        }
+        await onSessionExpiry?(owner)
+        throw SocialError.signInRequired
     }
 
     private func persist(_ value: SocialSession) throws {
@@ -410,12 +445,11 @@ actor SocialAPI {
             return updated.accessToken
         } catch let error as HTTPFailure where error.status == 400 || error.status == 401 || error.status == 403 {
             guard currentGeneration == generation else { throw CancellationError() }
-            try clearSession()
-            throw SocialError.signInRequired
+            try await expireSession()
         }
     }
 
-    private func rpc<Response: Decodable & Sendable>(_ name: String, body: [String: Any]) async throws -> Response {
+    func rpc<Response: Decodable & Sendable>(_ name: String, body: [String: Any]) async throws -> Response {
         let data = try await authenticated(path: "rest/v1/rpc/\(name)", body: body)
         do { return try Self.decoder().decode(Response.self, from: data) }
         catch { throw SocialError.invalidResponse }
@@ -443,8 +477,10 @@ actor SocialAPI {
         } catch let error as HTTPFailure {
             try checkIdentity()
             if error.isQuotaFailure(path: path, method: method) { throw SocialError.rateLimited }
+            // The first 401 already retried with a fresh token. SQLSTATE 28000
+            // means the server rejected this session independently of JWT age.
+            if error.status == 401 || error.code == "28000" { try await expireSession() }
             switch error.status {
-            case 401: throw SocialError.signInRequired
             case 429: throw SocialError.rateLimited
             case 500...599: throw SocialError.unavailable
             default: throw SocialError.rejected

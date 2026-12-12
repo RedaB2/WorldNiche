@@ -84,8 +84,8 @@ class SimulatorVerdictTests(unittest.TestCase):
                                "WorldNiche-Runner at -[XCTWaiter(StallHandling) handleStalledWait:])",
             }],
         }
-        self.passed = {"result": "Passed", "passedTests": 16, "failedTests": 0,
-                       "skippedTests": 0, "totalTestCount": 12, "testFailures": []}
+        self.passed = {"result": "Passed", "passedTests": 24, "failedTests": 0,
+                       "skippedTests": 0, "totalTestCount": 24, "testFailures": []}
 
     def test_recorded_pre_test_runner_crash_is_retryable(self):
         self.assertEqual(SIMULATOR.classify(65, self.startup, "Testing started\n"), "runner-startup")
@@ -108,7 +108,7 @@ class SimulatorVerdictTests(unittest.TestCase):
     def test_success_requires_exit_code_and_complete_results(self):
         self.assertEqual(SIMULATOR.classify(0, self.passed, ""), "passed")
         self.assertNotEqual(SIMULATOR.classify(65, self.passed, ""), "passed")
-        for summary in [{}, {**self.passed, "passedTests": 0}, {**self.passed, "passedTests": 13}, {**self.passed, "skippedTests": 1},
+        for summary in [{}, {**self.passed, "passedTests": 0}, {**self.passed, "passedTests": 23}, {**self.passed, "skippedTests": 1},
                         {**self.passed, "failedTests": 1}, {**self.passed, "result": "Failed"}]:
             self.assertNotEqual(SIMULATOR.classify(0, summary, ""), "passed")
 
@@ -147,6 +147,8 @@ class SimulatorVerdictTests(unittest.TestCase):
         self.assertIn(SIMULATOR.RUNTIME, commands[0])
         self.assertIn("-b", commands[2])
         self.assertIn("platform=iOS Simulator,id=fixture-device", commands[3])
+        self.assertIn("-only-testing:WorldNicheUITests/DailyQuizUITests", commands[3])
+        self.assertIn("-only-testing:WorldNicheUITests/QuizReminderUITests", commands[3])
         self.assertTrue(all(command[-1] == "fixture-device" for command in commands[-2:]))
 
     def test_boot_timeout_never_starts_tests_and_still_cleans_up(self):
@@ -163,6 +165,23 @@ class SimulatorVerdictTests(unittest.TestCase):
                 patch.object(SIMULATOR, "capture", side_effect=capture), patch.object(SIMULATOR, "report"):
             self.assertEqual(SIMULATOR.run_attempt(1), "environment-failure")
         self.assertFalse(any(command[0] == "xcodebuild" for command in commands))
+        self.assertEqual([command[2] for command in commands[-2:]], ["shutdown", "delete"])
+
+    def test_ui_budget_exhaustion_fails_without_a_second_attempt(self):
+        commands = []
+
+        def capture(command, path, timeout, check=True):
+            commands.append(command)
+            path.write_text("fixture-device\n" if "create" in command else "")
+            if command[0] == "xcodebuild":
+                self.assertEqual(timeout, 45 * 60)
+                raise subprocess.TimeoutExpired(command, timeout)
+            return 0
+
+        with tempfile.TemporaryDirectory() as directory, patch.object(SIMULATOR, "OUTPUT", Path(directory)), \
+                patch.object(SIMULATOR, "capture", side_effect=capture), patch.object(SIMULATOR, "report"):
+            self.assertEqual(SIMULATOR.run_tests(), 1)
+        self.assertEqual(sum(command[0] == "xcodebuild" for command in commands), 1)
         self.assertEqual([command[2] for command in commands[-2:]], ["shutdown", "delete"])
 
     def test_runtime_must_be_available_and_support_the_selected_phone(self):

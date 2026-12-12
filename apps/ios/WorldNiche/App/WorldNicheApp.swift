@@ -15,21 +15,28 @@ struct WorldNicheApp: App {
         if let fixture = SocialUITestFixture.make() {
             _journal = State(initialValue: fixture.journal)
             _social = State(initialValue: fixture.social)
+            quizDelegate.social = fixture.social
             return
         }
         #endif
         let journal = DiscoveryJournal()
         _journal = State(initialValue: journal)
-        _social = State(initialValue: SocialStore(journal: journal, onLocalErase: { QuizNotifications.shared.clearPreference() }, appleCredentialIsAuthorized: { userID in
+        let store = SocialStore(journal: journal, onLocalErase: {
+            QuizNotifications.shared.clearPreference()
+            PostVisitReminders.shared.reset()
+        }, appleCredentialIsAuthorized: { userID in
             guard let state = try? await AppleSignInCoordinator.credentialState(forUserID: userID) else { return nil }
             if state == .revoked || state == .notFound { return false }
             return state == .authorized ? true : nil
-        }))
+        })
+        _social = State(initialValue: store)
+        quizDelegate.social = store
     }
 
     var body: some Scene {
         WindowGroup {
             RootView()
+                .modifier(PostVisitLifecycle(social: social))
                 .environment(journal)
                 .environment(social)
                 .environmentObject(factCatalog)
