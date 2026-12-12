@@ -1,0 +1,103 @@
+"""Exercise native selection and evidence without invoking Swift or a simulator."""
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+import tempfile
+import unittest
+from unittest.mock import patch
+
+from scripts.ci_inventory import inventory
+from scripts.ci_plan import APP, UI, plan, run_swift, swift_suites
+
+ROOT = Path(__file__).resolve().parents[2]
+
+
+class PlanTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.groups, cls.suites = inventory(ROOT), swift_suites(ROOT)
+
+    def select(self, *paths, lines="", status="M"):
+        selected, reasons = plan([(status, p, lines) for p in paths], self.groups, self.suites)
+        self.assertTrue(reasons)
+        self.assertEqual(set(selected["deny"]), self.groups["permission"] & set(selected["ui"]))
+        return selected
+
+    def test_isolated_linux_changes_and_native_contract(self):
+        linux = self.select("README.md", "metadata/listing.json", "apps/web/landing-site/privacy.html",
+                            "backend/tests/social_security.sql", "backend/scripts/moderate.mjs",
+                            "backend/supabase/functions/moderate-profile/handler.ts", "tools/analytics/owner.py")
+        self.assertFalse(linux["swift"] or linux["build"] or linux["ui"])
+        for path in ["apps/web/invite-site/invite.js", "apps/web/invite-hosting/scripts/build.mjs"]:
+            self.assertLessEqual(self.groups["friends"], set(self.select(path)["ui"]))
+        self.assertTrue(self.select("backend/supabase/functions/quiz-reminders/sender.ts")["deny"])
+        self.assertEqual(self.select("apps/web/invite-hosting/scripts/fact-catalog.mjs")["swift"], ["readings"])
+        self.assertIn("avatars", self.select(APP + "Models/DailyQuiz.swift")["swift"])
+
+    def test_known_logic_vs_standalone_tests_and_assets(self):
+        for path, suites, build in [
+            ("apps/ios/Tests/FeedChecks.swift", ["feeds"], False),
+            (APP + "Models/GlobeInteraction.swift", ["globe"], True),
+            (APP + "Assets.xcassets/Flag.imageset/flag.png", [], True),
+        ]:
+            result = self.select(path)
+            self.assertEqual((result["swift"], result["build"], result["ui"]), (suites, build, []))
+
+    def test_focused_views_union_smoke_and_mixed_changes(self):
+        for view, group in [("WorldGlobeView", "globe"), ("IntroView", "onboarding"),
+                            ("FriendInvitationView", "friends"), ("ProfileView", "settings")]:
+            with self.subTest(view=view):
+                result = self.select("docs/a.md", APP + f"Views/{view}.swift", UI + "JournalUITests.swift")
+                self.assertTrue(result["build"])
+                expected = self.groups["smoke"] | self.groups["journal"] | self.groups[group]
+                self.assertLessEqual(expected, set(result["ui"]))
+                self.assertFalse(self.groups["full"] <= set(result["ui"]))
+        self.assertTrue(self.select(APP + "Services/QuizNotifications.swift")["deny"])
+        self.assertTrue(self.select(UI + "DailyQuizUITests.swift")["deny"])
+
+    def test_broad_changes_cannot_drop_any_hosted_or_swift_checks(self):
+        for path, lines in [
+            ("backend/supabase/migrations/next.sql", ""), ("backend/supabase/functions/delete-account/index.ts", ""),
+            (APP + "Views/ProfileView.swift", "await social.signOut()"), (APP + "Views/RootView.swift", ""),
+            (APP + "Services/Social/SocialStore.swift", ""), (APP + "Services/NewDependency.swift", ""),
+            ("scripts/ci_simulator.py", ""), (".github/workflows/ci.yml", ""),
+        ]:
+            with self.subTest(path=path):
+                selected = self.select("apps/web/index.html", path, lines=lines)
+                self.assertLessEqual(self.groups["full"], set(selected["ui"]))
+                self.assertEqual(selected["swift"], sorted(self.suites))
+
+    def test_swift_inventory_matches_local_check_and_rejects_new_unmapped_scripts(self):
+        check = (ROOT / "scripts/check.sh").read_text()
+        suites = re.search(r"swift\)\s+for suite in ([\w ]+);", check).group(1).split()
+        self.assertCountEqual(suites, self.suites)
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp) / "apps/ios/Scripts"
+            folder.mkdir(parents=True)
+            names = set(suites) | {"analytics", "travel", "photo_scan", "guest_import", "post_visit_queue"}
+            for name in names | {"posthog"}:
+                (folder / f"test_{name}.sh").touch()
+            self.assertEqual(set(swift_suites(Path(tmp))), names)
+            (folder / "test_unreviewed.sh").touch()
+            with self.assertRaises(ValueError):
+                swift_suites(Path(tmp))
+
+    def test_swift_evidence_is_emitted_only_after_complete_success(self):
+        with tempfile.TemporaryDirectory() as tmp, patch("scripts.ci_plan.subprocess.run") as run:
+            output = Path(tmp) / "output"
+            names = ["globe", "journal"]
+            with patch.dict(os.environ, CI_SWIFT=json.dumps(names), GITHUB_OUTPUT=str(output)):
+                run.side_effect = [None, subprocess.CalledProcessError(1, "fixture")]
+                with self.assertRaises(subprocess.CalledProcessError):
+                    run_swift()
+                self.assertFalse(output.exists())
+                run.side_effect = None
+                run_swift()
+                self.assertEqual(output.read_text().strip(), 'verified=["globe","journal"]')
+                for requested in [[], ["globe", "globe"], ["posthog"]]:
+                    os.environ["CI_SWIFT"] = json.dumps(requested)
+                    with self.assertRaises(ValueError):
+                        run_swift()
+                self.assertEqual(run.call_count, 4)
