@@ -58,6 +58,8 @@ final class ProfileSetupUITests: XCTestCase {
         dismissNameKeyboard(name, in: app)
         let sharing = app.switches["profileSharingToggle"]
         reveal(sharing, in: app)
+        XCTAssertEqual(sharing.value as? String, "0")
+        sharing.switches.firstMatch.tap()
         XCTAssertEqual(sharing.value as? String, "1")
         let consent = app.staticTexts["signupProfileConsent"]
         reveal(consent, in: app)
@@ -92,6 +94,9 @@ final class ProfileSetupUITests: XCTestCase {
         XCTAssertFalse(app.buttons["Allow quick checks and save"].exists)
         XCTAssertFalse(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "OpenAI")).firstMatch.exists)
         app.buttons["profileSettings"].tap()
+        let shared = app.switches["settingsSharingToggle"]
+        reveal(shared, in: app)
+        XCTAssertEqual(shared.value as? String, "1")
         let remembered = app.switches["automaticProfileChecks"]
         reveal(remembered, in: app)
         XCTAssertEqual(remembered.value as? String, "1")
@@ -105,9 +110,11 @@ final class ProfileSetupUITests: XCTestCase {
         dismissNameKeyboard(name, in: app)
         let sharing = app.switches["profileSharingToggle"]
         reveal(sharing, in: app)
-        XCTAssertEqual(sharing.value as? String, "1")
+        XCTAssertEqual(sharing.value as? String, "0")
         let sharingControl = sharing.switches.firstMatch
         XCTAssertTrue(sharingControl.exists)
+        sharingControl.tap()
+        XCTAssertEqual(sharing.value as? String, "1")
         sharingControl.tap()
         XCTAssertEqual(sharing.value as? String, "0")
         let consent = app.staticTexts["signupProfileConsent"]
@@ -160,7 +167,7 @@ final class ProfileSetupUITests: XCTestCase {
 
         let sharing = app.switches["profileSharingToggle"]
         reveal(sharing, in: app)
-        XCTAssertEqual(sharing.value as? String, "1")
+        XCTAssertEqual(sharing.value as? String, "0")
         assertHorizontalBounds(sharing, in: app)
 
         let disclosure = app.staticTexts["signupProfileConsent"]

@@ -6,7 +6,7 @@ Progress is the furthest scroll offset divided by the available scroll distance,
 
 At the end, hold the leaf for 900 milliseconds, or pull up past the bottom and keep holding. A clay ring fills, changes to a pine check, and confirms that the country is saved to the journal. Releasing early cancels. VoiceOver and other assistive activation use the same completion action without a timed gesture. Reduce Motion removes the progress, ring and scale animations.
 
-Scroll progress is a reading cue, not proof of comprehension. A fast scroll can reach 100 percent, but confirmation is still required to mark a country explored. Progress survives closing and relaunching on this device and stays within the existing guest/account workspaces. It is included in local data exports and erased with local data. Partial progress is not uploaded or shared with friends. Only confirmed completion uses the existing exploration sync and sharing preference. No backend change is required.
+Scroll progress is a reading cue, not proof of comprehension. A fast scroll can reach 100 percent, but confirmation is still required to mark a country explored. Progress survives closing and relaunching on this device and stays within the active account’s workspace. It is included in local data exports and erased with local data. Partial progress is not uploaded or shared with friends. Only confirmed completion uses the existing exploration sync and sharing preference. No backend change is required.
 
 Previously explored countries remain explored. Reopening or refreshing them does not change their exploration dates. Bookmarks, private notes, feed retries and source attribution retain their existing behavior. Opening a country from Atlas dismisses search keyboard focus, so it does not obscure the journal controls when the sheet closes.
 
@@ -14,7 +14,7 @@ Previously explored countries remain explored. Reopening or refreshing them does
 
 The card opens with a short country history and a population figure with its year and source. The next card tells one story about a historic place, object or tradition. The app bundles the overview, population data and an initial set of facts. It can replace the fact catalog from WorldNiche’s published edition. Readers can open the sources from each section.
 
-The first visit starts with the first reviewed fact. Reopening on the same local date resumes the current fact. Visiting on a later date, tapping Next fact, or pulling to refresh advances once through the available facts. Readers see the entire pool before it repeats. Ask Niche and the share sheet use the fact on screen. The local journal stores the seen IDs in the current guest or account workspace and includes them in local exports. Clearing device data erases them.
+The first visit starts with the first reviewed fact. Reopening on the same local date resumes the current fact. Visiting on a later date, tapping Next fact, or pulling to refresh advances once through the available facts. Readers see the entire pool before it repeats. Ask Niche and the share sheet use the fact on screen. The local journal stores the seen IDs in the current account workspace and includes them in local exports. Clearing device data erases them.
 
 When reviewing a new reading or a correction, use these steps.
 

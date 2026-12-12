@@ -7,7 +7,6 @@ struct RootView: View {
     @State private var selectedTab = RootTab.discover
     @State private var introResolved = false
     @State private var presentsIntro = false
-    @State private var presentsIntroSignIn = false
     @State private var notificationQuiz = false
     @State private var notificationNavigationID = 0
     private let introProgress = IntroProgress.appProgress()
@@ -24,7 +23,6 @@ struct RootView: View {
                 }, createProfile: {
                     finishIntro()
                     selectedTab = .profile
-                    presentsIntroSignIn = true
                 })
             } else {
                 TabView(selection: $selectedTab) {
@@ -44,18 +42,16 @@ struct RootView: View {
         .onChange(of: notifications.openQuiz, initial: true) { _, request in
             if request != nil {
                 finishIntro()
-                presentsIntroSignIn = false
                 notificationNavigationID += 1
                 selectedTab = .discover
                 notificationQuiz = true
                 notifications.openQuiz = nil
             }
         }
-        .sheet(isPresented: $presentsIntroSignIn) { ProfileSignInView() }
         .onAppear {
             guard !introResolved else { return }
             introProgress.prepareFirstAppearance()
-            presentsIntro = introProgress.shouldPresent(hasProfile: social.profile != nil || social.isSignedIn,
+            presentsIntro = introProgress.shouldPresent(hasProfile: social.profile != nil || !social.startedWithApple,
                                                        hasJournal: !journal.visitedIDs.isEmpty || !journal.savedIDs.isEmpty || !social.travel.visits.isEmpty,
                                                        hasInvitation: social.presentsInvitation)
             if !presentsIntro, !introProgress.skipsPresentation { introProgress.complete() }
@@ -64,11 +60,7 @@ struct RootView: View {
         .onChange(of: social.presentsInvitation) { _, presenting in
             if presenting {
                 finishIntro()
-                presentsIntroSignIn = false
             }
-        }
-        .onChange(of: social.isSignedIn) { _, signedIn in
-            if signedIn, presentsIntro, !introProgress.ignoresExistingActivity { finishIntro() }
         }
     }
 
@@ -153,10 +145,10 @@ struct ExploreView: View {
 
                         HStack(spacing: 6) {
                             Image(systemName: "hand.draw").accessibilityHidden(true)
-                            Text("Drag to turn. Pinch to zoom. Two fingers to move.")
+                            Text("Drag to turn. Pinch to zoom. Pan with two fingers.")
                                 .accessibilityIdentifier("discoverGuidance")
                         }
-                        .scaledFont(size: 11)
+                        .scaledFont(size: 12)
                         .multilineTextAlignment(.center)
                         .fixedSize(horizontal: false, vertical: true)
                         .foregroundStyle(Palette.muted)
@@ -194,12 +186,7 @@ struct ExploreView: View {
                             if !Task.isCancelled { isSpinning = false }
                         }
 
-                        Text("195 countries. Endless ways to connect.")
-                            .scaledFont(size: 11)
-                            .foregroundStyle(Palette.muted)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .padding(.top, 13)
-                            .padding(.bottom, usesColumns ? 8 : 28)
+                        .padding(.bottom, usesColumns ? 8 : 24)
                     }
                     .frame(idealHeight: dynamicTypeSize.isAccessibilitySize ? nil : geometry.size.height)
                     .padding(.horizontal, 26)
@@ -354,16 +341,6 @@ struct ExploreView: View {
             .accessibilityIdentifier("landingCountry")
             .accessibilityHint("Opens discoveries from \(selected.name).")
             .padding(.bottom, 13)
-        }
-        .overlay(alignment: .topLeading) {
-            VStack(alignment: .leading, spacing: 3) {
-                Text(String(format: "%.1f° %@", abs(selected.latitude), selected.latitude >= 0 ? "N" : "S"))
-                Text(String(format: "%.1f° %@", abs(selected.longitude), selected.longitude >= 0 ? "E" : "W"))
-            }
-            .scaledFont(size: 11, design: .monospaced)
-            .foregroundStyle(Palette.muted.opacity(0.8))
-            .padding(.leading, 30).padding(.top, 25)
-            .accessibilityHidden(true)
         }
         .overlay(alignment: .topTrailing) {
             if hasTouchedGlobe {

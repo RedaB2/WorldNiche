@@ -14,7 +14,7 @@ struct DailyQuizView: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
-                    Eyebrow(text: quiz.now.formatted(Date.FormatStyle(timeZone: .gmt).month(.wide).day()) + "  ·  Daily quiz")
+                    Eyebrow(text: quiz.now.formatted(Date.FormatStyle(timeZone: .gmt).month(.wide).day()))
                     if let q = quiz.question {
                         if let attempt = quiz.today, let country = CountryRepository.country(id: q.answer) {
                             VStack(spacing: 20) {
@@ -75,7 +75,7 @@ struct DailyQuizView: View {
                             }
                             if quiz.submitting { ProgressView("Checking answer") }
                             if let message = quiz.message { Text(message).foregroundStyle(Palette.clay) }
-                            Text("One guess each day. Completing it keeps your streak. A correct answer earns a leaderboard point.")
+                            Text("One guess a day keeps your streak. Correct answers earn a point.")
                                 .font(.footnote).foregroundStyle(Palette.muted)
                         }
                     } else {
@@ -123,10 +123,12 @@ struct QuizStreakView: View {
                     }
                     Text("Friends leaderboard").font(.title2.bold()).accessibilityAddTraits(.isHeader)
                     Text("Correct answers this week · Monday to Sunday").font(.footnote).foregroundStyle(Palette.muted)
-                    if quiz.owner == nil {
-                        Text("Sign in from Profile and add friends to compare scores.")
-                    } else if social.profile?.shareExploration != true || social.profile?.communityRestricted == true {
-                        Text("Your score is private. Eligible friends appear when exploration sharing is on in Settings.")
+                    if social.needsProfileSetup {
+                        Text("Set up your profile and add friends to compare scores.")
+                    } else if social.profile?.communityRestricted == true {
+                        Text("Sharing is paused. Contact support in Settings.")
+                    } else if social.profile?.shareExploration != true {
+                        Text("Your score is private. Turn on exploration sharing in Settings to compare scores.")
                     } else if quiz.standingsUnavailable {
                         Button.haptic("Couldn’t load scores. Try again") { Task { await quiz.refresh(api: social.api) } }
                     } else {
@@ -164,7 +166,7 @@ struct QuizReminderOffer: View {
                         Image(systemName: "bell").accessibilityHidden(true)
                         Text("Daily quiz reminder?").accessibilityAddTraits(.isHeader)
                     }.font(.headline)
-                    Text("Get a nudge around 7 p.m. on days you haven’t played. You can change this in Profile settings.")
+                    Text("Around 7 p.m. if you haven’t played. Change anytime in Profile settings.")
                         .font(.subheadline).foregroundStyle(Palette.muted)
                     ViewThatFits(in: .horizontal) {
                         HStack(spacing: 14) { choices }.fixedSize(horizontal: true, vertical: false)
@@ -212,7 +214,7 @@ struct QuizReminderSettings: View {
             }
             if let message = notifications.message { Text(message).font(.footnote) }
         } header: { Text("Notifications") } footer: {
-            Text("Get a reminder around 7 p.m. local time if you still have a guess to make.")
+            Text("Around 7 p.m. local time if you haven’t played.")
         }
     }
 }

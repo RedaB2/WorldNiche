@@ -161,7 +161,7 @@ final class GlobeInteractionUITests: XCTestCase {
 
     @MainActor
     func testCountryTapsPreviewWithoutMovingTheGlobeOrOpeningDetails() {
-        let app = launch(offlineReading: true)
+        let app = launch()
         let globe = globe(in: app)
         tap(latitude: 46, longitude: 2, on: globe, centeredAt: (32, -5), zoom: 1)
         expectCountry("France", app: app)
@@ -411,11 +411,11 @@ final class GlobeInteractionUITests: XCTestCase {
     }
 
     @MainActor
-    private func launch(largeText: Bool = false, offlineReading: Bool = false) -> XCUIApplication {
+    private func launch(largeText: Bool = false) -> XCUIApplication {
         XCUIDevice.shared.orientation = .portrait
         let app = XCUIApplication()
-        app.launchArguments = ["-worldniche-skip-intro", "-worldniche-journal-fixture", "reset"]
-        if offlineReading { app.launchArguments += ["-worldniche-reading-fixture", "ready"] }
+        app.launchArguments = ["-worldniche-skip-intro", "-worldniche-journal-fixture", "reset",
+                               "-worldniche-reading-fixture", "ready"]
         if largeText {
             app.launchArguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXL"]
         }

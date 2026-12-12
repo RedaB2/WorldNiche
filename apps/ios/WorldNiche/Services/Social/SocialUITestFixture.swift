@@ -29,48 +29,86 @@ enum SocialUITestFixture {
         return defaults
     }
 
+    private static func argument(_ flag: String) -> String? {
+        let args = ProcessInfo.processInfo.arguments
+        guard let index = args.firstIndex(of: flag), args.indices.contains(index + 1) else { return nil }
+        return args[index + 1]
+    }
+
+    static private(set) var isActive = false
+    static private(set) var gateMode: String?
+
+    static func deliverLaunchActions(to social: SocialStore) async {
+        guard isActive else { return }
+        let args = ProcessInfo.processInfo.arguments
+        if args.contains("-worldniche-test-notification") { QuizNotifications.shared.openQuiz = UUID() }
+        if args.contains("-worldniche-test-invite") {
+            await social.openInvitation(URL(string: "worldniche://invite/" + String(repeating: "a", count: 64))!)
+        }
+    }
+
     static func make() -> (journal: DiscoveryJournal, social: SocialStore)? {
-        let arguments = ProcessInfo.processInfo.arguments
-        if let index = arguments.firstIndex(of: "-worldniche-journal-fixture"), arguments.indices.contains(index + 1),
-           let defaults = UserDefaults(suiteName: "io.worldniche.app.journal-ui-fixture") {
-            if ["reset", "marketing", "reading-reset", "travel"].contains(arguments[index + 1]) {
-                defaults.removePersistentDomain(forName: "io.worldniche.app.journal-ui-fixture")
+        // A notification tap after the cold-launch test doesn't carry arguments.
+        // Limit the one-shot handoff to this simulator's synthetic workspace.
+        let coldKey = "io.worldniche.ui.postVisitResume"
+        let cold = (UserDefaults.standard.object(forKey: coldKey) as? Date).map { $0 > Date() } == true
+        UserDefaults.standard.removeObject(forKey: coldKey)
+        let journalMode = argument("-worldniche-journal-fixture") ?? (cold ? "resume" : nil)
+        let mode: String
+        let suite: String
+        if let requested = argument("-worldniche-social-fixture") {
+            mode = requested
+            if mode.hasPrefix("gate") {
+                gateMode = mode
+                suite = "io.worldniche.app.account-gate-fixture"
+            } else {
+                suite = mode.hasPrefix("ranking") ? "io.worldniche.app.ranking-ui-fixture" : "io.worldniche.app.simulator-ui-fixture"
             }
-            let journal = DiscoveryJournal(defaults: defaults)
-            if arguments[index + 1] == "reset", let country = CountryRepository.country(id: "MA") {
-                journal.visit(country)
-                journal.toggleSaved(country)
-            }
-            if arguments[index + 1] == "marketing" { seedMarketingJournal(journal) }
-            let social = SocialStore(journal: journal, defaults: defaults, configuration: nil)
-            if arguments[index + 1] == "travel" { seedTravel(social.travel) }
-            return (journal, social)
-        }
-        guard let index = arguments.firstIndex(of: "-worldniche-social-fixture"), arguments.indices.contains(index + 1),
-              ["approval", "retry", "manual", "friend", "photo", "signup", "signup-photo-failure", "existing-private",
-               "marketing", "quiz", "ranking", "ranking-cache", "ranking-restore"].contains(arguments[index + 1]) else { return nil }
-        let mode = arguments[index + 1]
-        let suite = mode.hasPrefix("ranking") ? "io.worldniche.app.ranking-ui-fixture" : "io.worldniche.app.simulator-ui-fixture"
+        } else if let journalMode {
+            suite = "io.worldniche.app.journal-ui-fixture"
+            mode = journalMode
+        } else { return nil }
         guard let defaults = UserDefaults(suiteName: suite) else { return nil }
-        if mode != "ranking-cache" { defaults.removePersistentDomain(forName: suite) }
-        let journal = DiscoveryJournal(defaults: defaults)
-        if mode == "quiz" || mode.hasPrefix("ranking") {
-            defaults.set(SocialUIResponses.owner.uuidString, forKey: "niche.localOwnerID")
+        if !["resume", "ranking-cache", "gate-resume", "gate-other"].contains(mode) {
+            defaults.removePersistentDomain(forName: suite)
         }
-        if mode == "marketing" {
-            defaults.set(SocialUIResponses.owner.uuidString, forKey: "niche.localOwnerID")
-            seedMarketingJournal(journal)
+        if argument("-worldniche-post-visits") == "simulated-cold" {
+            UserDefaults.standard.set(Date().addingTimeInterval(120), forKey: coldKey)
+        }
+        isActive = true
+        let owner = mode == "gate-other" ? SocialUIResponses.other : SocialUIResponses.owner
+        let signedOut = ["gate", "gate-guest", "gate-unconfigured", "gate-failure", "gate-cancel"].contains(mode)
+        if !signedOut && !["gate-other", "gate-resume"].contains(mode) {
+            defaults.set(owner.uuidString, forKey: "niche.localOwnerID")
+        }
+        let journal = DiscoveryJournal(defaults: defaults)
+        if ["reset", "gate-guest", "gate-offline", "gate-revoked", "gate-expired"].contains(mode),
+           let country = CountryRepository.country(id: "MA") {
+            journal.visit(country)
+            journal.toggleSaved(country)
+        }
+        if mode == "marketing" { seedMarketingJournal(journal) }
+        if ["travel", "gate-guest", "gate-offline", "gate-expired", "gate-revoked"].contains(mode) {
+            let seed = TravelStore(defaults: defaults)
+            seed.activate(signedOut ? nil : owner)
+            seedTravel(seed)
+        }
+        if mode == "gate-unconfigured" {
+            return (journal, SocialStore(journal: journal, defaults: defaults, configuration: nil))
         }
         let configuration = SocialConfiguration(serviceURL: URL(string: "https://social-ui.example.test")!,
                                                 publicAPIKey: "ui-fixture-public-key", invitationHost: "invite.example.test",
-                                                privacyPolicyURL: nil, supportURL: nil)
+                                                privacyPolicyURL: nil, supportURL: nil, appleSignInEnabled: true)
         let transport = URLSessionConfiguration.ephemeral
         transport.protocolClasses = [SocialUIProtocol.self]
         transport.urlCache = nil
         SocialUIResponses.shared.reset(mode: mode)
-        let api = SocialAPI(configuration: configuration, transport: URLSession(configuration: transport), vault: SocialUIVault())
-        return (journal, SocialStore(journal: journal, defaults: defaults, configuration: configuration, api: api,
-                                     quizClock: { mode == "quiz" ? Date(timeIntervalSince1970: 1795608000) : Date() }))
+        let vault = SocialUIVault(owner: signedOut ? nil : owner, mode: mode)
+        let api = SocialAPI(configuration: configuration, transport: URLSession(configuration: transport), vault: vault, defaults: defaults)
+        let social = SocialStore(journal: journal, defaults: defaults, configuration: configuration, api: api,
+                                 quizClock: { mode == "quiz" ? Date(timeIntervalSince1970: 1795608000) : Date() },
+                                 appleCredentialIsAuthorized: { _ in mode != "gate-revoked" })
+        return (journal, social)
     }
 
     private static func seedTravel(_ travel: TravelStore) {
@@ -140,10 +178,14 @@ enum SocialUITestFixture {
 private final class SocialUIVault: SocialSessionVault, @unchecked Sendable {
     private let lock = NSLock()
     private var data: Data?
-    init() {
+    init(owner: UUID?, mode: String) {
+        guard let owner else { return }
+        let identities: [SocialSession.User.Identity]? = mode == "gate-revoked"
+            ? [.init(provider: "apple", identityData: .init(sub: "simulated-revocation"))] : nil
+        let duration: TimeInterval = ["gate-expired", "gate-offline"].contains(mode) ? -30 : 3600
         data = try? JSONEncoder().encode(SocialSession(accessToken: "ui-test-token-never-real", refreshToken: "ui-test-refresh-never-real",
-                                                     expiresAt: Date().addingTimeInterval(3600).timeIntervalSince1970,
-                                                     user: .init(id: SocialUIResponses.owner, email: "ui@example.test")))
+                                                     expiresAt: Date().addingTimeInterval(duration).timeIntervalSince1970,
+                                                     user: .init(id: owner, email: "ui@example.test", identities: identities)))
     }
     func load() throws -> Data? { lock.lock(); defer { lock.unlock() }; return data }
     func save(_ data: Data) throws { lock.lock(); defer { lock.unlock() }; self.data = data }
@@ -154,6 +196,8 @@ private final class SocialUIResponses: @unchecked Sendable {
     static let shared = SocialUIResponses()
     static let owner = UUID(uuidString: "11111111-1111-4111-8111-111111111111")!
     private let lock = NSLock()
+    static let other = UUID(uuidString: "22222222-2222-4222-8222-222222222222")!
+    private var currentOwner: UUID { mode == "gate-other" ? Self.other : Self.owner }
     private var mode = "approval"
     private var name = "Mira"
     private var pendingName: String?
@@ -203,7 +247,7 @@ private final class SocialUIResponses: @unchecked Sendable {
             context.fill(CGRect(x: 0, y: 0, width: 44, height: 44))
         }.jpegData(compressionQuality: 0.9) ?? Data()
         if mode == "marketing" {
-            ownerPhotoPath = "\(Self.owner.uuidString.lowercased())/88888888-8888-4888-8888-888888888888.jpg"
+            ownerPhotoPath = "\(currentOwner.uuidString.lowercased())/88888888-8888-4888-8888-888888888888.jpg"
             sharing = true
             let avatar = UIImage(named: "IntroAvatarB")!
             let format = UIGraphicsImageRendererFormat()
@@ -222,6 +266,13 @@ private final class SocialUIResponses: @unchecked Sendable {
         lock.lock(); defer { lock.unlock() }
         guard request.url?.host == "social-ui.example.test" else { return (404, Data(), 0) }
         if request.url?.path == "/rest/v1/rpc/set_quiz_reminder" { return (200, Data("null".utf8), 0) }
+        if mode == "gate-offline" { return (503, Data(), 0) }
+        if request.url?.path == "/auth/v1/token" {
+            if mode == "gate-failure" || mode == "gate-expired" { return (401, Data(), 0) }
+            let response: [String: Any] = ["access_token": "ui-test-token-never-real", "refresh_token": "ui-test-refresh-never-real",
+                                           "expires_in": 3600, "user": ["id": currentOwner.uuidString]]
+            return (200, try! JSONSerialization.data(withJSONObject: response), 0)
+        }
         guard request.value(forHTTPHeaderField: "Authorization") == "Bearer ui-test-token-never-real" else {
             return (401, Data("{}".utf8), 0)
         }
@@ -229,6 +280,8 @@ private final class SocialUIResponses: @unchecked Sendable {
         let value: Any
         var delay: TimeInterval = 0
         switch request.url?.path {
+        case "/auth/v1/logout": value = [:] as [String: String]
+        case "/functions/v1/delete-account": value = ["deleted": true]
         case "/rest/v1/rpc/country_reviews", "/rest/v1/rpc/review_signals",
              "/rest/v1/rpc/publish_country_review", "/rest/v1/rpc/review_action":
             value = reviews.respond(to: request.url?.lastPathComponent ?? "", body: body)
@@ -247,6 +300,7 @@ private final class SocialUIResponses: @unchecked Sendable {
             value = ["ok": true]
         case "/rest/v1/rpc/create_invite":
             value = ["token": String(repeating: "a", count: 64), "expires_at": "2030-01-01T00:00:00Z"]
+        case "/rest/v1/rpc/ensure_private_account": value = currentOwner.uuidString
         case "/rest/v1/rpc/get_my_profile":
             if mode == "ranking-cache" { delay = 8 }
             if consent == true, Date() >= automaticApprovalAt {
@@ -263,7 +317,7 @@ private final class SocialUIResponses: @unchecked Sendable {
                 ["day": "2026-11-24", "choice": "TO", "correct": true]]
             if let quizGuess { attempts.append(["day": "2026-11-25", "choice": quizGuess, "correct": quizGuess == "AT"]) }
             let board: [[String: Any]] = [
-                ["id": Self.owner.uuidString, "name": "You", "score": quizGuess == "AT" ? 2 : 1],
+                ["id": currentOwner.uuidString, "name": "You", "score": quizGuess == "AT" ? 2 : 1],
                 ["id": "33333333-3333-3333-3333-333333333333", "name": "Jun", "score": 1]]
             value = ["attempts": mode == "quiz" ? attempts : [], "board": mode == "quiz" ? board : []]
         case "/rest/v1/rpc/list_friends":
@@ -330,7 +384,7 @@ private final class SocialUIResponses: @unchecked Sendable {
             let rows = travelPhotos.values.filter { ($0["revision"] as? Int ?? 0) > since }
                 .sorted { ($0["revision"] as? Int ?? 0) < ($1["revision"] as? Int ?? 0) }
             let matching = travelPhotos[id].map { [$0] } ?? []
-            var page: [String: Any] = ["owner": Self.owner.uuidString, "records": action == "list" ? rows : matching, "more": false]
+            var page: [String: Any] = ["owner": currentOwner.uuidString, "records": action == "list" ? rows : matching, "more": false]
             if action == "fetch" { page["content"] = travelContent[id] }
             value = page
         case "/rest/v1/rpc/sync_travel_visits":
@@ -350,7 +404,7 @@ private final class SocialUIResponses: @unchecked Sendable {
             let since = body["p_since"] as? Int ?? 0
             let rows = travelRows.values.filter { ($0["revision"] as? Int ?? 0) > since }
                 .sorted { ($0["revision"] as? Int ?? 0) < ($1["revision"] as? Int ?? 0) }
-            var page: [String: Any] = ["owner": Self.owner.uuidString, "receipts": receipts, "rows": rows, "more": false]
+            var page: [String: Any] = ["owner": currentOwner.uuidString, "receipts": receipts, "rows": rows, "more": false]
             page["ranking"] = ranking
             value = page
         case "/rest/v1/rpc/sync_journal": value = ["entries": []] as [String: Any]
@@ -364,7 +418,7 @@ private final class SocialUIResponses: @unchecked Sendable {
     // directory. Only the first launch seeds it. A clean workspace must pull
     // the actual acknowledged edits, including operation and revision.
     private func rankingPage(_ body: [String: Any]) -> (Int, Data, TimeInterval) {
-        guard body["p_owner"] as? String == Self.owner.uuidString,
+        guard body["p_owner"] as? String == currentOwner.uuidString,
               let since = body["p_since"] as? Int64,
               (body["p_changes"] as? [Any])?.isEmpty == true else { return (403, Data(), 0) }
         let server = URL.temporaryDirectory.appending(path: "WorldNiche-Ranking-Server.json")
@@ -404,7 +458,7 @@ private final class SocialUIResponses: @unchecked Sendable {
     }
 
     private func profile() -> [String: Any] {
-        var value: [String: Any] = ["id": Self.owner.uuidString, "display_name": name, "avatar": "globe",
+        var value: [String: Any] = ["id": currentOwner.uuidString, "display_name": name, "avatar": "globe",
                                     "share_exploration": sharing, "profile_check_consent_recorded": consent != nil,
                                     "automatic_profile_checks_enabled": consent == true]
         if let ownerPhotoPath {

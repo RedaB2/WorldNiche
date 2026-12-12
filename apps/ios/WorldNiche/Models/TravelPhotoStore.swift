@@ -137,6 +137,56 @@ final class TravelPhotoStore {
         library.pending.filter { library.records[$0]?.visitID == visitID }.count
     }
 
+    nonisolated static func guestFile(_ id: UUID, in directory: URL) -> URL {
+        directory.appending(path: "guest/\(id.uuidString).jpg")
+    }
+
+    nonisolated static func guestAlbum(in directory: URL) throws -> [TravelPhoto] {
+        do {
+            let data = try Data(contentsOf: directory.appending(path: "guest/album.json"))
+            let album = try JSONDecoder().decode(PhotoLibrary.self, from: data)
+            guard album.owner == nil, album.records.allSatisfy({ $0.key == $0.value.id }),
+                  Dictionary(grouping: album.records.values, by: \.visitID).values.allSatisfy({ $0.count <= limit })
+            else { throw CocoaError(.fileReadCorruptFile) }
+            return album.records.values.sorted { $0.createdAt < $1.createdAt }
+        } catch CocoaError.fileReadNoSuchFile { return [] }
+    }
+
+    nonisolated static func validateGuestPhotos(_ photos: [TravelPhoto], in directory: URL) throws {
+        for photo in photos {
+            try Task.checkCancellation()
+            let bytes = try Data(contentsOf: guestFile(photo.id, in: directory))
+            guard safeJPEG(bytes) else { throw CocoaError(.fileReadCorruptFile) }
+        }
+    }
+
+    // Reuse the conflict recovery protocol. A launch between manifest and
+    // visit commits rolls back these copies, leaving the originals untouched.
+    func stageGuestPhotos(_ source: [TravelPhoto], for visits: Set<UUID>, owner: UUID) throws {
+        guard library.owner == owner, !locked else { throw CancellationError() }
+        let photos = source.filter { visits.contains($0.visitID) }
+        guard !photos.isEmpty else { return }
+        var next = library
+        var copied = Set<UUID>()
+        do {
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            for photo in photos {
+                guard next.records[photo.id] == nil, next.removed[photo.id] == nil else {
+                    throw CocoaError(.fileWriteFileExists)
+                }
+                try FileManager.default.copyItem(at: Self.guestFile(photo.id, in: directory), to: file(photo.id))
+                copied.insert(photo.id)
+                next.records[photo.id] = photo
+                next.pending.insert(photo.id)
+            }
+            next.staged = (next.staged ?? []).union(copied)
+            guard commit(next) else { throw CocoaError(.fileWriteUnknown) }
+        } catch {
+            for id in copied { try? FileManager.default.removeItem(at: file(id)) }
+            throw error
+        }
+    }
+
     /// Only called after the owner chooses to save a deleted visit as a new one.
     /// Fresh photo IDs protect against a lost upload response on the old trip.
     func prepareRecovery(from source: UUID, to destination: UUID) -> Bool {

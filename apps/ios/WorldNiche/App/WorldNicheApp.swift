@@ -35,36 +35,54 @@ struct WorldNicheApp: App {
 
     var body: some Scene {
         WindowGroup {
-            RootView()
-                .modifier(PostVisitLifecycle(social: social))
+            ZStack {
+                if social.resolvingSession {
+                    ProgressView("Opening WorldNiche…")
+                        .frame(maxWidth: .infinity, maxHeight: .infinity).background(Palette.paper)
+                } else if let owner = social.activeOwner {
+                    if social.guestImport.shouldOffer(to: owner) {
+                        GuestImportView().id(owner)
+                    } else {
+                        signedIn(owner: owner).id(owner)
+                    }
+                } else if social.isSignedIn && social.deletionPending {
+                    ProfileSettingsView()
+                } else {
+                    AccountGate()
+                }
+            }
                 .environment(journal)
                 .environment(social)
                 .environmentObject(factCatalog)
-                .task(id: catalogRefreshID) { await factCatalog.refresh() }
-                .refreshLiveContent { catalogRefreshID += 1 }
                 .tint(Palette.pine)
-                .task { await restoreSession() }
-                .task(id: social.quiz.owner) {
-                    await social.quiz.refresh(api: social.api)
-                    await QuizNotifications.shared.synchronize()
-                }
-                .task(id: social.quiz.today?.day) { await QuizNotifications.shared.synchronize() }
                 .task {
-                    while !Task.isCancelled {
-                        let tomorrow = QuizClock.calendar.startOfDay(for: Date()).addingTimeInterval(86400)
-                        do { try await Task.sleep(for: .seconds(max(1, tomorrow.timeIntervalSinceNow))) } catch { return }
-                        await social.quiz.refresh(api: social.api)
-                    }
-                }
-                .task(id: journal.revision) {
-                    try? await Task.sleep(for: .milliseconds(750))
-                    if !Task.isCancelled { await social.synchronizeExploration() }
+                    #if DEBUG && targetEnvironment(simulator)
+                    await SocialUITestFixture.deliverLaunchActions(to: social)
+                    #endif
+                    await restoreSession()
                 }
                 .onChange(of: scenePhase) { _, phase in
-                    if phase == .active { Task {
-                        await restoreSession()
-                        await social.quiz.refresh(api: social.api)
-                    } }
+                    if phase == .active { Task { await restoreSession() } }
+                }
+                .onChange(of: social.activeOwner) { previous, current in
+                    if previous != nil && previous != current {
+                        QuizNotifications.shared.endSession()
+                        PostVisitReminders.shared.reset()
+                    }
+                }
+                .onChange(of: social.resolvingSession) { _, resolving in
+                    if !resolving && social.activeOwner == nil {
+                        QuizNotifications.shared.openQuiz = nil
+                        // A locked Keychain or a failed restore is not a sign-out.
+                        // Keep the owner's opt-in and queued stops for the next launch.
+                        Task {
+                            guard let api = social.api, await api.storageUnavailable == false,
+                                  await api.currentUserID() == nil, social.activeOwner == nil,
+                                  !social.isBusy else { return }
+                            QuizNotifications.shared.endSession()
+                            PostVisitReminders.shared.reset()
+                        }
+                    }
                 }
                 .onReceive(NotificationCenter.default.publisher(for: ASAuthorizationAppleIDProvider.credentialRevokedNotification)) { _ in
                     Task { await checkAppleAuthorization() }
@@ -76,12 +94,42 @@ struct WorldNicheApp: App {
                 .onContinueUserActivity(NSUserActivityTypeBrowsingWeb) { activity in
                     if let url = activity.webpageURL { Task { await social.openInvitation(url) } }
                 }
-                .sheet(isPresented: $social.presentsInvitation, onDismiss: { social.dismissInvitation() }) {
-                    FriendInvitationView()
-                        .environment(social)
-                        .environment(journal)
-                }
         }
+    }
+
+    private func signedIn(owner: UUID) -> some View {
+        RootView()
+            .modifier(PostVisitLifecycle(social: social))
+            .sheet(isPresented: $social.presentsInvitation, onDismiss: {
+                if social.activeOwner == owner { social.dismissInvitation() }
+            }) {
+                FriendInvitationView()
+            }
+            .task(id: catalogRefreshID) {
+                #if DEBUG && targetEnvironment(simulator)
+                if SocialUITestFixture.isActive { return }
+                #endif
+                await factCatalog.refresh()
+            }
+            .refreshLiveContent { catalogRefreshID += 1 }
+            .task(id: scenePhase) {
+                guard scenePhase != .background, social.activeOwner == owner else { return }
+                await social.quiz.refresh(api: social.api)
+                await QuizNotifications.shared.synchronize()
+            }
+            .task(id: social.quiz.today?.day) { await QuizNotifications.shared.synchronize() }
+            .task {
+                while !Task.isCancelled && social.activeOwner == owner {
+                    let tomorrow = QuizClock.calendar.startOfDay(for: Date()).addingTimeInterval(86400)
+                    do { try await Task.sleep(for: .seconds(max(1, tomorrow.timeIntervalSinceNow))) } catch { return }
+                    guard social.activeOwner == owner else { return }
+                    await social.quiz.refresh(api: social.api)
+                }
+            }
+            .task(id: journal.revision) {
+                try? await Task.sleep(for: .milliseconds(750))
+                if !Task.isCancelled && social.activeOwner == owner { await social.synchronizeExploration() }
+            }
     }
 
     private func restoreSession() async {
@@ -104,8 +152,8 @@ enum Palette {
     static let card = Color(uiColor: UIColor { $0.userInterfaceStyle == .dark ? UIColor(red: 0.13, green: 0.18, blue: 0.16, alpha: 1) : UIColor(red: 0.997, green: 0.991, blue: 0.969, alpha: 1) })
     static let pine = Color(uiColor: UIColor { $0.userInterfaceStyle == .dark ? UIColor(red: 0.77, green: 0.86, blue: 0.76, alpha: 1) : UIColor(red: 0.13, green: 0.24, blue: 0.20, alpha: 1) })
     static let forest = Color(red: 0.13, green: 0.24, blue: 0.20)
-    static let muted = Color(uiColor: UIColor { $0.userInterfaceStyle == .dark ? UIColor(red: 0.65, green: 0.71, blue: 0.66, alpha: 1) : UIColor(red: 0.43, green: 0.48, blue: 0.43, alpha: 1) })
-    static let clay = Color(red: 0.72, green: 0.36, blue: 0.23)
+    static let muted = Color(uiColor: UIColor { $0.userInterfaceStyle == .dark ? UIColor(red: 0.65, green: 0.71, blue: 0.66, alpha: 1) : UIColor(red: 0.365, green: 0.42, blue: 0.365, alpha: 1) })
+    static let clay = Color(uiColor: UIColor { $0.userInterfaceStyle == .dark ? UIColor(red: 0.92, green: 0.54, blue: 0.39, alpha: 1) : UIColor(red: 0.655, green: 0.30, blue: 0.175, alpha: 1) })
     static let line = pine.opacity(0.12)
 }
 

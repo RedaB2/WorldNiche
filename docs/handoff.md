@@ -37,11 +37,11 @@ Production includes the invitation metadata RPC. The website uses Vercel runtime
 
 ## Important behavior
 
-- The app is usable as a guest. Account entry uses only Sign in with Apple. New profiles choose their name and an optional photo; initials cover skipped photos.
+- This branch requires Sign in with Apple. The separate friend profile is optional. See the [native copy and account audit](account-ux-audit.md) before preparing the next release.
 - Country overviews and historical facts work offline and link to their sources. Music loads independently. Keep Apple Music and Tuneping radio charts labeled with the provider and listening community they represent.
-- Private journal notes and bookmarks never become friend-visible. Friend exploration sharing defaults on for new accounts and respects existing choices.
+- Private journal notes and bookmarks never become friend-visible. New accounts start with friend sharing off. Existing sharing choices are preserved.
 - Profile edits are immediate for their owner. Approved versions become visible to friends. Backend quotas and a scheduled worker process the latest eligible revision.
-- Signup remembers the user's automatic-check choice. Do not reintroduce per-upload consent or remove the required privacy choice.
+- Friend profile setup remembers the user's automatic-check choice. Do not reintroduce per-upload consent or remove the required privacy choice.
 - Account deletion revokes Apple authorization and removes account data. Never test it with a real profile unless its owner explicitly agrees.
 
 ## Release handoff

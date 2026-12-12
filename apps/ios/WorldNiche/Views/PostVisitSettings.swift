@@ -104,7 +104,7 @@ struct PostVisitSettings: View {
         }
         if let message = reminders.errorMessage { return message }
         if !reminders.enabled {
-            return "Get a private nudge after leaving a country. Choose your home country to leave it out."
+            return "Get reminders after leaving a country. Home is excluded."
         }
         let mode = reminders.backgroundEnabled
             ? "WorldNiche can also check for departures in the background."
@@ -135,13 +135,13 @@ struct PostVisitSetup: View {
                     Image(systemName: "suitcase.rolling.fill")
                         .font(.largeTitle).foregroundStyle(Palette.clay)
                         .accessibilityHidden(true)
-                    Text("Remember the places you leave.")
-                        .scaledFont(size: 32, design: .serif)
-                    Text("After a longer stop abroad, get a reminder to save that visit once you’re in another country. You decide what goes in your journal.")
-                        .fixedSize(horizontal: false, vertical: true)
+                    if !reminders.enabled {
+                        Text("After a longer stay abroad, get a reminder once you leave that country. Only you can save a visit.")
+                            .font(.body).fixedSize(horizontal: false, vertical: true)
+                    }
                     VStack(alignment: .leading, spacing: 12) {
                         Text("Home country").font(.headline)
-                        Text("We’ll skip home, even if you’re already traveling.").foregroundStyle(Palette.muted)
+                        Text("We skip home, even if you’re already abroad.").foregroundStyle(Palette.muted)
                             .font(.subheadline).fixedSize(horizontal: false, vertical: true)
                         Button { choosing = true } label: {
                             HStack {
@@ -160,7 +160,7 @@ struct PostVisitSetup: View {
                     if reminders.enabled {
                         Text("Changing home clears recent suggestions and starts fresh.")
                     } else {
-                        Label("While the app is open, approximate location is matched on your device. Coordinates aren’t saved. Background checks are a separate choice.", systemImage: "location")
+                        Label("While open, WorldNiche checks approximate location on this device. Coordinates aren’t saved. Background checks are optional.", systemImage: "location")
                         Label("A notification may show the country on your Lock Screen.", systemImage: "bell")
                     }
                 }
@@ -239,8 +239,7 @@ struct PostVisitOffer: View {
         VStack(alignment: .leading, spacing: 12) {
             if reminders.enabled, !reminders.suggestions.isEmpty {
                 VStack(alignment: .leading, spacing: 12) {
-                    Label("Recent stops", systemImage: "suitcase").font(.headline)
-                    Text("Did you visit?").font(.subheadline).foregroundStyle(Palette.muted)
+                    Label("Did you visit?", systemImage: "suitcase").font(.headline)
                     ForEach(reminders.suggestions) { stop in
                         if let country = CountryRepository.country(id: stop.countryID) {
                             HStack {
@@ -266,9 +265,8 @@ struct PostVisitOffer: View {
                 }.editorialCard()
             } else if showing && eligible {
                 VStack(alignment: .leading, spacing: 10) {
-                    Label("A nudge after your trip?", systemImage: "bell.badge").font(.headline)
-                    Text("Get a reminder to add a stamp after you leave a country. Pick home to skip it.")
-                        .font(.subheadline).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+                    Label("Get a reminder after you leave a country? Home is excluded.", systemImage: "bell.badge")
+                        .font(.subheadline).fixedSize(horizontal: false, vertical: true)
                     Button("Set up post-visit reminders") {
                         showing = false
                         setup = true

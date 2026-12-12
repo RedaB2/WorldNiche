@@ -82,35 +82,32 @@ All 16 final simulator scenarios pass on both iPhone 17 Pro Max and an unfolded 
 
 Apple currently requires an internal group before an external group can be created. If needed, create that prerequisite without adding testers, then use the external group for public distribution. Do not upload the build as TestFlight Internal Only. [Apple's external testing instructions](https://developer.apple.com/help/app-store-connect/test-a-beta-version/invite-external-testers/).
 
-## Beta description
+## Draft beta description for the account branch
 
-A little more world, every day. Spin the globe, find a song, catch up on local news, and discover small details about cultures around the world. Save places you're curious about and see what your friends have explored.
+Sign in with Apple to keep a private travel Journal and Passport. Explore country histories and music, save places and play the daily quiz. Add a friend profile only if you want to connect.
 
 ## What to test
 
-- Explore Global Voices news in country details and the United States intro preview. Check author credits, dates, original links, independent refresh and honest empty coverage.
+- Cancel sign-in and check that only the account screen and public links remain. Sign in, reopen offline, sign out and check a second account for isolation.
+- On an upgrade with synthetic local history, defer import, reopen it in Settings, confirm once and interrupt a retry. Check the original backup, private notes, rankings, photos and visits.
+- Try the optional tour folded, unfolded and with larger text. Skip profile setup, log a visit and open Passport. Check that Photos, reminders and location remain optional.
+- Search for Morocco, save it, add a private note and reopen it. Verify saved edits on another device after sync. Check the music chart, history and source links independently.
+- Open an invitation while signed out. Sign in without accepting it, then repeat with acceptance enabled.
+- Set up a friend profile with a nickname and optional photo. Verify sharing starts off and existing choices survive. Decline automatic checks, edit, and verify that the choice is remembered.
+- Check invitations, postcards, reviews, reporting and blocking with consenting test accounts. Friends must never see private notes, rankings or bookmarks.
+- Verify export and in-app deletion only with a consenting disposable account. Deletion is permanent.
 
-- Save a country and add a private note from Journal. Relaunch, edit, cancel and clear it. Signed-in users can check the same journal on another device and retry after being offline. Turning friend sharing off should preserve private journal sync. Friends must never see notes or bookmarks.
-
-- Explore Morocco, spin to another country, search the Atlas, and save a place.
-- Refresh music, news, and local discoveries independently. Tell us when a source fails or a discovery repeats too often.
-- Try Sign in with Apple. Close and reopen the app to check that you stay signed in.
-- Spin and zoom the practice globe, expand each discovery preview, and watch the friend invitation animation. One preview should stay open at a time, and tapping the practice globe should keep you in the intro.
-- Try the intro folded, unfolded, and with larger text. Create a profile with your chosen name and an optional photo, or keep exploring without an account. Skipping the photo should show your initials.
-- Check the sharing switch during signup and choose whether to allow automatic profile checks. Normal edits should remember that choice without asking again. Friends should see approved updates without reopening the app.
-- Zoom closer on the globe to tap smaller countries, and try Show me another for new cultural discoveries.
-- Share a friend invitation, open it from Messages, and check that it connects both accounts. Try exploration sharing, removing a friend, reporting, and blocking.
-- If you create a disposable account specifically for testing, try data export and account deletion. Deletion is permanent, so use an account you intend to remove.
-
-Send feedback through TestFlight or the contact at [worldniche.app/support](https://worldniche.app/support). Do not include passwords, sign-in codes, or invitation tokens in public bug reports.
+Send feedback through TestFlight or [support](https://worldniche.app/support). Keep credentials, codes, private invitations and personal data out of reports.
 
 ## Review notes
 
-Exploration works without an account. The optional intro includes a practice globe, expandable United States music/news/culture examples, and an illustrated friend-connection animation. The animation is a demonstration and does not send invitations. The intro can be skipped and ends with an optional invitation to create a profile. Account access uses only native Sign in with Apple; email sign-in and recovery are removed. Profile setup asks for a chosen display name and an optional photo, with initials when no photo is selected. There are no passwords, purchases, ads, or tracking SDKs. Exploration sharing is visibly on for new profiles during setup and can be turned off there or in Settings. Existing choices stay unchanged.
+WorldNiche requires Sign in with Apple to keep visits, photos, country rankings and Journal entries tied to one account. Passport uses those visits. Only synced data can be recovered across devices. Earlier on-device entries require a separate import confirmation.
 
-Profile edits appear privately to their owner immediately. Setup offers one-time permission to send the submitted name and selected photo to OpenAI, with a clear option to continue without automatic checks. That choice is remembered for normal edits and can be changed in Settings. Approved changes become visible to friends automatically. Human review remains available. Flagged or unapproved changes stay private, while friends see the previously approved profile or a neutral New friend placeholder. Normal edits show no review status card; rejected content and restrictions show actionable feedback. Settings contains the privacy policy, support, community guidelines, export, device clear, and account deletion.
+Choose **Continue with Apple**, then skip the optional tour. In **Journal**, choose **Log visit**, select a country and save. Open **Passport** to see the stamp. **Find visits in Photos** is optional. Notifications, location and photo access can all be declined.
 
-Provide any private reviewer access details only in App Store Connect. Do not commit credentials or a real user's friend invitation. Keep the hosted service, moderation queue, and support inbox available during review.
+A friend profile is optional. Choose a nickname to add friends. Sharing starts off for new profiles. Approved names and photos appear to friends. Declining automatic OpenAI checks keeps human review available. Reviews require a separate publication action. Friend profiles and reviews offer reporting and blocking.
+
+Open **Profile → Settings** for sharing controls, export, sign-out and **Delete account and all data**. Account deletion needs internet access and may request fresh Apple authorization. Privacy, support, community guidelines and the app license are available before sign-in.
 
 ## Test information
 
@@ -121,7 +118,7 @@ Provide any private reviewer access details only in App Store Connect. Do not co
 | Privacy policy | https://worldniche.app/privacy |
 | Support | https://worldniche.app/support |
 
-To create or access a profile, open Profile and choose Sign in with Apple. Keep Apple passwords and verification codes on Apple’s authorization screen. Supply the review contact and any required private access details in App Store Connect before submission. [Apple's test information requirements](https://developer.apple.com/help/app-store-connect/test-a-beta-version/provide-test-information/).
+Arrange full reviewer access privately before submitting. A friend invitation alone cannot sign a reviewer in. Keep Apple passwords and verification codes on Apple’s authorization screen. See [review risks](account-ux-audit.md#before-release) and [Apple's test information requirements](https://developer.apple.com/help/app-store-connect/test-a-beta-version/provide-test-information/).
 
 Before inviting testers, confirm native Apple sign-in, persistent sessions, and the social and deletion flows on the submitted build. Regularly monitor the profile queue and support inbox. The native Apple revocation and account deletion flow passed on build 7 with a consenting disposable profile; backend erasure and removal from Apple settings were both confirmed.
 
