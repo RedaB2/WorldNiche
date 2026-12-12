@@ -165,6 +165,23 @@ class SimulatorVerdictTests(unittest.TestCase):
         self.assertFalse(any(command[0] == "xcodebuild" for command in commands))
         self.assertEqual([command[2] for command in commands[-2:]], ["shutdown", "delete"])
 
+    def test_ui_budget_exhaustion_fails_without_a_second_attempt(self):
+        commands = []
+
+        def capture(command, path, timeout, check=True):
+            commands.append(command)
+            path.write_text("fixture-device\n" if "create" in command else "")
+            if command[0] == "xcodebuild":
+                self.assertEqual(timeout, 45 * 60)
+                raise subprocess.TimeoutExpired(command, timeout)
+            return 0
+
+        with tempfile.TemporaryDirectory() as directory, patch.object(SIMULATOR, "OUTPUT", Path(directory)), \
+                patch.object(SIMULATOR, "capture", side_effect=capture), patch.object(SIMULATOR, "report"):
+            self.assertEqual(SIMULATOR.run_tests(), 1)
+        self.assertEqual(sum(command[0] == "xcodebuild" for command in commands), 1)
+        self.assertEqual([command[2] for command in commands[-2:]], ["shutdown", "delete"])
+
     def test_runtime_must_be_available_and_support_the_selected_phone(self):
         valid = {"identifier": SIMULATOR.RUNTIME, "isAvailable": True,
                  "supportedDeviceTypes": [{"identifier": SIMULATOR.DEVICE}]}

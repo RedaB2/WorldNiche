@@ -94,7 +94,7 @@ jobs:
     needs: secrets
     if: needs.secrets.outputs.native == 'true'
     runs-on: xcode-27
-    timeout-minutes: 45
+    timeout-minutes: 60
     env:
       DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
     steps:

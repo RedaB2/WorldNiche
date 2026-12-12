@@ -1,8 +1,33 @@
 import XCTest
 import UserNotifications
 
+/// A cold simulator can take minutes to answer the runner's first settings
+/// query. Start it during other tests without requesting any permission.
+enum SimulatorNotificationService {
+    private static let readiness: DispatchGroup = {
+        let group = DispatchGroup()
+        group.enter()
+        DispatchQueue.global(qos: .userInitiated).async {
+            UNUserNotificationCenter.current().getNotificationSettings { _ in group.leave() }
+        }
+        return group
+    }()
+
+    static func prepareIfNeeded() {
+        let choice = ProcessInfo.processInfo.environment["WORLDNICHE_REMINDER_PERMISSION"]
+        if choice == "allow" || choice == "deny" { _ = readiness }
+    }
+
+    static func whenReady(_ callback: @escaping @Sendable () -> Void) {
+        readiness.notify(queue: .main, execute: callback)
+    }
+}
+
 final class DailyQuizUITests: XCTestCase {
-    override func setUpWithError() throws { continueAfterFailure = false }
+    override func setUpWithError() throws {
+        continueAfterFailure = false
+        SimulatorNotificationService.prepareIfNeeded()
+    }
 
     @MainActor
     func testPreviouslyDisabledQuizReminderStaysOff() {
@@ -19,7 +44,7 @@ final class DailyQuizUITests: XCTestCase {
         // A booted simulator can run apps before SpringBoard finishes loading notification providers.
         // Read the test runner's settings so WorldNiche still starts with untouched permission state.
         let notificationService = expectation(description: "The simulator notification service responds")
-        UNUserNotificationCenter.current().getNotificationSettings { _ in notificationService.fulfill() }
+        SimulatorNotificationService.whenReady { notificationService.fulfill() }
         guard XCTWaiter.wait(for: [notificationService], timeout: 480) == .completed else {
             XCTFail("The simulator notification service did not initialize before the permission test.")
             return
