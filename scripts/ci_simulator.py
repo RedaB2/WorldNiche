@@ -14,7 +14,7 @@ DEVICE = "com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro-Max"
 
 def classify(code, summary, log):
     if (code == 0 and summary.get("result") == "Passed"
-            and summary.get("passedTests", 0) >= 23 and summary.get("failedTests") == 0
+            and summary.get("passedTests", 0) >= 24 and summary.get("failedTests") == 0
             and summary.get("skippedTests") == 0 and not summary.get("testFailures")):
         return "passed"
     failures = summary.get("testFailures", [])
@@ -88,6 +88,7 @@ def run_attempt(number):
             "-only-testing:WorldNicheUITests/ProfileSetupUITests",
             "-only-testing:WorldNicheUITests/JournalUITests",
             "-only-testing:WorldNicheUITests/TravelUITests",
+            "-only-testing:WorldNicheUITests/PhotoImportUITests/testConfirmOnlySelectedVisitsAndRescan",
             "-only-testing:WorldNicheUITests/DailyQuizUITests",
             "-only-testing:WorldNicheUITests/CountryReadingUITests/testOverviewHistoricalSourceAndChartAcrossCountries",
             "-only-testing:WorldNicheUITests/CountryReadingUITests/testRadioChartShowsStationSampleAndProviderCredit",

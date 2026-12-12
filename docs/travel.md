@@ -25,7 +25,9 @@ bash scripts/check.sh backend
 
 ## What counts
 
-Reading, bookmarks, country notes and shared exploration keep their existing meaning. Only **Log visit** adds travel. Every return creates a separate visit. Passport groups visits into country stamps and counts only dated entries in each year. A duration contributes only when entered. Changing the country of a saved visit requires logging a new visit and removing the old one.
+Reading, bookmarks, country notes and shared exploration keep their existing meaning. Travel comes from **Log visit** or countries you explicitly confirm in **Find visits in Photos**. Use **Log visit** for each return trip. Passport groups visits into country stamps and counts only dated entries in each year. A duration contributes only when entered. Changing the country of a saved visit requires logging a new visit and removing the old one.
+
+**Find visits in Photos** skips countries already in the active journal. Confirmation rechecks the account and current visits, then saves at most one visit per new country in a single local write. Signed-in users need a complete journal before confirming. A completed sync, even of an empty journal, stays valid offline across launches. A partial restore must finish first.
 
 Each guest or account has a separate protected local log. Signing in leaves guest data on the device. Saves commit the visit and pending change together before the editor closes. The service checks the live session and expected owner on each request. Sync retries on another save, opening Journal, returning to the app or tapping **Sync**. A fresh signed-in installation restores acknowledged changes in pages. Guest visits, unsynced changes, conflict drafts and suggestion preferences cannot be restored from the server.
 
@@ -33,7 +35,8 @@ Concurrent edits retain a private draft under **Journal → Compare edits**. A d
 
 ## Privacy and sharing
 
-- **Photos** supports eight private images per visit. The app re-encodes selected images without source metadata, up to 1,600 pixels and 768 KiB per JPEG. The originals stay in Photos. Photo transfer has a separate progress state. Account JSON exports exclude album image bytes.
+- **Find visits in Photos** is optional. Allow limited or full library access, or skip it. The search matches existing photo coordinates to bundled country shapes and suggests years from available photo dates on the device. It never requests the device’s location or image contents. Scan results stay in memory. The app saves only the countries and optional years you confirm as ordinary private visits. It never attaches or uploads images from a scan.
+- **Photos** supports eight private images per visit. The profile and journal photo pickers work independently of library permission. The app re-encodes selected journal images without source metadata, up to 1,600 pixels and 768 KiB per JPEG. The originals stay in Photos. Photo transfer has a separate progress state. Account JSON exports exclude album image bytes.
 - **Share totals** previews the period and counts. **Make a postcard** renders a single image with the selected country, up to three chosen photos, an optional date and a new greeting. Sharing outside the app creates copies the app cannot revoke.
 - **Share with friends** requires the sender’s sharing preference and a selected friend. The recipient sees the country and any explicitly selected year or highlights. Revoke from **Journal → Postcards → Sent**. Opting out, blocking, ending the friendship or a community restriction revokes access. Restoring the friendship or account does not restore previous postcards.
 - **Reviews** are self-reported. One synced visit supports one review per account and country. Publishing is a separate action, independent of exploration sharing. Signed-in readers see the selected trip details without a profile name or photo. Free text requires human approval on each revision. See [moderation](moderation.md#travel-reviews-on-the-travel-branch).
@@ -42,5 +45,7 @@ Concurrent edits retain a private draft under **Journal → Compare edits**. A d
 ## QA and rollout limits
 
 Run `WorldNicheUITests/TravelUITests` with the existing regression suites on a phone and an unfolded Duo. Inspect the empty guest log, repeat visits, rankings, photo and share previews, yearly Passport, recommendations and review controls. Synthetic Swift tests exercise lost acknowledgements, offline changes, account expiry, account switching and reinstall. Database tests independently check grants, moderation, privacy, pagination and deletion cascades.
+
+Use synthetic photo records to check limited access, full access, denial and cancellation. Verify that changing accounts or photo access invalidates the old selection. Confirm a country with no year, retry, and check that a single private visit appears without attachments. Verify that both photo pickers still work when library access is denied.
 
 Simulator fixtures use intercepted responses. They do not exercise hosted Auth, a real Apple account, device model availability or production operations. Before an authorized rollout, review privacy disclosures, plan review queue coverage and assess photo storage capacity. The updated retention schedule in `backend/supabase/maintenance.sql` is a separate operational change. No new Edge Function or paid AI service is required.

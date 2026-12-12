@@ -12,6 +12,14 @@ RELEASE = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(RELEASE)
 
 
+class PhotoAccessTests(unittest.TestCase):
+    def test_photo_metadata_does_not_require_device_location(self):
+        info = plistlib.loads((ROOT / "apps/ios/Config/AppInfo.plist").read_bytes())
+        self.assertTrue(info["NSPhotoLibraryUsageDescription"].strip())
+        self.assertIs(info["PHPhotoLibraryPreventAutomaticLimitedAccessAlert"], True)
+        self.assertFalse(any(key.startswith("NSLocation") for key in info))
+
+
 class ReleaseConfigurationTests(unittest.TestCase):
     def setUp(self):
         self.directory = tempfile.TemporaryDirectory()

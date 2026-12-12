@@ -6,5 +6,8 @@
         <key>CFBundleURLSchemes</key><array><string>worldniche</string></array>
     </dict></array>
     <key>NSUserActivityTypes</key><array><string>NSUserActivityTypeBrowsingWeb</string></array>
+    <key>NSPhotoLibraryUsageDescription</key>
+    <string>WorldNiche uses the saved locations and dates of photos you allow to suggest countries on this device. Only visits you confirm are saved.</string>
+    <key>PHPhotoLibraryPreventAutomaticLimitedAccessAlert</key><true/>
     <key>ITSAppUsesNonExemptEncryption</key><false/>
 </dict></plist>

@@ -2,8 +2,10 @@ import SwiftUI
 
 struct TravelJournalView: View {
     @Environment(SocialStore.self) private var social
+    @Environment(\.dynamicTypeSize) private var type
     @State private var ranking = false
     @State private var logging = false
+    @State private var findingVisits = false
     @State private var conflicts = false
     @State private var friends = false
     @State private var search = ""
@@ -14,17 +16,26 @@ struct TravelJournalView: View {
         NavigationStack {
             VStack(spacing: 0) {
                 VStack(alignment: .leading, spacing: 14) {
-                    HStack(spacing: 12) {
+                    let heading = type.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
+                                                         : AnyLayout(HStackLayout(spacing: 8))
+                    heading {
                         Text("Journal").scaledFont(size: 36, design: .serif).tracking(-1)
                             .accessibilityAddTraits(.isHeader)
-                        Spacer()
-                        Button("Postcards", systemImage: "envelope.open") { friends = true }
-                            .labelStyle(.iconOnly).buttonStyle(.glass).buttonBorderShape(.circle)
-                            .accessibilityIdentifier("friendPostcards")
-                        Button("Log visit", systemImage: "plus") { logging = true }
-                            .font(.subheadline.bold()).buttonStyle(.borderedProminent)
-                            .controlSize(.large).tint(Palette.forest).foregroundStyle(.white)
-                            .accessibilityIdentifier("journalLogVisit")
+                        HStack(spacing: 8) {
+                            if !type.isAccessibilitySize { Spacer(minLength: 0) }
+                            if !travel.visits.isEmpty {
+                                Button("Find visits in Photos", systemImage: "photo.on.rectangle.angled") { findingVisits = true }
+                                    .labelStyle(.iconOnly).buttonStyle(.glass).buttonBorderShape(.circle)
+                                    .accessibilityIdentifier("journalFindVisits")
+                            }
+                            Button("Postcards", systemImage: "envelope.open") { friends = true }
+                                .labelStyle(.iconOnly).buttonStyle(.glass).buttonBorderShape(.circle)
+                                .accessibilityIdentifier("friendPostcards")
+                            Button("Log visit", systemImage: "plus") { logging = true }
+                                .font(.subheadline.bold()).buttonStyle(.borderedProminent)
+                                .controlSize(.large).tint(Palette.forest).foregroundStyle(.white)
+                                .accessibilityIdentifier("journalLogVisit")
+                        }
                     }
                     syncStatus
                     Picker("View", selection: $ranking) {
@@ -40,8 +51,11 @@ struct TravelJournalView: View {
                         Text(ranking ? "Log a visit to add a country to your private ranking." :
                              "Start with a place you remember. Add a photo, a highlight or just the country.")
                     } actions: {
+                        Button("Find visits in Photos", systemImage: "photo.on.rectangle.angled") { findingVisits = true }
+                            .buttonStyle(.borderedProminent).tint(Palette.forest).foregroundStyle(.white)
+                            .accessibilityIdentifier("journalFindVisits")
                         Button("Log your first visit") { logging = true }.buttonStyle(.bordered)
-                    }.accessibilityIdentifier("emptyTravelJournal")
+                    }
                 } else if ranking {
                     CountryRankingView()
                 } else {
@@ -50,6 +64,9 @@ struct TravelJournalView: View {
             }
             .background(Palette.paper).foregroundStyle(Palette.pine)
             .toolbar(.hidden, for: .navigationBar)
+            .fullScreenCover(isPresented: $findingVisits) {
+                PhotoCountryReview { ranking = false; search = "" }
+            }
             .sheet(isPresented: $logging) { VisitEditor() }
             .sheet(isPresented: $conflicts) { TravelConflictsView() }
             .sheet(isPresented: $friends) { FriendsPostcardsView() }

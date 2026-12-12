@@ -14,6 +14,7 @@ struct VisitEditor: View {
     @State private var importing = false
     @State private var pendingPhotos: [Data] = []
     @State private var savedVisit: TravelVisit?
+    private let didSave: (() -> Void)?
     private let original: TravelVisit?
     private let initial: TravelVisit
     private let calendar = TravelVisit.tripCalendar
@@ -22,7 +23,8 @@ struct VisitEditor: View {
         case unknown = "Unknown", year = "Year", month = "Month", day = "Day"
     }
 
-    init(country: Country? = nil, editing: TravelVisit? = nil) {
+    init(country: Country? = nil, editing: TravelVisit? = nil, didSave: (() -> Void)? = nil) {
+        self.didSave = didSave
         let start = editing ?? TravelVisit(countryId: country?.id ?? "")
         original = editing
         initial = start
@@ -229,6 +231,7 @@ struct VisitEditor: View {
         let entry = candidate
         guard social.travel.save(entry, replacing: savedVisit ?? original) else { failed = true; return }
         savedVisit = entry
+        didSave?()
         while let next = pendingPhotos.first {
             guard social.travel.photos.add(next, to: entry.id) else { failed = true; return }
             pendingPhotos.removeFirst()

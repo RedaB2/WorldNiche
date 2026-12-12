@@ -18,7 +18,7 @@ case "${1:-all}" in
     npm --prefix backend run test:database
     ;;
   swift)
-    for suite in globe intro journal avatars readings feeds social travel reviews suggestions photos; do
+    for suite in globe intro journal avatars readings feeds social travel reviews suggestions photos photo_countries photo_scan; do
       bash "apps/ios/Scripts/test_${suite}.sh"
     done
     ;;

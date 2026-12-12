@@ -23,7 +23,10 @@ struct RootView: View {
             if !introResolved {
                 Palette.paper.ignoresSafeArea()
             } else if presentsIntro {
-                IntroView(explore: { finishIntro() }, createProfile: {
+                IntroView(explore: { finishIntro() }, viewPassport: {
+                    selectedTab = .passport
+                    finishIntro()
+                }, createProfile: {
                     finishIntro()
                     selectedTab = .profile
                     presentsIntroSignIn = true

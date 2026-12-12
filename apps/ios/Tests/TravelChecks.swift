@@ -64,6 +64,102 @@ private actor SyntheticTravelServer: TravelSyncing {
 
 @main @MainActor
 struct TravelChecks {
+    private static func checkSelectedCountries(in root: URL) async throws {
+        let directory = root.appending(path: "selections")
+        let owner = UUID(), server = SyntheticTravelServer(owner)
+        let existing = TravelVisit(countryId: "FR", year: 2022, rating: 5, memory: "Keep this")
+        let japan = TravelVisit(countryId: "JP", createdAt: 42)
+        let france = TravelVisit(countryId: "FR", year: 2020)
+        let italy = TravelVisit(countryId: "IT", year: 2023)
+        let selected = [japan, italy, france, TravelVisit(countryId: "JP", year: 2021)]
+        var phone = TravelStore(directory: directory)
+        let guestWorkspace = phone.workspaceID
+        precondition(phone.canAddSelectedCountries && phone.addSelectedCountries([], for: nil) == 0)
+        precondition(phone.save(existing) && phone.rankCountries(["FR"]))
+        precondition(phone.setSuggestionSettings(Data([4])))
+        // A bad selection rejects the whole batch, including valid rows before it.
+        for invalid in [TravelVisit(countryId: "XX"), TravelVisit(countryId: "IT", year: 9999),
+                        TravelVisit(countryId: "IT", year: 2022, month: 3), existing,
+                        TravelVisit(countryId: "MA", city: "Private")] {
+            precondition(phone.addSelectedCountries([japan, invalid], for: nil) == nil)
+            precondition(phone.errorMessage != nil && phone.visits == [existing])
+        }
+        precondition(phone.addSelectedCountries(selected, for: nil) == 2)
+        let guestLog = phone.visits
+        precondition(guestLog.count == 3 && guestLog.contains(existing) && phone.rankedCountryIDs == ["FR"])
+        precondition(phone.suggestionSettings == Data([4]) && !phone.hasPendingChanges && phone.errorMessage == nil)
+        let unknown = guestLog.first { $0.countryId == "JP" }!
+        precondition(unknown.year == nil && unknown.id != japan.id && unknown.createdAt != japan.createdAt)
+        precondition(phone.photos.items(for: unknown.id).isEmpty)
+        precondition(phone.addSelectedCountries(selected, for: nil) == 0 && phone.visits == guestLog)
+        phone.suspend()
+        precondition(!phone.canAddSelectedCountries && phone.addSelectedCountries(selected, for: nil) == nil)
+        phone.activate(nil)
+        precondition(phone.workspaceID != guestWorkspace && phone.visits == guestLog)
+        precondition(phone.addSelectedCountries([TravelVisit(countryId: "JP")], for: nil) == 0)
+
+        // A failed initial pull cannot prove an empty journal. A successful
+        // empty response does, including across a relaunch without connectivity.
+        phone.activate(owner, transport: server)
+        await server.set(.offline)
+        await phone.synchronize()
+        precondition(!phone.canAddSelectedCountries && phone.addSelectedCountries(selected, for: owner) == nil)
+        await server.set(.normal)
+        await phone.synchronize()
+        precondition(phone.canAddSelectedCountries && phone.visits.isEmpty)
+        precondition(phone.addSelectedCountries(selected, for: nil) == nil)
+        precondition(phone.addSelectedCountries(selected, for: UUID()) == nil && phone.visits.isEmpty)
+        let initialWorkspace = phone.workspaceID
+        phone.activate(nil)
+        precondition(phone.addSelectedCountries([TravelVisit(countryId: "KR")], for: owner) == nil)
+        precondition(phone.visits == guestLog)
+        phone.activate(owner)
+        precondition(phone.workspaceID != initialWorkspace && phone.canAddSelectedCountries)
+        phone = TravelStore(directory: directory)
+        phone.activate(owner, transport: server)
+        await server.set(.offline)
+        await phone.synchronize()
+        precondition(phone.canAddSelectedCountries && phone.addSelectedCountries(selected, for: owner) == 3)
+        await phone.synchronize()
+        let signedLog = phone.visits
+        precondition(phone.hasPendingChanges && signedLog.count == 3 && !signedLog.contains(existing))
+        precondition(signedLog.first { $0.countryId == "IT" }?.year == 2023)
+        await server.set(.loseReceipt)
+        await phone.synchronize()
+        phone = TravelStore(directory: directory)
+        phone.activate(owner, transport: server)
+        precondition(phone.addSelectedCountries(selected, for: owner) == 0 && phone.hasPendingChanges)
+        await server.set(.normal)
+        await phone.synchronize()
+        precondition(!phone.hasPendingChanges && phone.visits == signedLog)
+
+        // No duplicate imports during a partial restore, including after restart.
+        let restore = root.appending(path: "partial-selections")
+        var duo = TravelStore(directory: restore)
+        duo.activate(owner, transport: server)
+        await server.set(.stopAfterPage)
+        await duo.synchronize()
+        let expanded = selected + [TravelVisit(countryId: "MA")]
+        precondition(duo.visits.count == 2 && !duo.canAddSelectedCountries)
+        precondition(duo.addSelectedCountries(expanded, for: owner) == nil && !duo.hasPendingChanges)
+        duo = TravelStore(directory: restore)
+        duo.activate(owner, transport: server)
+        precondition(duo.addSelectedCountries(expanded, for: owner) == nil && duo.errorMessage != nil)
+        await server.set(.normal)
+        await duo.synchronize()
+        precondition(duo.visits == signedLog && duo.addSelectedCountries(expanded, for: owner) == 1)
+        await duo.synchronize()
+        await phone.synchronize()
+        precondition(duo.visits.count == 4 && duo.visits == phone.visits && !duo.hasPendingChanges)
+
+        // Force the atomic file replacement to fail without touching real device files.
+        let blocked = root.appending(path: "blocked-selections")
+        let unavailable = TravelStore(directory: blocked)
+        try FileManager.default.createDirectory(at: blocked.appending(path: "guest.json"), withIntermediateDirectories: true)
+        precondition(unavailable.addSelectedCountries(selected, for: nil) == nil)
+        precondition(unavailable.visits.isEmpty && unavailable.errorMessage != nil)
+    }
+
     private static func checkPhotoConflicts(in root: URL) async throws {
         let owner = UUID(), server = SyntheticTravelServer(owner)
         let trip = TravelVisit(countryId: "FR", year: 2025)
@@ -124,6 +220,7 @@ struct TravelChecks {
     static func main() async throws {
         let root = URL.temporaryDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory)
         defer { try? FileManager.default.removeItem(at: root) }
+        try await checkSelectedCountries(in: root)
         try await checkPhotoConflicts(in: root)
         let first = root.appending(path: "device1")
         let second = root.appending(path: "device2")
@@ -281,6 +378,6 @@ struct TravelChecks {
         precondition(!blocked.save(visit) && blocked.errorMessage != nil)
         let after = try Data(contentsOf: damaged)
         precondition(after == Data([1,2,3]))
-        print("PASS: private visits, partial dates, device isolation, offline edits, replay, conflicts, rankings, paging, restore, erasure and Passport.")
+        print("PASS: private visits, selected countries, partial dates, device isolation, offline edits, replay, conflicts, rankings, paging, restore, erasure and Passport.")
     }
 }

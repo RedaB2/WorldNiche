@@ -154,10 +154,14 @@ final class TravelStore {
     private var locked = true
     @ObservationIgnored private var transport: (any TravelSyncing)?
     @ObservationIgnored private var worker: Task<Void, Never>?
-    @ObservationIgnored private var generation = UUID()
+    /// Scope asynchronous selections even across a sign-out followed by the same login.
+    private(set) var workspaceID = UUID()
 
     var owner: UUID? { log.owner }
     var isAvailable: Bool { !locked }
+    // nil means the account has never completed a pull. Once complete, the
+    // last full local history remains usable offline until a partial restore.
+    var canAddSelectedCountries: Bool { isAvailable && (owner == nil || log.moreToPull == false) }
     var conflicts: [TravelVisit] { log.drafts.values.sorted(by: TravelVisit.newestFirst) }
     var suggestionSettings: Data? { log.suggestionSettings }
     var hasPendingChanges: Bool { !log.pending.isEmpty || !log.pendingRanking.isEmpty }
@@ -236,7 +240,7 @@ final class TravelStore {
         photos.suspend()
         worker?.cancel()
         worker = nil
-        generation = UUID()
+        workspaceID = UUID()
         transport = nil
         isSyncing = false
         checked = false
@@ -330,6 +334,36 @@ final class TravelStore {
         return commit(next)
     }
 
+    /// Confirm one visit per selected, unlogged country in a single local write.
+    /// Rebuild each visit so no source identifier or capture time reaches the journal.
+    func addSelectedCountries(_ selected: [TravelVisit], for expectedOwner: UUID?) -> Int? {
+        guard isAvailable, owner == expectedOwner else {
+            errorMessage = "Reopen your journal and review your selection again."
+            return nil
+        }
+        guard canAddSelectedCountries else {
+            errorMessage = "Finish syncing your journal before adding countries."
+            return nil
+        }
+        var next = log
+        var countries = Set(visits.map(\.countryId))
+        var added = 0
+        for item in selected {
+            let visit = TravelVisit(countryId: item.countryId, year: item.year)
+            guard visit.isValid(), item.month == nil, item.day == nil, item.durationDays == nil,
+                  item.rating == nil, item.budget == nil, item.styles.isEmpty,
+                  item.memory.isEmpty, item.city.isEmpty else {
+                errorMessage = "Choose a country and an optional past or current year for each visit."
+                return nil
+            }
+            guard countries.insert(visit.countryId).inserted else { continue }
+            next.write(visit.id, value: visit)
+            added += 1
+        }
+        guard added > 0 else { return 0 }
+        return commit(next) ? added : nil
+    }
+
     @discardableResult
     func delete(_ visit: TravelVisit) -> Bool {
         guard log.records[visit.id]?.payload == visit, log.drafts[visit.id] == nil else {
@@ -384,12 +418,12 @@ final class TravelStore {
 
     private func startSync() {
         guard worker == nil, !locked, let owner, let transport else { return }
-        let run = generation
+        let run = workspaceID
         isSyncing = true
         worker = Task { [weak self] in
-            guard let self, self.generation == run else { return }
+            guard let self, self.workspaceID == run else { return }
             defer {
-                if self.generation == run {
+                if self.workspaceID == run {
                     self.isSyncing = false
                     self.worker = nil
                 }
@@ -400,7 +434,7 @@ final class TravelStore {
                     // Send the ranking once visits that back its countries are in this batch or already synced.
                     let rank = self.log.pendingRanking.isEmpty || self.log.pending.count > sent.count ? nil : self.log.ranking
                     let page = try await transport.syncVisits(owner: owner, since: self.log.cursor, changes: sent, ranking: rank)
-                    guard self.generation == run, !Task.isCancelled else { return }
+                    guard self.workspaceID == run, !Task.isCancelled else { return }
                     var next = self.log
                     try next.apply(page, sent: sent, rank: rank)
                     // Photo edits have their own queue. Even without a pending
@@ -410,8 +444,9 @@ final class TravelStore {
                         guard self.photos.isAvailable else { throw CocoaError(.fileReadUnknown) }
                         if self.photos.pendingCount(for: row.id) > 0 { next.drafts[row.id] = previous }
                     }
+                    // Persist confirmation even when the first pull returns an empty journal.
                     if !page.rows.isEmpty || !sent.isEmpty || next.ranking != self.log.ranking
-                        || self.log.moreToPull == true {
+                        || self.log.moreToPull != next.moreToPull {
                         guard self.persist(next) else { return }
                     }
                     if !self.hasPendingChanges && !page.more {
@@ -419,7 +454,7 @@ final class TravelStore {
                         // never delay another edit or keep the log busy.
                         if !self.visits.isEmpty || self.photos.status != nil {
                             Task { [weak self] in
-                                guard let self, self.generation == run else { return }
+                                guard let self, self.workspaceID == run else { return }
                                 await self.photos.sync()
                             }
                         }
@@ -429,7 +464,7 @@ final class TravelStore {
                     }
                 }
             } catch {
-                guard self.generation == run, !Task.isCancelled else { return }
+                guard self.workspaceID == run, !Task.isCancelled else { return }
                 self.checked = false
                 self.errorMessage = "Visits couldn’t sync. Your local log is safe. Try again when connected."
             }
