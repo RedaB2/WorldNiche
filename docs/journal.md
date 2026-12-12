@@ -2,7 +2,9 @@
 
 Signed-in account journals sync saved countries, private notes, and first and most recent exploration times. The country catalog supplies names and other stable country details by ID. No location coordinates, raw taps, music listening history or Ask Niche conversations are collected for this feature.
 
-Guests retain a device-only journal. Signing in switches to the account's separate workspace, without publishing or importing guest activity. Account notes and bookmarks are never visible to friends and never sent to profile moderation.
+Earlier guest journals stay separate at sign-in. To claim a journal after authentication, confirm ownership for the displayed account or defer to **Profile → Settings → Import earlier journal**. The device keeps an owner-bound backup under **Original journal**. Signing out hides this backup. Clearing this account's device data or deleting the account erases its backup.
+
+New visits and their photos queue for private sync. An earlier ranking joins the queue only if the account has no ranking. Imported notes, bookmarks and reading history fill gaps locally, preserving existing account values. Deliberately editing a note or bookmark queues that change for private sync. Imported exploration is never automatically shared. Account notes and bookmarks are never visible to friends and never sent to profile moderation.
 
 ## Storage and access
 

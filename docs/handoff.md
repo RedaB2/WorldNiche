@@ -37,11 +37,11 @@ Production includes the invitation metadata RPC. The website uses Vercel runtime
 
 ## Important behavior
 
-- The app is usable as a guest. Account entry uses only Sign in with Apple. New profiles choose their name and an optional photo; initials cover skipped photos.
+- This branch requires Sign in with Apple. The separate friend profile is optional. See the [native copy and account audit](account-ux-audit.md) before preparing the next release.
 - Country overviews and historical facts work offline and link to their sources. Music loads independently. Keep Apple Music and Tuneping radio charts labeled with the provider and listening community they represent.
-- Private journal notes and bookmarks never become friend-visible. Friend exploration sharing defaults on for new accounts and respects existing choices.
+- Private journal notes and bookmarks never become friend-visible. New accounts start with friend sharing off. Existing sharing choices are preserved.
 - Profile edits are immediate for their owner. Approved versions become visible to friends. Backend quotas and a scheduled worker process the latest eligible revision.
-- Signup remembers the user's automatic-check choice. Do not reintroduce per-upload consent or remove the required privacy choice.
+- Friend profile setup remembers the user's automatic-check choice. Do not reintroduce per-upload consent or remove the required privacy choice.
 - Account deletion revokes Apple authorization and removes account data. Never test it with a real profile unless its owner explicitly agrees.
 
 ## Release handoff
@@ -65,3 +65,7 @@ Private archives, IPAs and signing diagnostics are under `/Users/rb/dev/WorldNic
 ## Brief for another agent
 
 > Work in /Users/rb/dev/WorldNiche, the RedaB2/WorldNiche repository. Read AGENTS.md, docs/handoff.md and docs/deployment.md. Preserve the submitted v1.0.0 release. Make the requested change on a branch or worktree, run the private-file check, relevant suites and simulator tests, and show the diff and deployment target. Use this same source for App Store builds. Website merges to main publish automatically through Vercel; verify the live commit afterward. Use the service IDs in ops/production.json. Keep secrets and reviewer invitations private. Report separately what is committed, what passed CI and what is actually deployed.
+
+## Private iOS analytics
+
+[Open the synthetic preview, configure owner access and review the release gate](analytics.md). Collection is disabled by default. No PostHog deployment is part of the website or backend pipeline.

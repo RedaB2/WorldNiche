@@ -18,7 +18,7 @@ final class IntroInteractionUITests: XCTestCase {
         XCTAssertTrue(app.buttons["introContinue"].isHittable)
         XCTAssertTrue(app.buttons["introSkip"].exists)
         XCTAssertFalse(app.staticTexts["discoverHeadline"].exists)
-        XCTAssertFalse(app.buttons["signInWithApple"].exists)
+        XCTAssertFalse(app.buttons["accountApple"].exists)
         app.buttons["introContinue"].tap()
         XCTAssertTrue(app.buttons["introMusicPreview"].waitForExistence(timeout: 5))
     }
@@ -82,7 +82,7 @@ final class IntroInteractionUITests: XCTestCase {
     }
 
     @MainActor
-    func testLargeTextKeepsInteractivePreviewAndSignupActionsReachable() {
+    func testLargeTextKeepsPreviewAndProfileActionsReachable() {
         let app = launchIntro(extra: ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXL"])
         XCTAssertTrue(app.buttons["introSkip"].isHittable)
         app.buttons["introContinue"].tap()
@@ -104,7 +104,7 @@ final class IntroInteractionUITests: XCTestCase {
     }
 
     @MainActor
-    func testReducedMotionShowsAConnectedPairAndAppleOnlySignup() {
+    func testReducedMotionShowsAConnectedPairAndOptionalProfile() {
         let app = launchIntro(extra: ["-worldniche-intro-reduced-motion"])
         app.buttons["introContinue"].tap()
         app.buttons["introContinue"].tap()
@@ -113,7 +113,8 @@ final class IntroInteractionUITests: XCTestCase {
         XCTAssertEqual(invite.label, "An invitation connects two friends")
         XCTAssertEqual(invite.value as? String, "Connected")
         app.buttons["introAccountEntry"].tap()
-        XCTAssertTrue(app.buttons["signInWithApple"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.textFields["profileNameField"].waitForExistence(timeout: 8))
+        XCTAssertFalse(app.buttons["accountApple"].exists)
         XCTAssertFalse(app.buttons["recoverEmailAccount"].exists)
         XCTAssertFalse(app.textFields["signInEmailField"].exists)
         XCTAssertFalse(app.buttons["requestEmailCode"].exists)
@@ -122,7 +123,8 @@ final class IntroInteractionUITests: XCTestCase {
     @MainActor
     private func launchIntro(previews: String = "ready", extra: [String] = []) -> XCUIApplication {
         let app = XCUIApplication()
-        app.launchArguments = ["-worldniche-intro-fixture", "fresh", "-worldniche-intro-previews-fixture", previews] + extra
+        app.launchArguments = ["-worldniche-social-fixture", "signup", "-worldniche-intro-fixture", "fresh",
+                               "-worldniche-intro-previews-fixture", previews] + extra
         app.launch()
         XCTAssertTrue(app.buttons["introContinue"].waitForExistence(timeout: 10))
         return app

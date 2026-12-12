@@ -5,10 +5,18 @@ check_dir="$(mktemp -d "${TMPDIR:-/tmp}/worldniche-social-checks.XXXXXX")"
 trap 'rm -rf "$check_dir"' EXIT
 cp "$project_dir"/WorldNiche/Resources/{countries,daily-quiz}.json "$check_dir/"
 swiftc -swift-version 6 \
+  "$project_dir/WorldNiche/Models/TravelVisit.swift" \
+  "$project_dir/WorldNiche/Models/TravelPhotoStore.swift" \
+  "$project_dir/WorldNiche/Models/TravelStore.swift" \
+  "$project_dir/WorldNiche/Services/Social/TravelPhotoTransport.swift" \
+  "$project_dir/WorldNiche/Services/Social/TravelTransport.swift" \
+  "$project_dir/WorldNiche/Models/AnalyticsEvent.swift" \
+  "$project_dir/WorldNiche/Services/Telemetry.swift" \
   "$project_dir/WorldNiche/Models/DailyQuiz.swift" \
   "$project_dir/WorldNiche/Models/Country.swift" \
   "$project_dir/WorldNiche/Models/CountryReadingProgress.swift" \
   "$project_dir/WorldNiche/Models/DiscoveryJournal.swift" \
+  "$project_dir/WorldNiche/Models/GuestImport.swift" \
   "$project_dir/WorldNiche/Models/Social/SocialModels.swift" \
   "$project_dir/WorldNiche/Services/Social/SocialAPI.swift" \
   "$project_dir/WorldNiche/Services/Social/AvatarPhotoFiles.swift" \

@@ -98,12 +98,13 @@ final class CountryLocationUITests: XCTestCase {
     private func launch(largeText: Bool = false) -> XCUIApplication {
         XCUIDevice.shared.orientation = .portrait
         let app = XCUIApplication()
-        app.launchArguments = ["-worldniche-skip-intro", "-worldniche-journal-fixture", "reset"]
+        app.launchArguments = ["-worldniche-skip-intro", "-worldniche-journal-fixture", "reset",
+                               "-worldniche-reading-fixture", "ready"]
         if largeText {
             app.launchArguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXL"]
         }
         app.launch()
-        let atlas = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "Atlas")).firstMatch
+        let atlas = app.buttons["countrySearch"]
         XCTAssertTrue(atlas.waitForExistence(timeout: 10))
         atlas.tap()
         return app

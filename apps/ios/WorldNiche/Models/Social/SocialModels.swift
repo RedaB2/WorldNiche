@@ -206,15 +206,15 @@ enum SocialError: LocalizedError {
 
     var errorDescription: String? {
         switch self {
-        case .notConfigured: "Friends are not available in this build yet. Your profile and journal still work on this device."
-        case .signInRequired: "Sign in to connect with friends."
+        case .notConfigured: "Sign-in isn’t configured for this build."
+        case .signInRequired: "Your session ended. Sign in again."
         case .appleSignInFailed: "Apple sign-in couldn’t be completed. Please try again."
         case .appleReauthenticationRequired: "Confirm with Apple to finish deleting your account and disconnect Sign in with Apple."
         case .invalidPhoto: "Choose a photo we can open. Try a different image if this one doesn’t load."
         case .invalidName: "Choose a name with 1–32 characters, without links or control characters."
         case .invalidInvitation: "This invitation is invalid, expired, or no longer available. Ask your friend for a new link."
         case .rateLimited: "Please wait a moment before trying again."
-        case .unavailable: "We couldn’t connect right now. Your existing data is safe; please try again."
+        case .unavailable: "Couldn’t connect. Check your internet connection and try again."
         case .rejected: "That request couldn’t be completed. Check your details and try again."
         case .invalidResponse: "The service returned an unexpected response. Please try again."
         case .storageFailure: "Your account couldn’t be saved securely on this device. Please try again."

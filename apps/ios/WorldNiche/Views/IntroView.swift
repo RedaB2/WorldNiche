@@ -2,10 +2,15 @@ import SwiftUI
 
 struct IntroView: View {
     let explore: () -> Void
+    let viewPassport: () -> Void
+    @Environment(SocialStore.self) private var social
+    @State private var findingVisits = false
     let createProfile: () -> Void
     @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var page = 0
+    @State private var showAnalytics = false
+    @State private var hasAppeared = false
     @State private var previews = IntroPreviewStore()
     @Environment(DiscoveryJournal.self) private var journal
     @EnvironmentObject private var factCatalog: HistoricalFactCatalog
@@ -28,8 +33,17 @@ struct IntroView: View {
                 } else {
                     Color.clear.frame(width: 44, height: 44).accessibilityHidden(true)
                 }
+                if page == 0 && Telemetry.shared.available {
+                    Button.haptic("Usage & diagnostics") { showAnalytics = true }
+                        .font(.footnote)
+                        .frame(minHeight: 44)
+                        .accessibilityIdentifier("introAnalytics")
+                }
                 Spacer()
-                Button.haptic("Skip", action: explore)
+                Button.haptic("Skip") {
+                    Telemetry.shared.record(.onboardingSkipped)
+                    explore()
+                }
                     .font(.subheadline.weight(.medium))
                     .frame(minWidth: 44, minHeight: 44)
                     .accessibilityIdentifier("introSkip")
@@ -54,6 +68,28 @@ struct IntroView: View {
         .background(Palette.paper.ignoresSafeArea())
         .foregroundStyle(Palette.pine)
         .safeAreaInset(edge: .bottom, spacing: 0) { controls }
+        .fullScreenCover(isPresented: $findingVisits) {
+            PhotoCountryReview(completed: viewPassport)
+        }
+        .onAppear {
+            guard !hasAppeared else { return }
+            hasAppeared = true
+            Telemetry.shared.record(.onboardingStarted)
+        }
+        .onChange(of: page) { _, index in
+            if index == 1 { Telemetry.shared.record(.onboardingDiscoveries) }
+            if index == 2 { Telemetry.shared.record(.onboardingFriends) }
+        }
+        .sheet(isPresented: $showAnalytics) {
+            NavigationStack {
+                AnalyticsPreferences(onboarding: true)
+                    .toolbar {
+                        ToolbarItem(placement: .confirmationAction) {
+                            Button("Done") { showAnalytics = false }
+                        }
+                    }
+            }
+        }
         .onDisappear { previews.cancelLoading() }
     }
 
@@ -70,11 +106,17 @@ struct IntroView: View {
             .accessibilityIdentifier("introProgress")
 
             if page == 2 {
-                Button.haptic("Continue with Apple", action: createProfile)
+                Button.haptic("Set up profile") {
+                    Telemetry.shared.record(.onboardingCompleted)
+                    createProfile()
+                }
                     .buttonStyle(.glassProminent).tint(Palette.forest)
                     .controlSize(.large)
                     .accessibilityIdentifier("introAccountEntry")
-                Button.haptic("Continue exploring", action: explore)
+                Button.haptic("Explore on my own") {
+                    Telemetry.shared.record(.onboardingCompleted)
+                    explore()
+                }
                     .font(.subheadline)
                     .frame(minHeight: 44)
                     .accessibilityIdentifier("introContinueExploring")
@@ -83,6 +125,11 @@ struct IntroView: View {
                     .buttonStyle(.glassProminent).tint(Palette.forest)
                     .controlSize(.large)
                     .accessibilityIdentifier("introContinue")
+                if page == 0 && social.travel.visits.isEmpty {
+                    Button.haptic("Find visits in Photos", systemImage: "photo.on.rectangle.angled") { findingVisits = true }
+                        .font(.subheadline.weight(.semibold)).frame(minHeight: 44)
+                        .accessibilityIdentifier("introFindVisits")
+                }
             }
         }
         .frame(maxWidth: .infinity)
@@ -132,7 +179,7 @@ struct IntroView: View {
                 .frame(width: logoSize, height: logoSize)
                 .accessibilityHidden(true)
             introduction(title: "A little more world,\nevery day.",
-                         detail: "Turn the globe or tap a country. Let curiosity choose your next stop.", index: 0)
+                         detail: "Spin the globe. Pick a country.", index: 0)
         }
     }
 
@@ -142,9 +189,6 @@ struct IntroView: View {
                            allowsCountrySelection: false, onSelect: { _ in })
                 .frame(height: height)
                 .accessibilityIdentifier("introDemoGlobe")
-            Text("Give it a spin.")
-                .font(.subheadline)
-                .foregroundStyle(Palette.muted)
         }
     }
 
@@ -157,7 +201,7 @@ struct IntroView: View {
                     discoverySection(.music, title: "A song to bring home", symbol: "music.note")
                 }
                 introduction(title: "Get to know\nthe little things.",
-                             detail: "Start with a quick introduction, discover a piece of history, then hear what’s playing.", index: 1)
+                             detail: "Read a little history and hear what’s playing.", index: 1)
             }
             .padding(.top, 24)
             .padding(.horizontal, 28)
@@ -198,17 +242,13 @@ struct IntroView: View {
 
     private var friendsIntroduction: some View {
         introduction(title: "Curiosity is better\ntogether.",
-                     detail: "Choose your name, add a photo if you like, and discover what your friends are exploring.", index: 2)
+                     detail: "Choose a display name to connect with friends. Your notes stay private.", index: 2)
     }
 
     private var invitationPreview: some View {
         VStack(spacing: 28) {
             IntroFriendConnection(isActive: page == 2, reduceMotion: reduceMotion)
                 .frame(height: dynamicTypeSize.isAccessibilitySize ? 280 : 240)
-            Text("Send a link. Share a little world.")
-                .font(.subheadline)
-                .foregroundStyle(Palette.muted)
-                .multilineTextAlignment(.center)
         }
     }
 
@@ -345,6 +385,7 @@ struct IntroView: View {
     private var historyPreview: some View {
         if let country = CountryRepository.country(id: "US") {
             let facts = factCatalog[country.id]
+            let workspace = social.travel.workspaceID
             Group {
                 if let fact = journal.displayedFact(for: country, from: facts) {
                     previewHeading(fact.title, source: "United States")
@@ -353,6 +394,7 @@ struct IntroView: View {
                     Link(fact.sourceName, destination: fact.sourceURL).font(.caption.weight(.medium))
                     if facts.count > 1 {
                         Button.haptic("Next fact", systemImage: "arrow.right") {
+                            guard workspace == social.travel.workspaceID, social.activeOwner != nil else { return }
                             journal.selectFact(for: country, from: facts, advance: true)
                         }
                         .font(.subheadline.weight(.medium))
@@ -363,8 +405,10 @@ struct IntroView: View {
                     Text("A historical fact is unavailable for this country.").font(.subheadline)
                 }
             }
-            .onAppear { journal.selectFact(for: country, from: facts) }
-            .onChange(of: facts) { _, updated in journal.selectFact(for: country, from: updated) }
+            .onChange(of: facts, initial: true) { _, updated in
+                guard workspace == social.travel.workspaceID, social.activeOwner != nil else { return }
+                journal.selectFact(for: country, from: updated)
+            }
         }
     }
 

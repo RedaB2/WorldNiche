@@ -61,24 +61,47 @@ struct KeychainSessionVault: SocialSessionVault {
     }
 }
 
+/// UserDefaults is thread-safe. Only a boolean crosses the boundary between
+/// Keychain restoration at startup and session cleanup on the API actor.
+private struct SessionClearMarker: @unchecked Sendable {
+    private static let key = "niche.social.sessionClearPending"
+    let defaults: UserDefaults
+
+    var isPending: Bool { defaults.bool(forKey: Self.key) }
+
+    func clear(_ vault: any SocialSessionVault) throws {
+        defaults.set(true, forKey: Self.key)
+        try vault.clear()
+        defaults.removeObject(forKey: Self.key)
+    }
+}
+
 /// Authentication and transport stay separate from the UI. Tokens only live in Keychain.
 actor SocialAPI {
     private let configuration: SocialConfiguration
     private let transport: URLSession
     private let vault: any SocialSessionVault
+    private let clearMarker: SessionClearMarker
     private var session: SocialSession?
     private var refreshTask: Task<SocialSession, Error>?
     private var refreshTaskID: UUID?
     private var generation = UUID()
     private var storageFailed = false
+    // A background upload can be the first call to learn a session has ended.
+    @MainActor var onSessionExpiry: (@MainActor @Sendable (UUID) -> Void)?
 
     @MainActor init(configuration: SocialConfiguration, transport: URLSession = SocialAPI.makePrivateTransport(),
-         vault: any SocialSessionVault = KeychainSessionVault()) {
+         vault: any SocialSessionVault = KeychainSessionVault(), defaults: UserDefaults = .standard) {
         self.configuration = configuration
         self.transport = transport
         self.vault = vault
+        let marker = SessionClearMarker(defaults: defaults)
+        self.clearMarker = marker
         do {
-            if let data = try vault.load() { session = try JSONDecoder().decode(SocialSession.self, from: data) }
+            // A failed or interrupted erase always wins over an old credential.
+            // Even after a successful retry, stay signed out until a fresh login.
+            if marker.isPending { try marker.clear(vault) }
+            else if let data = try vault.load() { session = try JSONDecoder().decode(SocialSession.self, from: data) }
         } catch { storageFailed = true }
     }
 
@@ -86,6 +109,28 @@ actor SocialAPI {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.urlCache = nil
         return URLSession(configuration: configuration)
+    }
+
+    var storageUnavailable: Bool { storageFailed }
+
+    // A refresh rejection must close the gate before the first private frame.
+    // Temporary transport failures leave the Keychain owner available offline.
+    func validateRestoredSession(owner: UUID) async throws {
+        guard let session, session.user.id == owner, !session.refreshToken.isEmpty,
+              !session.accessToken.isEmpty else { throw SocialError.signInRequired }
+        if session.expiresAt <= Date().timeIntervalSince1970 {
+            do { _ = try await validToken() }
+            catch let error as HTTPFailure where error.status == 429 || error.status >= 500 {
+                throw SocialError.unavailable
+            }
+        }
+        guard self.session?.user.id == owner else { throw CancellationError() }
+    }
+
+    func ensurePrivateAccount(owner: UUID) async throws {
+        guard session?.user.id == owner else { throw CancellationError() }
+        let created: UUID = try await rpc("ensure_private_account", body: [:])
+        guard created == owner else { throw SocialError.invalidResponse }
     }
 
     func currentUserID() -> UUID? { session?.user.id }
@@ -112,6 +157,7 @@ actor SocialAPI {
     }
 
     private func signIn(path: String, query: String? = nil, body: [String: Any], invalidCredential: SocialError) async throws -> UUID {
+        if clearMarker.isPending { try clearSession() }
         guard !storageFailed else { throw SocialError.storageFailure }
         generation = UUID()
         refreshTask?.cancel()
@@ -134,8 +180,8 @@ actor SocialAPI {
         try await rpc("get_my_profile", body: [:])
     }
 
-    func updateProfile(name: String, avatar: String, sharing: Bool) async throws -> ExplorerProfile {
-        try await rpc("update_my_profile", body: ["p_display_name": name, "p_avatar": avatar, "p_share_exploration": sharing])
+    func updateProfile(name: String, avatar: String, sharing: Bool?) async throws -> ExplorerProfile {
+        try await rpc("update_my_profile", body: ["p_display_name": name, "p_avatar": avatar, "p_share_exploration": (sharing as Any?) ?? NSNull()])
     }
 
     func checkProfileContent() async throws -> ExplorerProfile {
@@ -208,6 +254,7 @@ actor SocialAPI {
 
     struct ExplorationResult: Decodable, Sendable { let countryIds: [String]; let count: Int }
     func syncJournal(owner: UUID, device: UUID, changes: [JournalChange]) async throws -> [JournalEntry] {
+        guard session?.user.id == owner, !Task.isCancelled else { throw CancellationError() }
         let encoder = JSONEncoder()
         encoder.keyEncodingStrategy = .convertToSnakeCase
         let changes = try JSONSerialization.jsonObject(with: encoder.encode(changes))
@@ -286,7 +333,13 @@ actor SocialAPI {
 
     func exportData() async throws -> Data { try await authenticated(path: "rest/v1/rpc/export_my_data", body: [:]) }
 
-    struct DeletionResult: Decodable, Sendable { let deleted: Bool; let appleRevocation: String? }
+    struct DeletionResult: Decodable, Sendable {
+        let deleted: Bool
+        let appleRevocation: String?
+        var credentialCleanupPending = false
+
+        private enum CodingKeys: String, CodingKey { case deleted, appleRevocation }
+    }
     @discardableResult
     func deleteAccount(appleAuthorizationCode: String? = nil, appleNonce: String? = nil, appleManualRevocation: Bool = false) async throws -> DeletionResult {
         guard let session else { throw SocialError.signInRequired }
@@ -313,17 +366,22 @@ actor SocialAPI {
             }
         }
         guard generation == requestGeneration, self.session?.user.id == session.user.id else { throw CancellationError() }
-        let result = try Self.decoder().decode(DeletionResult.self, from: data)
+        var result = try Self.decoder().decode(DeletionResult.self, from: data)
         guard result.deleted else { throw SocialError.rejected }
-        try clearSession()
+        // The server confirmed deletion. A locked Keychain leaves the clear
+        // marker in place, so retry only device cleanup on the next launch.
+        do { try clearSession() }
+        catch { result.credentialCleanupPending = true }
         return result
     }
 
     func signOut() async throws {
-        if session != nil {
-            _ = try await authenticated(path: "auth/v1/logout", query: "scope=local", body: [:])
-        }
+        // Clear local authority first, including when the service is offline.
+        let token = session?.accessToken
         try clearSession()
+        if let token {
+            _ = try? await request(path: "auth/v1/logout", query: "scope=local", body: [:], token: token)
+        }
     }
 
     func forgetSession() throws { try clearSession() }
@@ -350,12 +408,23 @@ actor SocialAPI {
         refreshTaskID = nil
         session = nil
         do {
-            try vault.clear()
+            try clearMarker.clear(vault)
             storageFailed = false
         } catch {
             storageFailed = true
             throw error
         }
+    }
+
+    private func expireSession() async throws -> Never {
+        guard let owner = session?.user.id else { throw SocialError.signInRequired }
+        do { try clearSession() }
+        catch {
+            await onSessionExpiry?(owner)
+            throw error
+        }
+        await onSessionExpiry?(owner)
+        throw SocialError.signInRequired
     }
 
     private func persist(_ value: SocialSession) throws {
@@ -410,12 +479,11 @@ actor SocialAPI {
             return updated.accessToken
         } catch let error as HTTPFailure where error.status == 400 || error.status == 401 || error.status == 403 {
             guard currentGeneration == generation else { throw CancellationError() }
-            try clearSession()
-            throw SocialError.signInRequired
+            try await expireSession()
         }
     }
 
-    private func rpc<Response: Decodable & Sendable>(_ name: String, body: [String: Any]) async throws -> Response {
+    func rpc<Response: Decodable & Sendable>(_ name: String, body: [String: Any]) async throws -> Response {
         let data = try await authenticated(path: "rest/v1/rpc/\(name)", body: body)
         do { return try Self.decoder().decode(Response.self, from: data) }
         catch { throw SocialError.invalidResponse }
@@ -443,8 +511,10 @@ actor SocialAPI {
         } catch let error as HTTPFailure {
             try checkIdentity()
             if error.isQuotaFailure(path: path, method: method) { throw SocialError.rateLimited }
+            // The first 401 already retried with a fresh token. SQLSTATE 28000
+            // means the server rejected this session independently of JWT age.
+            if error.status == 401 || error.code == "28000" { try await expireSession() }
             switch error.status {
-            case 401: throw SocialError.signInRequired
             case 429: throw SocialError.rateLimited
             case 500...599: throw SocialError.unavailable
             default: throw SocialError.rejected

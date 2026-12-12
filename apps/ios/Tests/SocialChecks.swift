@@ -18,6 +18,9 @@ private let configuration = SocialConfiguration(
 private final class MemoryVault: SocialSessionVault, @unchecked Sendable {
     private let lock = NSLock()
     private var data: Data?
+    private(set) var loads = 0
+    private(set) var clears = 0
+    @MainActor var markerDefaults: UserDefaults?
     var failLoad = false
     var failSave = false
     var failClear = false
@@ -25,6 +28,7 @@ private final class MemoryVault: SocialSessionVault, @unchecked Sendable {
     init(data: Data) { self.data = data }
     func load() throws -> Data? {
         lock.lock(); defer { lock.unlock() }
+        loads += 1
         if failLoad { throw SocialError.storageFailure }
         return data
     }
@@ -35,6 +39,7 @@ private final class MemoryVault: SocialSessionVault, @unchecked Sendable {
     }
     func clear() throws {
         lock.lock(); defer { lock.unlock() }
+        clears += 1
         if failClear { throw SocialError.storageFailure }
         data = nil
     }
@@ -69,6 +74,9 @@ private final class SocialFixture: @unchecked Sendable {
     private var name = "Mira"
     private var profileAvatar = "globe"
     private var journalEntries: [String: [String: Any]] = [:]
+    private var travelRows = [UUID: [String: [String: Any]]]()
+    private var travelRankings = [UUID: [String: Any]]()
+    private var travelRevision = 0
     private var syncedIDs: [String] = ["JP"]
     private var deletionAcknowledged = true
     private var overrides: [String: Data] = [:]
@@ -85,6 +93,7 @@ private final class SocialFixture: @unchecked Sendable {
         requests = []; failures = [:]; failureCodes = [:]; account = user; hasProfile = profile
         self.sharing = sharing; name = user == userA ? "Mira" : "Noah"; profileAvatar = "globe"
         journalEntries = [:]
+        travelRows = [:]; travelRankings = [:]; travelRevision = 0
         syncedIDs = ["JP"]; deletionAcknowledged = true; overrides = [:]; appleAccount = false
         moderatingPhotos = false; approvedPhoto = nil; pendingPhoto = nil; losePhotoCommitResponse = false
         profileCheckConsent = profile ? false : nil; nextPhotoUploadFailure = nil
@@ -156,10 +165,11 @@ private final class SocialFixture: @unchecked Sendable {
             value = ["access_token": access,
                      "refresh_token": refreshSecret, "expires_in": 3600,
                      "user": authUser]
+        case "/rest/v1/rpc/ensure_private_account": value = account.uuidString
         case "/rest/v1/rpc/get_my_profile": value = hasProfile ? profileJSON() : NSNull()
         case "/rest/v1/rpc/update_my_profile":
             name = body["p_display_name"] as? String ?? "Missing name"
-            sharing = body["p_share_exploration"] as? Bool ?? false
+            sharing = body["p_share_exploration"] as? Bool ?? sharing
             hasProfile = true
             profileAvatar = body["p_avatar"] as? String ?? "globe"
             value = profileJSON()
@@ -180,6 +190,29 @@ private final class SocialFixture: @unchecked Sendable {
                       "share_exploration": true, "country_ids": ["FR"], "explored_count": 1],
                      ["id": friendB.uuidString, "display_name": "Sam", "avatar": "sun",
                       "share_exploration": false, "country_ids": ["FR"], "explored_count": 1]]
+        case "/rest/v1/rpc/travel_photos":
+            value = ["owner": account.uuidString, "records": [], "more": false] as [String: Any]
+        case "/rest/v1/rpc/sync_travel_visits":
+            guard body["p_owner"] as? String == account.uuidString else { return (403, Data()) }
+            var receipts = [[String: Any]]()
+            for var row in body["p_changes"] as? [[String: Any]] ?? [] {
+                guard let id = row["id"] as? String else { return (400, Data()) }
+                travelRevision += 1
+                row["revision"] = travelRevision
+                travelRows[account, default: [:]][id] = row
+                receipts.append(row)
+            }
+            let since = body["p_since"] as? Int ?? 0
+            let rows = travelRows[account, default: [:]].values.filter { ($0["revision"] as? Int ?? 0) > since }
+                .sorted { ($0["revision"] as? Int ?? 0) < ($1["revision"] as? Int ?? 0) }
+            let revision = travelRankings[account]?["revision"] as? Int ?? 0
+            if var ranking = body["p_ranking"] as? [String: Any], ranking["revision"] as? Int == revision {
+                ranking["revision"] = revision + 1
+                travelRankings[account] = ranking
+            }
+            var result: [String: Any] = ["owner": account.uuidString, "rows": rows, "receipts": receipts, "more": false]
+            result["ranking"] = travelRankings[account]
+            value = result
         case "/rest/v1/rpc/sync_journal":
             let time = Date().timeIntervalSince1970
             if journalEntries["JP"] == nil { journalEntries["JP"] = ["country_id": "JP", "saved": false, "note": "", "first_explored_at": time - 200, "last_explored_at": time - 200] }
@@ -306,7 +339,9 @@ private final class CheckSuite {
         return defaults
     }
     func api(vault: MemoryVault) -> SocialAPI {
-        SocialAPI(configuration: configuration, transport: transport, vault: vault)
+        let defaults = vault.markerDefaults ?? isolatedDefaults()
+        vault.markerDefaults = defaults
+        return SocialAPI(configuration: configuration, transport: transport, vault: vault, defaults: defaults)
     }
     func cleanup() { for name in domains { UserDefaults.standard.removePersistentDomain(forName: name) }; try? FileManager.default.removeItem(at: photoDirectory) }
 
@@ -356,22 +391,68 @@ private final class CheckSuite {
         check(configuration.invitationURL(token: "bad") == nil, "Cannot generate invitation from malformed token")
     }
 
+    // Write the old app's active journal directly, before session recovery.
+    // Pending entries catch an accidental upload even when sharing is disabled.
+    @discardableResult
+    private func seedLegacyJournal(_ defaults: UserDefaults, explored: String = "FR", saved: String? = nil,
+                                  note: String = "", reading: [String: CountryReadingProgress]? = nil) -> Data {
+        let time = 1_795_608_000.0
+        var snapshot = JournalSnapshot()
+        snapshot.entries[explored] = JournalEntry(countryId: explored, note: note, firstExploredAt: time, lastExploredAt: time)
+        var changes = [JournalChange(countryId: explored, field: "explored", sequence: 1,
+                                     firstExploredAt: time, lastExploredAt: time)]
+        if let saved {
+            var entry = snapshot.entries[saved] ?? JournalEntry(countryId: saved)
+            entry.saved = true
+            snapshot.entries[saved] = entry
+            changes.append(JournalChange(countryId: saved, field: "saved", sequence: 2, saved: true))
+        }
+        if !note.isEmpty { changes.append(JournalChange(countryId: explored, field: "note", sequence: 3, note: note)) }
+        snapshot.sequence = changes.last!.sequence
+        for change in changes { snapshot.pending[change.key] = change }
+        snapshot.readingProgress = reading
+        let bytes = try! JSONEncoder().encode(snapshot)
+        defaults.set(bytes, forKey: "niche.journal.v2")
+        return bytes
+    }
+
+    private func submittedJournalIDs() -> Set<String> {
+        let changes = fixture.observed("/rest/v1/rpc/sync_journal").flatMap {
+            $0.json()["p_changes"] as? [[String: Any]] ?? []
+        }
+        return Set(changes.compactMap { $0["country_id"] as? String })
+    }
+
     func quizHistory() async {
+        fixture.reset()
         let defaults = isolatedDefaults()
+        defaults.set(userA.uuidString, forKey: "niche.localOwnerID")
         let day = Date(timeIntervalSince1970: 1795608000)
         var now = day
         let quiz = DailyQuizStore(defaults: defaults, clock: { now })
         guard let q = quiz.question else { check(false, "Bundled quiz missing"); return }
         check(Set(q.options).count == 4 && q.valid, "A daily quiz offers four distinct destinations")
-        let attempt = await quiz.answer(q.options.first { $0 != q.answer }!, question: q, api: nil)
-        check(attempt?.correct == false && quiz.streak == 1, "A wrong guest answer still counts as participation")
-        let retry = await quiz.answer(q.answer, question: q, api: nil)
-        check(retry == nil, "A completed quiz cannot be played twice")
-        check(DailyQuizStore(defaults: defaults, clock: { day }).today?.choice == attempt?.choice, "Guest completion survives relaunch")
-        quiz.activate(UUID())
-        check(quiz.attempts.isEmpty, "Account leaderboard never imports guest attempts")
-        quiz.activate(nil)
-        check(quiz.streak == 1, "Returning to guest restores that workspace")
+        let service = api(vault: MemoryVault(savedSession()))
+        let choice = q.options.first { $0 != q.answer }!
+        let guest = try! JSONEncoder().encode([q.day: QuizAttempt(day: q.day, choice: q.answer, correct: true)])
+        defaults.set(guest, forKey: "niche.quiz.guest")
+        let endpoint = "/rest/v1/rpc/submit_quiz"
+        fixture.respond(endpoint, data: try! JSONEncoder().encode(QuizAttempt(day: q.day, choice: choice, correct: false)))
+        let attempt = await quiz.answer(choice, question: q, api: service)
+        check(attempt?.correct == false && quiz.streak == 1, "A wrong answer still counts as participation")
+        let retry = await quiz.answer(q.answer, question: q, api: service)
+        let submissions = fixture.observed(endpoint)
+        check(retry == nil && submissions.count == 1 && submissions.first?.json()["p_owner"] as? String == userA.uuidString,
+              "A completed quiz can be submitted only once for the authenticated account")
+        check(DailyQuizStore(defaults: defaults, clock: { day }).today?.choice == choice, "Completion survives relaunch")
+        quiz.activate(userB)
+        check(quiz.attempts.isEmpty, "Account leaderboard never imports another account or guest attempts")
+        quiz.suspend()
+        let lateAnswer = await quiz.answer(choice, question: q, api: nil)
+        check(lateAnswer == nil && quiz.attempts.isEmpty && defaults.data(forKey: "niche.quiz.guest") == guest,
+              "A stale quiz action after logout cannot reveal or overwrite guest history")
+        quiz.activate(userA)
+        check(quiz.today?.choice == choice && quiz.streak == 1, "Returning to the original account restores its own attempt")
         now = QuizClock.calendar.startOfDay(for: day).addingTimeInterval(86400)
         quiz.tick()
         check(quiz.today == nil && quiz.question?.day == "2026-11-26" && quiz.question?.id != q.id,
@@ -387,16 +468,29 @@ private final class CheckSuite {
     }
 
     func localData() async {
+        fixture.reset()
+        let lockedDefaults = isolatedDefaults()
+        let locked = SocialStore(journal: DiscoveryJournal(defaults: lockedDefaults), defaults: lockedDefaults,
+                                 photoDirectory: photoDirectory, configuration: nil)
+        await locked.refresh()
+        await locked.saveProfile(name: "Unavailable", avatar: "leaf", sharing: false)
+        let blockedExport = await locked.exportData()
+        check(!locked.isConfigured && !locked.isSignedIn && locked.profile == nil && blockedExport == nil,
+              "Missing configuration cannot create a local profile or permit an export")
+
         let defaults = isolatedDefaults()
         defaults.set(["Azonto"], forKey: "worldniche.culture.history.GH")
         defaults.set(Data("cached article".utf8), forKey: "worldniche.culture.reading.GH")
         defaults.set("unrelated sentinel", forKey: "unrelated.preference")
+        fixture.respond("/rest/v1/rpc/sync_journal", json: #"{"entries":[]}"#)
         let journal = DiscoveryJournal(defaults: defaults)
-        let store = SocialStore(journal: journal, defaults: defaults, photoDirectory: photoDirectory, configuration: nil)
-        check(!store.isConfigured && !store.isSignedIn && store.profile == nil, "Local mode starts without fake profile or account")
+        let vault = MemoryVault(savedSession())
+        let store = SocialStore(journal: journal, defaults: defaults, photoDirectory: photoDirectory,
+                                configuration: configuration, api: api(vault: vault))
+        await store.refresh()
         await store.saveProfile(name: "  Mira  ", avatar: "leaf", sharing: false)
-        check(store.profile?.displayName == "Mira" && store.profile?.avatar == "leaf", "Local profile trims name and retains chosen avatar")
-        check(store.profile?.shareExploration == false && store.profile?.id == nil, "Local profile is private and has no fabricated account ID")
+        check(store.profile?.displayName == "Mira" && store.profile?.avatar == "leaf", "Profile trims name and retains chosen avatar")
+        check(store.profile?.shareExploration == false && store.profile?.id == userA, "Private profile belongs to the signed-in account")
         await store.saveProfile(name: String(repeating: "x", count: 33), avatar: "leaf", sharing: false)
         check(store.errorMessage != nil && store.profile?.displayName == "Mira", "Too-long name must not overwrite valid profile")
         for name in ["", "  ", "bad\nname", "https://spam.example"] {
@@ -405,8 +499,11 @@ private final class CheckSuite {
         }
         await store.saveProfile(name: "Mira", avatar: "not-a-symbol", sharing: false)
         check(store.errorMessage != nil && store.profile?.avatar == "leaf", "Unknown avatar must be rejected")
-        let restored = SocialStore(journal: journal, defaults: defaults, photoDirectory: photoDirectory, configuration: nil)
-        check(restored.profile?.displayName == "Mira", "Local profile must survive store reconstruction")
+        let cached = defaults.data(forKey: "niche.profile").flatMap { try? JSONDecoder().decode(ExplorerProfile.self, from: $0) }
+        check(cached?.id == userA && cached?.displayName == "Mira" && cached?.avatar == "leaf",
+              "The account cache retains the chosen profile across invalid edits")
+        check(fixture.observed("/rest/v1/rpc/update_my_profile").count == 1,
+              "Invalid fields never reach the profile service")
         journal.visit(CountryRepository.country(id: "FR")!)
         journal.toggleSaved(CountryRepository.country(id: "JP")!)
         var partialReading = CountryReadingProgress()
@@ -417,7 +514,9 @@ private final class CheckSuite {
               let local = document["local"] as? [String: Any] else {
             check(false, "Local data export must produce readable JSON"); return
         }
-        check(document["account"] == nil && (local["exploredCountryIDs"] as? [String]) == ["FR"], "Local export must accurately contain journal without fake account data")
+        let account = document["account"] as? [String: Any]
+        check(account?["user_id"] as? String == userA.uuidString && local["exploredCountryIDs"] as? [String] == ["FR"],
+              "Export includes only the current account and its local journal")
         check((local["savedCountryIDs"] as? [String]) == ["JP"], "Local export must contain private saved countries")
         check((local["readingProgress"] as? [String: Any])?["MA"] != nil, "Local export includes private partial reading")
         await store.clearLocalData()
@@ -428,9 +527,13 @@ private final class CheckSuite {
         check(!FileManager.default.fileExists(atPath: exported.path), "Local wipe must erase exported private data")
 
         // An export must not survive a relaunch followed by data erasure.
-        await store.saveProfile(name: "Mira", avatar: "globe", sharing: false)
+        await store.signInWithApple(identityToken: appleIdentityToken, nonce: appleNonce, name: nil)
         if let previousExport = await store.exportData() {
-            let relaunched = SocialStore(journal: journal, defaults: defaults, photoDirectory: photoDirectory, configuration: nil)
+            let relaunched = SocialStore(journal: DiscoveryJournal(defaults: defaults), defaults: defaults,
+                                         photoDirectory: photoDirectory, configuration: configuration, api: api(vault: vault))
+            await relaunched.refresh()
+            check(relaunched.isSignedIn && relaunched.profile?.id == userA && relaunched.profile?.avatar == "leaf",
+                  "Relaunch restores the account and its chosen profile")
             await relaunched.clearLocalData()
             check(!FileManager.default.fileExists(atPath: previousExport.path), "Data erasure after relaunch must remove exports from the earlier session")
         } else { check(false, "Second local export fixture must be created") }
@@ -732,6 +835,49 @@ private final class CheckSuite {
         check(fixture.observed().isEmpty, "Previously healthy storage must also fail closed after cleanup fails")
     }
 
+    func failedEraseAcrossLaunches() async {
+        fixture.reset()
+        let domain = "io.worldniche.tests.erase.\(UUID().uuidString)"
+        domains.append(domain)
+        let vault = MemoryVault(savedSession())
+        func launch() -> SocialStore {
+            let defaults = UserDefaults(suiteName: domain)!
+            vault.markerDefaults = defaults
+            return SocialStore(journal: DiscoveryJournal(defaults: defaults), defaults: defaults,
+                               configuration: configuration, api: api(vault: vault))
+        }
+
+        let first = launch()
+        await first.refresh()
+        check(first.isSignedIn && first.travel.owner == userA, "The erase fixture begins in the original account")
+        vault.failClear = true
+        fixture.clearRequests()
+        await first.clearLocalData()
+        check(!first.isSignedIn && first.errorMessage != nil && first.travel.owner == nil,
+              "A failed Keychain erase hides the signed-in workspace and reports incomplete cleanup")
+        let loads = vault.loads
+        let blocked = launch()
+        await blocked.refresh()
+        check(!blocked.isSignedIn && blocked.profile == nil && blocked.travel.owner == nil,
+              "A relaunch cannot restore a credential pending erasure")
+        check(vault.loads == loads && vault.clears == 2 && fixture.observed().isEmpty,
+              "Relaunch retries removal before any vault read or network request")
+
+        vault.failClear = false
+        let recovered = launch()
+        await recovered.refresh()
+        check(!recovered.isSignedIn && vault.loads == loads && vault.clears == 3 && fixture.observed().isEmpty,
+              "Successful retry finishes erasure without restoring the account")
+        check((try? vault.load()) == nil, "The old credential is gone")
+        fixture.switchAccount(to: userB)
+        await recovered.signInWithApple(identityToken: appleIdentityToken, nonce: appleNonce, name: nil)
+        let next = launch()
+        await next.refresh()
+        check(next.isSignedIn && next.travel.owner == userB && vault.clears == 3,
+              "Only a new authorization restores access after the marker clears")
+        await next.clearLocalData()
+    }
+
     func pendingDeletionPreservesAppleProof() async {
         fixture.reset()
         let defaults = isolatedDefaults()
@@ -833,31 +979,38 @@ private final class CheckSuite {
     func appleProfilePrivacy() async {
         fixture.reset(profile: false)
         let defaults = isolatedDefaults()
+        var guestReading = CountryReadingProgress()
+        guestReading.record(0.4)
+        let guest = seedLegacyJournal(defaults, reading: ["MA": guestReading])
         let journal = DiscoveryJournal(defaults: defaults)
         let store = SocialStore(journal: journal, defaults: defaults, photoDirectory: photoDirectory, configuration: configuration,
                                 api: api(vault: MemoryVault()))
-        journal.visit(CountryRepository.country(id: "FR")!)
-        var guestReading = CountryReadingProgress()
-        guestReading.record(0.4)
-        journal.saveReadingProgress(guestReading, for: CountryRepository.country(id: "MA")!)
+        await store.refresh()
+        check(!store.isSignedIn && store.profile == nil && journal.snapshot.entries.isEmpty && !store.travel.isAvailable,
+              "An upgrade without credentials hides the guest workspace")
         await store.signInWithApple(identityToken: appleIdentityToken, nonce: appleNonce, name: "Mira Apple")
         check(store.isSignedIn && store.profile == nil && store.needsProfileSetup && store.suggestedProfileName == "Mira Apple",
               "Apple's name prefills setup without publishing an unchosen profile")
         check(fixture.observed("/rest/v1/rpc/update_my_profile").isEmpty,
               "Authentication never submits a placeholder or Apple name without the profile choice")
         await store.completeProfileSetup(name: "Mira Apple", sharing: store.suggestedProfileSharing, automaticChecks: false)
-        check(store.profile?.shareExploration == true && !fixture.observed("/rest/v1/rpc/sync_journal").isEmpty,
-              "New Apple accounts use the disclosed sharing-on default")
+        check(store.profile?.shareExploration == false && !fixture.observed("/rest/v1/rpc/sync_journal").isEmpty,
+              "New Apple accounts sync privately until they opt in to sharing")
         check(!journal.visitedIDs.contains("FR"), "Apple sign-in must not merge a guest journal into the online account")
         check(journal.readingProgress(for: "MA").fraction == 0, "Signing in does not import guest reading progress")
+        check(!submittedJournalIDs().contains("FR") && store.guestImport.shouldOffer(to: userA),
+              "A guest journal stays available for deliberate import without sending its pending entries")
         await store.signOut()
-        check(journal.visitedIDs == ["FR"], "Signing out of Apple account must restore the private guest journal")
-        check(journal.readingProgress(for: "MA") == guestReading, "Signing out restores private guest reading progress")
+        check(!store.isSignedIn && store.profile == nil && journal.snapshot.entries.isEmpty &&
+              journal.readingProgress(for: "MA").fraction == 0, "Signing out hides both guest and account reading")
+        journal.saveNote("Stale edit", for: CountryRepository.country(id: "FR")!)
+        check(journal.snapshot.entries.isEmpty && defaults.data(forKey: DiscoveryJournal.key(for: nil)) == guest,
+              "A delayed editor cannot modify or reveal the original guest journal after sign-out")
 
         fixture.reset(profile: true, sharing: true)
         let existingDefaults = isolatedDefaults()
+        seedLegacyJournal(existingDefaults)
         let existingJournal = DiscoveryJournal(defaults: existingDefaults)
-        existingJournal.visit(CountryRepository.country(id: "FR")!)
         let existing = SocialStore(journal: existingJournal, defaults: existingDefaults, photoDirectory: photoDirectory, configuration: configuration,
                                    api: api(vault: MemoryVault()))
         await existing.signInWithApple(identityToken: appleIdentityToken, nonce: appleNonce, name: "Unwanted replacement")
@@ -865,7 +1018,7 @@ private final class CheckSuite {
               "Later Apple sign-in must preserve the existing chosen profile name")
         check(fixture.observed("/rest/v1/rpc/update_my_profile").isEmpty,
               "Apple full name must not overwrite an existing profile")
-        check(fixture.observed("/rest/v1/rpc/sync_explorations").allSatisfy {
+        check(!submittedJournalIDs().contains("FR") && fixture.observed("/rest/v1/rpc/sync_explorations").allSatisfy {
             !($0.json()["p_country_ids"] as? [String] ?? []).contains("FR")
         }, "Apple sign-in into a sharing account must not silently publish guest activity")
 
@@ -1011,9 +1164,191 @@ private final class CheckSuite {
         await store.signOut()
         responseGate.release()
         await leaving.value
-        check(journal.note(for: "MA").isEmpty && !store.isSignedIn, "Late account sync cannot expose a note in the guest workspace")
+        check(journal.note(for: "MA").isEmpty && !store.isSignedIn, "Late account sync cannot expose a note after sign-out")
         await store.signInWithApple(identityToken: appleIdentityToken, nonce: appleNonce, name: nil)
         check(journal.note(for: "MA") == "Before signing out", "Returning to the account restores its own private note")
+    }
+
+    func privateTravelRecovery() async {
+        fixture.reset(sharing: true)
+        let defaults = isolatedDefaults()
+        let guestJournal = seedLegacyJournal(defaults, explored: "JP", saved: "JP", note: "Long ago?")
+        let guest = TravelVisit(countryId: "JP", memory: "Only in guest")
+        let directory = TravelStore.directory(for: defaults)
+        let legacy = TravelStore(defaults: defaults)
+        check(legacy.visits.isEmpty, "Legacy notes, reading and bookmarks are not trips")
+        check(legacy.save(guest), "Seed the old app's private travel log before upgrading")
+        let journal = DiscoveryJournal(defaults: defaults)
+        let service = api(vault: MemoryVault())
+        let store = SocialStore(journal: journal, defaults: defaults, configuration: configuration, api: service)
+        await store.refresh()
+        check(!store.travel.isAvailable && store.travel.visits.isEmpty && !store.travel.delete(guest),
+              "The locked app cannot read or delete a guest trip")
+        await store.signInWithApple(identityToken: appleIdentityToken, nonce: appleNonce, name: nil)
+        check(store.travel.owner == userA && store.travel.visits.isEmpty, "Apple entry selects a fresh travel workspace")
+        let visit = TravelVisit(countryId: "FR", year: 2024, styles: ["Art"], memory: "Private visit", city: "Lyon")
+        fixture.fail("/rest/v1/rpc/sync_travel_visits", statuses: [503])
+        check(store.travel.save(visit), "An offline edit commits before any response")
+        await store.syncTravel()
+        check(store.travel.hasPendingChanges && store.travel.errorMessage != nil, "Travel failure stays visible")
+        let resumed = SocialStore(journal: journal, defaults: defaults, configuration: configuration, api: service)
+        check(resumed.travel.visits.isEmpty, "No private trips before session recovery")
+        await resumed.refresh()
+        check(resumed.travel.isSynced(visit) && resumed.travel.errorMessage == nil, "Foreground recovery retries the durable queue")
+        let changes = fixture.observed("/rest/v1/rpc/sync_travel_visits")
+        check(changes.allSatisfy { $0.json()["p_owner"] as? String == userA.uuidString && $0.cacheControl == "no-store" },
+              "Travel requests identify the owner and disable caching")
+        check(!fixture.observed().contains {
+            let body = String(decoding: $0.body, as: UTF8.self)
+            return body.contains("Only in guest") || body.contains("Long ago?")
+        }, "No implicit transfer of guest trips or journal notes")
+        check(!fixture.observed().contains { $0.path != "/rest/v1/rpc/sync_travel_visits"
+            && String(decoding: $0.body, as: UTF8.self).contains("Private visit") }, "No travel text in social projections")
+        let reinstall = isolatedDefaults()
+        let fresh = SocialStore(journal: DiscoveryJournal(defaults: reinstall), defaults: reinstall,
+                                configuration: configuration, api: service)
+        await fresh.refresh()
+        check(fresh.travel.visits == [visit], "Empty install restores trips from the authenticated endpoint")
+        let dataURL = await fresh.exportData()
+        let text = dataURL.flatMap { try? String(contentsOf: $0, encoding: .utf8) } ?? ""
+        check(text.contains("Private visit") && !text.contains("Only in guest"), "Private export contains only this workspace")
+        await resumed.signOut()
+        check(!resumed.travel.isAvailable && resumed.travel.visits.isEmpty && !resumed.travel.save(visit),
+              "Signing out locks both private travel logs")
+        check((try? TravelStore.guestHistory(in: directory).visits) == [guest],
+              "Sign-out retains the original trip on disk")
+        fixture.switchAccount(to: userB)
+        await resumed.signInWithApple(identityToken: appleIdentityToken, nonce: appleNonce, name: nil)
+        check(resumed.travel.visits.isEmpty && !resumed.travel.delete(visit), "Another account cannot read or delete travel")
+        await resumed.signOut()
+        fixture.switchAccount(to: userA)
+        await resumed.signInWithApple(identityToken: appleIdentityToken, nonce: appleNonce, name: nil)
+        fixture.fail("/functions/v1/delete-account", statuses: [503])
+        await resumed.deleteAccountAndData()
+        check(resumed.deletionPending && resumed.travel.visits.isEmpty && !resumed.travel.save(visit),
+              "Pending deletion quarantines local travel")
+        await resumed.deleteAccountAndData()
+        let erased = TravelStore(defaults: defaults)
+        erased.activate(userA)
+        check(erased.visits.isEmpty, "Confirmed account erasure removes travel files")
+        check((try? TravelStore.guestHistory(in: directory).visits) == [guest] &&
+              defaults.data(forKey: DiscoveryJournal.key(for: nil)) == guestJournal,
+              "Deleting an account preserves unclaimed guest travel and journal history")
+    }
+
+    func independentRankingRefresh() async {
+        fixture.reset()
+        let profilePath = "/rest/v1/rpc/get_my_profile"
+        let visitsPath = "/rest/v1/rpc/sync_travel_visits"
+        let defaults = isolatedDefaults()
+        let cache = TravelStore(defaults: defaults)
+        cache.activate(userA)
+        let ids = ["JP", "FR"]
+        check(cache.save(TravelVisit(countryId: "FR")) && cache.save(TravelVisit(countryId: "JP"))
+              && cache.rankCountries(ids), "Prepared cached visits and ranking")
+        cache.suspend()
+        let store = SocialStore(journal: DiscoveryJournal(defaults: defaults), defaults: defaults,
+                                configuration: configuration, api: api(vault: MemoryVault(savedSession())))
+        check(!store.travel.isAvailable && store.travel.rankedCountryIDs.isEmpty,
+              "A defaults owner alone cannot unlock the cached order")
+        fixture.fail(visitsPath, statuses: [503])
+        responseGate.arm(profilePath)
+        let launching = Task { await store.refresh() }
+        guard await waitForHeldResponse() else {
+            responseGate.release(); launching.cancel(); check(false, "Expected a stalled launch profile"); return
+        }
+        check(!store.hasLoadedProfile && store.travel.rankedCountryIDs == ids && store.travel.owner == userA,
+              "An authenticated launch opens the matching cache while profile is stalled")
+        for _ in 0..<300 where store.travel.errorMessage == nil { try? await Task.sleep(for: .milliseconds(2)) }
+        check(fixture.observed(visitsPath).count == 1 && store.travel.hasPendingRanking,
+              "Launch sync starts independently of the profile response and keeps failed ranking edits")
+        await store.refresh()
+        check(fixture.observed(visitsPath).count == 2 && !store.travel.hasPendingChanges
+              && !store.hasLoadedProfile && store.travel.lastSyncedAt != nil,
+              "Foreground retry completes while the social request is still held")
+        responseGate.release()
+        await launching.value
+        await store.signOut()
+        check(store.travel.rankedCountryIDs.isEmpty, "Sign-out hides the saved ranking")
+
+        // A fresh installation has no local owner or saved ranking to rely on.
+        let other = isolatedDefaults()
+        let fresh = SocialStore(journal: DiscoveryJournal(defaults: other), defaults: other,
+                                configuration: configuration, api: api(vault: MemoryVault()))
+        responseGate.arm(profilePath)
+        let login = Task { await fresh.signInWithApple(identityToken: appleIdentityToken, nonce: appleNonce, name: nil) }
+        guard await waitForHeldResponse() else {
+            responseGate.release(); login.cancel(); check(false, "Expected a stalled sign-in profile"); return
+        }
+        for _ in 0..<300 where fresh.travel.rankedCountryIDs != ids { try? await Task.sleep(for: .milliseconds(2)) }
+        check(fresh.travel.rankedCountryIDs == ids && !fresh.hasLoadedProfile,
+              "A fresh sign-in restores the ranking before profile completion")
+        responseGate.release()
+        await login.value
+        responseGate.arm(visitsPath)
+        let rankingPull = Task { await fresh.syncTravel() }
+        guard await waitForHeldResponse() else {
+            responseGate.release(); rankingPull.cancel(); check(false, "Expected a held ranking pull"); return
+        }
+        await fresh.signOut()
+        fixture.switchAccount(to: userB)
+        await fresh.signInWithApple(identityToken: appleIdentityToken, nonce: appleNonce, name: nil)
+        responseGate.release()
+        await rankingPull.value
+        check(fresh.travel.owner == userB && fresh.travel.rankedCountryIDs.isEmpty && fresh.travel.visits.isEmpty,
+              "A late response from another account cannot reopen rankings or visits")
+        await fresh.clearLocalData()
+        await store.clearLocalData()
+    }
+
+    func travelSessionExpiry() async {
+        for expiredToken in [true, false] {
+            fixture.reset()
+            let defaults = isolatedDefaults()
+            let journal = DiscoveryJournal(defaults: defaults)
+            let vault = MemoryVault(savedSession())
+            let service = api(vault: vault)
+            let store = SocialStore(journal: journal, defaults: defaults, configuration: configuration, api: service)
+            await store.refresh()
+            let visit = TravelVisit(countryId: "ES", memory: "Owner draft")
+            if expiredToken {
+                fixture.fail("/rest/v1/rpc/sync_travel_visits", statuses: [401])
+                fixture.fail("/auth/v1/token", statuses: [400])
+            } else {
+                fixture.fail("/rest/v1/rpc/sync_travel_visits", statuses: [403], code: "28000")
+            }
+            check(store.travel.save(visit), "A durable visit edit precedes a rejected credential")
+            await store.syncTravel()
+            check(!store.isSignedIn && store.travel.owner == nil && store.travel.visits.isEmpty,
+                  "Expiry during automatic sync immediately hides the previous account")
+            check((try? vault.load()) == nil, "A rejected session cannot reopen the account on next launch")
+            await store.signInWithApple(identityToken: appleIdentityToken, nonce: appleNonce, name: nil)
+            check(store.travel.visits == [visit] && store.travel.isSynced(visit),
+                  "Reauthorizing the same account retries the previous edit")
+            await store.clearLocalData()
+        }
+
+        fixture.reset()
+        let defaults = isolatedDefaults()
+        let offline = TravelStore(defaults: defaults)
+        offline.activate(userA)
+        let visit = TravelVisit(countryId: "AU")
+        check(offline.save(visit), "Prepared offline visit")
+        let vault = MemoryVault(savedSession(expiresIn: -1))
+        let store = SocialStore(journal: DiscoveryJournal(defaults: defaults), defaults: defaults,
+                                configuration: configuration, api: api(vault: vault))
+        fixture.fail("/auth/v1/token", statuses: [URLError.notConnectedToInternet.rawValue])
+        await store.refresh()
+        check(store.travel.visits == [visit] && store.travel.hasPendingChanges && store.isSignedIn,
+              "An offline token refresh keeps the owner's private log usable")
+        await store.syncTravel()
+        check(store.travel.isSynced(visit), "A later retry refreshes authorization and commits once")
+        vault.failClear = true
+        await store.signOut()
+        check(!store.isSignedIn && store.travel.visits.isEmpty && store.errorMessage != nil,
+              "A failed vault clear cannot leave signed-in trips on screen")
+        vault.failClear = false
+        await store.clearLocalData()
     }
 
     func sharingAndDeletion() async {
@@ -1032,6 +1367,9 @@ private final class CheckSuite {
         check(fixture.observed("/rest/v1/rpc/sync_explorations").isEmpty, "Private journal sync must not call the legacy sharing endpoint")
         check(store.friendsWhoExplored("FR").map(\.id) == [friendA], "Private friend exploration must not appear in country social context")
         await store.saveProfile(name: "Mira", avatar: "leaf", sharing: true)
+        await store.saveProfile(name: "Mira", avatar: "globe", sharing: nil)
+        check(fixture.observed("/rest/v1/rpc/update_my_profile").last?.json()["p_share_exploration"] is NSNull &&
+              store.profile?.shareExploration == true, "A cosmetic edit leaves the current sharing choice to the server")
         let uploads = fixture.observed("/rest/v1/rpc/sync_journal")
         check(!uploads.isEmpty && uploads.allSatisfy { $0.json()["p_owner"] as? String == userA.uuidString }, "Journal sync is bound to the signed-in owner")
         check(Set(journal.visitedIDs) == ["FR", "JP"], "Sync must merge valid remote countries and reject unknown IDs")
@@ -1122,6 +1460,87 @@ private final class CheckSuite {
               "Deletion confirmation retry must never invalidate its proof by attempting token refresh")
     }
 
+    func confirmedDeletionWithLockedVault() async {
+        fixture.reset()
+        let defaults = isolatedDefaults()
+        let vault = MemoryVault(savedSession())
+        vault.markerDefaults = defaults
+        func launch() -> SocialStore {
+            SocialStore(journal: DiscoveryJournal(defaults: defaults), defaults: defaults,
+                        configuration: configuration, api: api(vault: vault))
+        }
+        let store = launch()
+        await store.refresh()
+        fixture.respond("/functions/v1/delete-account", json: #"{"deleted":true,"apple_revocation":"manual_required"}"#)
+        vault.failClear = true
+        let loads = vault.loads
+        let result = await store.deleteAccountAndData(appleManualRevocation: true)
+        check(result == .complete && !store.deletionPending && !store.isSignedIn && store.profile == nil,
+              "A failed local credential erase cannot undo acknowledged account deletion")
+        check(defaults.data(forKey: DiscoveryJournal.key(for: userA)) == nil && store.travel.owner == nil,
+              "Confirmed deletion still erases the account workspace")
+        check(store.errorMessage?.contains("saved sign-in") == true && store.appleRevocationNeedsManualAction,
+              "The gate distinguishes device cleanup and manual Apple removal from an unconfirmed deletion")
+        check(fixture.observed("/functions/v1/delete-account").count == 1, "Exactly one deletion was requested")
+        fixture.clearRequests()
+        let locked = launch()
+        await locked.refresh()
+        check(!locked.isSignedIn && !locked.deletionPending && vault.loads == loads && vault.clears == 2,
+              "A locked relaunch retries credential cleanup without restoring the deleted identity")
+        vault.failClear = false
+        let unlocked = launch()
+        await unlocked.refresh()
+        check(!unlocked.isSignedIn && !unlocked.deletionPending && vault.loads == loads && vault.clears == 3 &&
+              (try? vault.load()) == nil && fixture.observed().isEmpty,
+              "Unlock completes cleanup without requesting another server deletion or creating an account")
+    }
+
+    func confirmedDeletionRetriesLocalFiles() async {
+        fixture.reset()
+        let defaults = isolatedDefaults()
+        let directory = TravelStore.directory(for: defaults)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        seedLegacyJournal(defaults, explored: "MA", note: "Private guest note")
+        let other = TravelStore(defaults: defaults)
+        other.activate(userB)
+        let trip = TravelVisit(countryId: "JP")
+        check(other.save(trip), "Seed an offline visit belonging to another account")
+        other.suspend()
+        let vault = MemoryVault(savedSession())
+        vault.markerDefaults = defaults
+        let journal = DiscoveryJournal(defaults: defaults)
+        let store = SocialStore(journal: journal, defaults: defaults, configuration: configuration, api: api(vault: vault))
+        await store.refresh()
+        do {
+            try await store.guestImport.confirm(for: userA, journal: journal, travel: store.travel)
+            let archive = directory.appending(path: "guest-import.json")
+            let original = try Data(contentsOf: archive)
+            // Simulate a temporarily unreadable protected file across launches.
+            try Data("{".utf8).write(to: archive, options: .atomic)
+            let result = await store.deleteAccountAndData()
+            check(result == .complete && !store.isSignedIn && !store.deletionPending &&
+                  store.errorMessage?.contains("local data") == true,
+                  "A blocked backup erase keeps the acknowledged account deleted and reports local cleanup")
+            check(fixture.observed("/functions/v1/delete-account").count == 1, "Exactly one deletion was requested")
+            fixture.clearRequests()
+            let relaunched = SocialStore(journal: DiscoveryJournal(defaults: defaults), defaults: defaults,
+                                         configuration: configuration, api: api(vault: vault))
+            await relaunched.refresh()
+            check(relaunched.errorMessage?.contains("local data") == true &&
+                  defaults.data(forKey: DiscoveryJournal.key(for: nil)) != nil,
+                  "A locked relaunch keeps the cleanup request until ownership can be verified")
+            try original.write(to: archive, options: .atomic)
+            await relaunched.refresh()
+            let restored = GuestImport(defaults: defaults)
+            check(relaunched.errorMessage == nil && defaults.data(forKey: DiscoveryJournal.key(for: nil)) == nil &&
+                  !restored.hasBackup(for: userA) && !restored.shouldOffer(to: userB),
+                  "Unlock retires only the confirmed owner's backup and clears the recovery notice")
+            other.activate(userB)
+            check(other.visits == [trip] && other.hasPendingChanges && fixture.observed().isEmpty,
+                  "Local cleanup preserves another account's pending edits and makes no service calls")
+        } catch { check(false, "Could not exercise local file cleanup after deletion: \(error)") }
+    }
+
     func deletionIdentity() async {
         fixture.reset()
         let defaults = isolatedDefaults()
@@ -1177,6 +1596,44 @@ private final class CheckSuite {
     }
 
     func invitationAuthenticationPersistence() async {
+        let valid = configuration.invitationURL(token: inviteToken)!
+        for scenario in ["dismiss", "restore", "replace", "private", "accept"] {
+            fixture.reset(sharing: true)
+            let defaults = isolatedDefaults()
+            let store = SocialStore(journal: DiscoveryJournal(defaults: defaults), defaults: defaults,
+                                    configuration: configuration, api: api(vault: MemoryVault()))
+            await store.refresh()
+            await store.openInvitation(valid)
+            check(!store.acceptsInvitationOnSignIn && fixture.observed().isEmpty,
+                  "A signed-out link never preselects a friendship or fetches a profile")
+            if scenario != "private" { store.acceptsInvitationOnSignIn = true }
+            switch scenario {
+            case "dismiss":
+                store.dismissInvitation()
+                check(!store.acceptsInvitationOnSignIn && defaults.data(forKey: "niche.pendingInvitation.v1") == nil,
+                      "Dismissing an invitation removes the pending choice and token")
+            case "replace":
+                await store.openInvitation(configuration.invitationURL(token: String(repeating: "9", count: 64))!)
+                check(!store.acceptsInvitationOnSignIn, "Approval cannot transfer to a replacement link")
+            case "restore":
+                let restored = SocialStore(journal: DiscoveryJournal(defaults: defaults), defaults: defaults,
+                                           configuration: configuration, api: api(vault: MemoryVault(savedSession(user: userB))))
+                fixture.reset(user: userB, sharing: true)
+                await restored.refresh()
+                check(restored.activeOwner == userB && !restored.hasPendingInvitation &&
+                      fixture.observed("/rest/v1/rpc/preview_invite").isEmpty && fixture.observed("/rest/v1/rpc/accept_invite").isEmpty,
+                      "A previously unbound link cannot connect an account restored without the gate")
+                continue
+            default: break
+            }
+            await store.signInWithApple(identityToken: appleIdentityToken, nonce: appleNonce, name: nil)
+            let accepted = scenario == "accept"
+            check(store.activeOwner == userA && !store.hasPendingInvitation && store.invitationConnected == accepted &&
+                  fixture.observed("/rest/v1/rpc/preview_invite").count == (accepted ? 1 : 0) &&
+                  fixture.observed("/rest/v1/rpc/accept_invite").count == (accepted ? 1 : 0),
+                  "Only the invitation explicitly selected at sign-in can create a friendship (\(scenario))")
+        }
+
         for firstAttemptFails in [false, true] {
             fixture.reset(profile: false)
             let defaults = isolatedDefaults()
@@ -1188,12 +1645,16 @@ private final class CheckSuite {
                   "Signed-out invitation persists without exposing a profile or redeeming anonymously")
             let restored = SocialStore(journal: DiscoveryJournal(defaults: defaults), defaults: defaults, photoDirectory: photoDirectory, configuration: configuration, api: service)
             check(restored.hasPendingInvitation && restored.presentsInvitation, "Pending invitation survives process restart before sign-in")
+            check(!restored.acceptsInvitationOnSignIn, "A restored invitation requires a fresh choice")
+            restored.acceptsInvitationOnSignIn = true
             if firstAttemptFails {
                 fixture.fail("/auth/v1/token", statuses: [401])
                 await restored.signInWithApple(identityToken: appleIdentityToken, nonce: appleNonce, name: "Apple Explorer",
                                                shareExplorationForNewAccount: false)
-                check(restored.hasPendingInvitation && fixture.observed("/rest/v1/rpc/accept_invite").isEmpty,
-                      "Rejected Apple authorization keeps the invitation available without creating a friendship")
+                check(restored.hasPendingInvitation && !restored.acceptsInvitationOnSignIn &&
+                      fixture.observed("/rest/v1/rpc/accept_invite").isEmpty,
+                      "Rejected Apple authorization keeps the invitation and resets the choice")
+                restored.acceptsInvitationOnSignIn = true
             }
             await restored.signInWithApple(identityToken: appleIdentityToken, nonce: appleNonce, name: "Apple Explorer",
                                            shareExplorationForNewAccount: false)
@@ -1332,41 +1793,61 @@ private final class CheckSuite {
     func profilePhotosAndPrivacy() async {
         fixture.reset()
         let defaults = isolatedDefaults()
-        let service = api(vault: MemoryVault())
-        let store = SocialStore(journal: DiscoveryJournal(defaults: defaults), defaults: defaults, photoDirectory: photoDirectory,
-                                configuration: configuration, api: service)
         let jpeg = Data([0xff, 0xd8, 0x10, 0x20, 0xff, 0xd9])
-        await store.saveProfile(name: "Guest", avatar: "sun", sharing: false, photoData: jpeg)
-        let localID = store.profile?.localAvatarID
-        check(localID.flatMap { AvatarPhotoFiles.load($0, directory: photoDirectory) } == jpeg,
-              "Explicit guest photo save persists the selected bytes in isolated local storage")
-        await store.saveProfile(name: "Guest renamed", avatar: "sun", sharing: false)
-        check(store.profile?.localAvatarID == localID, "Editing a guest name preserves their selected photo")
-        if let export = await store.exportData(), let data = try? Data(contentsOf: export),
-           let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
-            check(object["profile_photo_jpeg_base64"] as? String == jpeg.base64EncodedString(), "Data export includes the selected guest photo")
-        } else { check(false, "Photo data export must succeed") }
+        let localID = UUID().uuidString.lowercased()
+        try! FileManager.default.createDirectory(at: photoDirectory, withIntermediateDirectories: true)
+        try! jpeg.write(to: photoDirectory.appendingPathComponent("\(localID).jpg"))
+        let legacy = ExplorerProfile(displayName: "Guest", avatar: "sun", shareExploration: false, localAvatarID: localID)
+        defaults.set(try! JSONEncoder().encode(legacy), forKey: "niche.profile")
+        let journal = DiscoveryJournal(defaults: defaults)
+        let store = SocialStore(journal: journal, defaults: defaults, photoDirectory: photoDirectory,
+                                configuration: configuration, api: api(vault: MemoryVault()))
+        await store.refresh()
+        check(store.profile == nil && AvatarPhotoFiles.load(localID, directory: photoDirectory) == jpeg,
+              "An upgrade locks the old avatar and preserves its original bytes")
         await store.signInWithApple(identityToken: appleIdentityToken, nonce: appleNonce, name: "Cloud")
         check(store.profile?.localAvatarID == nil && fixture.observed().allSatisfy { !$0.path.hasPrefix("/storage/") },
               "Signing in never silently uploads a guest photo or attaches it to another account")
+        let export = await store.exportData()
+        let contents = export.flatMap { try? String(contentsOf: $0, encoding: .utf8) }
+        check(contents != nil && contents?.contains(localID) == false && contents?.contains("profile_photo_jpeg_base64") == false,
+              "A private account export excludes an unclaimed guest photo")
         await store.signOut()
-        check(store.profile?.localAvatarID == localID, "Signing out restores the guest workspace photo")
-        await store.saveProfile(name: "Guest", avatar: "sun", sharing: false, removePhoto: true)
-        check(store.profile?.localAvatarID == nil && localID.flatMap { AvatarPhotoFiles.load($0, directory: photoDirectory) } == nil,
-              "Removing a guest photo deletes its local file")
-        await store.saveProfile(name: "Guest", avatar: "sun", sharing: false, photoData: jpeg)
-        let erasedID = store.profile?.localAvatarID
+        await store.saveProfile(name: "Stale edit", avatar: "sun", sharing: false, removePhoto: true)
         await store.clearLocalData()
-        check(erasedID.flatMap { AvatarPhotoFiles.load($0, directory: photoDirectory) } == nil,
-              "Clear local data removes photos using only the injected test directory")
+        check(store.profile == nil && AvatarPhotoFiles.load(localID, directory: photoDirectory) == jpeg,
+              "Signed-out profile and erase actions cannot destroy the guest avatar")
+        await store.signInWithApple(identityToken: appleIdentityToken, nonce: appleNonce, name: nil)
+        do {
+            try await store.guestImport.confirm(for: userA, journal: journal, travel: store.travel)
+            let backup = try store.guestImport.backup(for: userA)
+            check(backup.profile?.localAvatarID == localID && !store.guestImport.hasBackup(for: userB),
+                  "Only the confirmed owner has a backup referencing the original local photo")
+            check(store.profile?.displayName == "Mira" && store.profile?.localAvatarID == nil &&
+                  fixture.observed().allSatisfy { !$0.path.hasPrefix("/storage/") },
+                  "Confirmed import never publishes a guest profile or photo")
+        } catch { check(false, "The original avatar must be recoverable by the confirmed owner: \(error)") }
+        await store.clearLocalData()
+        check(AvatarPhotoFiles.load(localID, directory: photoDirectory) == nil,
+              "Clearing the confirmed owner removes its claimed avatar in the isolated directory")
 
         fixture.reset()
         let signedDefaults = isolatedDefaults()
         let signed = SocialStore(journal: DiscoveryJournal(defaults: signedDefaults), defaults: signedDefaults, photoDirectory: photoDirectory,
                                  configuration: configuration, api: api(vault: MemoryVault(savedSession())))
         let path = "\(friendA.uuidString.lowercased())/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa.jpg"
+        let ownerPath = "\(userA.uuidString.lowercased())/bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb.jpg"
+        fixture.reviewPhotos(approved: ownerPath)
+        fixture.respond("/storage/v1/object/authenticated/profile-photos/\(ownerPath)", data: jpeg)
         fixture.respond("/rest/v1/rpc/list_friends", json: "[{\"id\":\"\(friendA.uuidString)\",\"display_name\":\"Jun\",\"avatar\":\"wave\",\"avatar_path\":\"\(path)\",\"share_exploration\":false,\"country_ids\":[],\"explored_count\":0}]")
         await signed.refresh()
+        await signed.saveProfile(name: "Mira Rose", avatar: "leaf", sharing: false)
+        check(signed.profile?.avatarPath == ownerPath, "Editing the account name preserves its approved photo")
+        if let url = await signed.exportData(), let data = try? Data(contentsOf: url),
+           let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
+            check(object["profile_photo_jpeg_base64"] as? String == jpeg.base64EncodedString(),
+                  "Account export includes the owner's approved photo")
+        } else { check(false, "Authenticated photo export must succeed") }
         fixture.clearRequests()
         let stranger = await signed.avatarData(path: "\(friendB.uuidString.lowercased())/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa.jpg")
         check(stranger == nil && fixture.observed().isEmpty, "Unrelated profile photo paths are denied before any network request")
@@ -1505,15 +1986,18 @@ private final class CheckSuite {
     func accountIsolation() async {
         fixture.reset(user: userB, sharing: true)
         let defaults = isolatedDefaults()
-        let journal = DiscoveryJournal(defaults: defaults)
-        journal.visit(CountryRepository.country(id: "FR")!)
         let priorProfile = ExplorerProfile(id: userA, displayName: "Old account", avatar: "leaf", shareExploration: true)
         defaults.set(try! JSONEncoder().encode(priorProfile), forKey: "niche.profile")
+        let priorJournal = seedLegacyJournal(defaults, note: "Old account draft")
+        let journal = DiscoveryJournal(defaults: defaults)
         let store = SocialStore(journal: journal, defaults: defaults, photoDirectory: photoDirectory, configuration: configuration, api: api(vault: MemoryVault(savedSession(user: userB))))
         await store.refresh()
         let uploads = fixture.observed("/rest/v1/rpc/sync_explorations")
-        check(uploads.allSatisfy { !($0.json()["p_country_ids"] as? [String] ?? []).contains("FR") },
-              "New account must never receive the prior account's local exploration history")
+        check(!submittedJournalIDs().contains("FR") && uploads.allSatisfy {
+            !($0.json()["p_country_ids"] as? [String] ?? []).contains("FR")
+        }, "New account must never receive the prior account's local exploration history")
+        check(defaults.data(forKey: DiscoveryJournal.key(for: userA)) == priorJournal && !store.guestImport.canImport(for: userB),
+              "The previous account’s journal survives upgrade without becoming a guest import")
         check(store.profile?.id == userB, "Authenticated profile must belong to current account")
 
         fixture.reset(user: userB, profile: false)
@@ -1526,22 +2010,44 @@ private final class CheckSuite {
 
         fixture.reset(user: userB, sharing: true)
         let guestDefaults = isolatedDefaults()
+        let original = seedLegacyJournal(guestDefaults, saved: "CA", note: "Private guest draft")
         let guestJournal = DiscoveryJournal(defaults: guestDefaults)
-        guestJournal.visit(CountryRepository.country(id: "FR")!)
-        guestJournal.toggleSaved(CountryRepository.country(id: "CA")!)
         let guestStore = SocialStore(journal: guestJournal, defaults: guestDefaults, photoDirectory: photoDirectory, configuration: configuration,
                                      api: api(vault: MemoryVault(savedSession(user: userB))))
         await guestStore.refresh()
-        check(fixture.observed("/rest/v1/rpc/sync_explorations").allSatisfy {
+        check(submittedJournalIDs().isDisjoint(with: ["FR", "CA"]) && fixture.observed("/rest/v1/rpc/sync_explorations").allSatisfy {
             !($0.json()["p_country_ids"] as? [String] ?? []).contains("FR")
         }, "Existing sharing account must not silently import the anonymous journal")
-        check(!guestJournal.savedIDs.contains("CA"), "Guest saved countries must remain separate from signed-in account")
+        check(!guestJournal.savedIDs.contains("CA") && guestJournal.note(for: "FR").isEmpty,
+              "Guest notes and saved countries stay separate from the signed-in account")
+        guestJournal.saveNote("Pending B draft", for: CountryRepository.country(id: "MA")!)
+        let accountKey = DiscoveryJournal.key(for: userB)
+        let accountBytes = guestDefaults.data(forKey: accountKey)
         await guestStore.signOut()
-        check(guestJournal.visitedIDs == ["FR"] && guestJournal.savedIDs == ["CA"],
-              "Signing out must restore the private guest journal without merging remote exploration")
+        fixture.clearRequests()
+        await guestStore.refresh()
+        check(guestStore.profile == nil && guestJournal.snapshot.entries.isEmpty && !guestStore.travel.isAvailable,
+              "Signing out and refreshing must keep inactive workspaces locked")
+        await guestStore.saveProfile(name: "Stale edit", avatar: "leaf", sharing: true)
+        let blockedExport = await guestStore.exportData()
         await guestStore.clearLocalData()
-        check(!guestDefaults.dictionaryRepresentation().keys.contains(where: { $0.hasPrefix("niche.workspace.") }),
-              "Explicit device data erasure must also remove inactive private workspace snapshots")
+        check(blockedExport == nil && guestStore.profile == nil && fixture.observed().isEmpty,
+              "Signed-out profile, export and erase actions cannot mutate local or remote data")
+        check(guestDefaults.data(forKey: DiscoveryJournal.key(for: nil)) == original && accountBytes != nil &&
+              guestDefaults.data(forKey: accountKey) == accountBytes,
+              "Signed-out clearing cannot erase guest or account archives")
+        fixture.reset(user: userA)
+        await guestStore.signInWithApple(identityToken: appleIdentityToken, nonce: appleNonce, name: nil)
+        check(guestJournal.note(for: "MA").isEmpty && !submittedJournalIDs().contains("MA"),
+              "Another account cannot see or sync pending edits from a prior session")
+        await guestStore.clearLocalData()
+        check(guestDefaults.data(forKey: DiscoveryJournal.key(for: nil)) == original &&
+              guestDefaults.data(forKey: accountKey) == accountBytes,
+              "Authenticated clearing leaves unclaimed guest history and other accounts untouched")
+        fixture.reset(user: userB)
+        await guestStore.signInWithApple(identityToken: appleIdentityToken, nonce: appleNonce, name: nil)
+        check(guestJournal.note(for: "MA") == "Pending B draft" && submittedJournalIDs() == ["MA"],
+              "Only the returning owner resumes its private pending edit")
     }
 
     func profilePreviewAndChecks() async {
@@ -1837,6 +2343,7 @@ private final class CheckSuite {
         let invited = SocialStore(journal: DiscoveryJournal(defaults: secondDefaults), defaults: secondDefaults,
                                   configuration: configuration, api: api(vault: MemoryVault()))
         await invited.openInvitation(configuration.invitationURL(token: inviteToken)!)
+        invited.acceptsInvitationOnSignIn = true
         await invited.signInWithApple(identityToken: appleIdentityToken, nonce: appleNonce, name: nil)
         fixture.fail("/rest/v1/rpc/accept_invite", statuses: [503])
         await invited.completeProfileSetup(name: "Finished Invite Profile", sharing: false, automaticChecks: false)
@@ -2009,12 +2516,13 @@ private final class CheckSuite {
     func appleNameRecoveryAndLinking() async {
         fixture.reset(profile: false)
         let defaults = isolatedDefaults()
+        let placeholder = ExplorerProfile(displayName: "Explorer", avatar: "globe", shareExploration: false)
+        defaults.set(try! JSONEncoder().encode(placeholder), forKey: "niche.profile")
         let journal = DiscoveryJournal(defaults: defaults)
         let vault = MemoryVault()
         let service = api(vault: vault)
         let store = SocialStore(journal: journal, defaults: defaults, photoDirectory: photoDirectory,
                                 configuration: configuration, api: service)
-        await store.saveProfile(name: "Explorer", avatar: "globe", sharing: false)
         fixture.fail("/rest/v1/rpc/update_my_profile", statuses: [503])
         await store.signInWithApple(identityToken: appleIdentityToken, nonce: appleNonce, name: "  Apple First Name  ")
         check(store.suggestedProfileName == "Apple First Name" && fixture.observed("/rest/v1/rpc/update_my_profile").isEmpty,
@@ -2094,8 +2602,8 @@ private final class CheckSuite {
         ] {
             fixture.reset(profile: hasExistingProfile, sharing: existingSharing)
             let defaults = isolatedDefaults()
+            seedLegacyJournal(defaults, explored: "MA")
             let journal = DiscoveryJournal(defaults: defaults)
-            journal.visit(CountryRepository.country(id: "MA")!)
             let store = SocialStore(journal: journal, defaults: defaults, configuration: configuration,
                                     api: api(vault: MemoryVault()))
             await store.signInWithApple(identityToken: appleIdentityToken, nonce: appleNonce, name: "New Explorer",
@@ -2115,7 +2623,7 @@ private final class CheckSuite {
                       "New profile creation sends the choice shown before Apple authorization")
             }
             let uploads = fixture.observed("/rest/v1/rpc/sync_explorations")
-            check(uploads.allSatisfy { !($0.json()["p_country_ids"] as? [String] ?? []).contains("MA") },
+            check(!submittedJournalIDs().contains("MA") && uploads.allSatisfy { !($0.json()["p_country_ids"] as? [String] ?? []).contains("MA") },
                   "New sharing defaults and later sign-ins must never upload prior guest exploration")
             if !expected { check(uploads.isEmpty, "Sharing off must prevent all exploration uploads") }
         }
@@ -2172,15 +2680,21 @@ private final class CheckSuite {
         await suite.appleAuthenticationRaces()
         await suite.persistentRestoration()
         await suite.secureStorageRecovery()
+        await suite.failedEraseAcrossLaunches()
         await suite.pendingDeletionPreservesAppleProof()
         await suite.appleCredentialRevocation()
         await suite.appleProfilePrivacy()
         await suite.appleDeletionContract()
         await suite.reportContract()
         await suite.privateJournalRecovery()
+        await suite.privateTravelRecovery()
+        await suite.independentRankingRefresh()
+        await suite.travelSessionExpiry()
         await suite.sharingAndDeletion()
         await suite.deletionAuthExpiry()
         await suite.deletionConfirmationRetry()
+        await suite.confirmedDeletionWithLockedVault()
+        await suite.confirmedDeletionRetriesLocalFiles()
         await suite.deletionIdentity()
         await suite.invitationLifecycle()
         await suite.invitationAuthenticationPersistence()
@@ -2207,7 +2721,7 @@ private final class CheckSuite {
         await suite.staleStoreRefresh()
         suite.cleanup()
         if suite.failures.isEmpty {
-            print("PASS: \(suite.assertions) social assertions; strict invitations, local profile/export/erase, vault-only sessions, Apple-only authentication and native token exchange, persistent session restoration, refresh recovery, sharing privacy, deletion failures/retry, and account isolation. No live network or Keychain access.")
+            print("PASS: \(suite.assertions) social assertions; strict invitations, authenticated profile/export/erase, locked guest archives, vault-only sessions, Apple-only authentication and native token exchange, persistent session restoration, refresh recovery, sharing privacy, deletion failures/retry, and account isolation. No live network or Keychain access.")
         } else {
             print("FAIL: \(suite.failures.count) of \(suite.assertions) social assertions failed.")
             exit(1)

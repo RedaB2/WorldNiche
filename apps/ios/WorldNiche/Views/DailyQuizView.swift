@@ -14,7 +14,7 @@ struct DailyQuizView: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
-                    Eyebrow(text: quiz.now.formatted(Date.FormatStyle(timeZone: .gmt).month(.wide).day()) + "  ·  Daily quiz")
+                    Eyebrow(text: quiz.now.formatted(Date.FormatStyle(timeZone: .gmt).month(.wide).day()))
                     if let q = quiz.question {
                         if let attempt = quiz.today, let country = CountryRepository.country(id: q.answer) {
                             VStack(spacing: 20) {
@@ -54,8 +54,14 @@ struct DailyQuizView: View {
                                 if let country = CountryRepository.country(id: code) {
                                     Button.haptic {
                                         Task {
+                                            guard quiz.question?.id == q.id, quiz.today == nil, !quiz.submitting else { return }
+                                            let owner = quiz.owner
+                                            Telemetry.shared.record(.quizSubmitted)
                                             if await quiz.answer(code, question: q, api: social.api) != nil {
+                                                Telemetry.shared.record(.quizCompleted)
                                                 reveal = CountryRepository.country(id: q.answer)
+                                            } else if quiz.owner == owner, quiz.day == q.day, quiz.message != nil, !Task.isCancelled {
+                                                Telemetry.shared.failure(.quizSubmit, kind: .unavailable)
                                             }
                                         }
                                     } label: {
@@ -75,12 +81,16 @@ struct DailyQuizView: View {
                             }
                             if quiz.submitting { ProgressView("Checking answer") }
                             if let message = quiz.message { Text(message).foregroundStyle(Palette.clay) }
-                            Text("One guess each day. Completing it keeps your streak. A correct answer earns a leaderboard point.")
+                            Text("One guess a day keeps your streak. Correct answers earn a point.")
                                 .font(.footnote).foregroundStyle(Palette.muted)
                         }
                     } else {
                         Text("Today’s question is unavailable.").font(.headline)
-                        Button.haptic("Try again") { Task { await quiz.refresh(api: social.api) } }
+                        Button.haptic("Try again") {
+                            Telemetry.shared.record(.quizRetried)
+                            Task { await quiz.refresh(api: social.api) }
+                        }
+                        .onAppear { Telemetry.shared.failure(.quizLoad, kind: .unavailable) }
                     }
                 }.padding(24).frame(maxWidth: 560).frame(maxWidth: .infinity)
             }
@@ -118,14 +128,20 @@ struct QuizStreakView: View {
                         }
                         Text("A new quiz opens at midnight UTC.").font(.footnote).foregroundStyle(Palette.muted)
                     }.editorialCard()
+                    if QuizNotifications.shared.canSuggest(social) {
+                        QuizReminderOffer().id(quiz.owner)
+                    }
                     Text("Friends leaderboard").font(.title2.bold()).accessibilityAddTraits(.isHeader)
                     Text("Correct answers this week · Monday to Sunday").font(.footnote).foregroundStyle(Palette.muted)
-                    if quiz.owner == nil {
-                        Text("Sign in from Profile and add friends to compare scores.")
-                    } else if social.profile?.shareExploration != true || social.profile?.communityRestricted == true {
-                        Text("Your score is private. Eligible friends appear when exploration sharing is on in Settings.")
+                    if social.needsProfileSetup {
+                        Text("Set up your profile and add friends to compare scores.")
+                    } else if social.profile?.communityRestricted == true {
+                        Text("Sharing is paused. Contact support in Settings.")
+                    } else if social.profile?.shareExploration != true {
+                        Text("Your score is private. Turn on exploration sharing in Settings to compare scores.")
                     } else if quiz.standingsUnavailable {
                         Button.haptic("Couldn’t load scores. Try again") { Task { await quiz.refresh(api: social.api) } }
+                            .onAppear { Telemetry.shared.failure(.quizStandings, kind: .unavailable) }
                     } else {
                         ForEach(quiz.board) { row in
                             HStack {
@@ -149,42 +165,47 @@ struct QuizStreakView: View {
 }
 
 struct QuizReminderOffer: View {
-    let enable: () -> Void
-    let decline: () -> Void
-    @AccessibilityFocusState private var titleFocused: Bool
+    @Environment(SocialStore.self) private var social
+    @State private var visible = false
+    private let notifications = QuizNotifications.shared
 
     var body: some View {
-        ZStack {
-            Color.black.opacity(0.35).ignoresSafeArea()
-            ViewThatFits(in: .vertical) {
-                card
-                ScrollView { card }
+        VStack(spacing: 0) {
+            if visible {
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack(spacing: 8) {
+                        Image(systemName: "bell").accessibilityHidden(true)
+                        Text("Daily quiz reminder?").accessibilityAddTraits(.isHeader)
+                    }.font(.headline)
+                    Text("Around 7 p.m. if you haven’t played. Change anytime in Profile settings.")
+                        .font(.subheadline).foregroundStyle(Palette.muted)
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 14) { choices }.fixedSize(horizontal: true, vertical: false)
+                        VStack(alignment: .leading, spacing: 4) { choices }
+                    }
+                    .font(.subheadline.weight(.medium))
+                }
+                .foregroundStyle(Palette.pine)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .editorialCard()
+                .padding(.vertical, 4)
             }
-            .padding()
         }
-        .accessibilityElement(children: .contain)
-        .accessibilityAddTraits(.isModal)
-        .accessibilityAction(.escape, decline)
-        .onAppear { titleFocused = true }
+        .task(id: social.quiz.day) { visible = await notifications.beginOffer(social) }
+        .onDisappear { visible = false }
     }
 
-    private var card: some View {
-        VStack(spacing: 16) {
-            Text("Daily quiz reminder?")
-                .font(.headline)
-                .accessibilityAddTraits(.isHeader)
-                .accessibilityFocused($titleFocused)
-            Text("Get a notification around 7 p.m. on days you haven’t answered the quiz. You can turn this off in Profile settings.")
-                .font(.subheadline)
-            Button.haptic("Remind me", action: enable)
-                .buttonStyle(.borderedProminent)
-            Button.haptic("No thanks", role: .cancel, action: decline)
-                .buttonStyle(.bordered)
+    @ViewBuilder private var choices: some View {
+        Button.haptic("Remind me") {
+            Task { await notifications.setEnabled(true, social: social) }
         }
-        .multilineTextAlignment(.center)
-        .fixedSize(horizontal: false, vertical: true)
-        .editorialCard()
-        .frame(maxWidth: 360)
+        .buttonStyle(.borderedProminent).tint(Palette.forest).foregroundStyle(.white)
+        Button.haptic("Not now") { visible = false }
+            .buttonStyle(.plain).frame(minHeight: 44)
+            .accessibilityHint("Wait at least two weeks before asking again.")
+        Button.haptic("No thanks") { notifications.clearPreference() }
+            .buttonStyle(.plain).frame(minHeight: 44)
+            .accessibilityHint("Stop offering daily quiz reminders.")
     }
 }
 
@@ -197,6 +218,7 @@ struct QuizReminderSettings: View {
             Toggle("Daily quiz reminder", isOn: Binding(get: { notifications.enabled }, set: { value in
                 Task { await notifications.setEnabled(value, social: social) }
             })).disabled(notifications.working || social.api == nil)
+                .accessibilityIdentifier("quizReminderToggle")
             if notifications.blocked {
                 Button.haptic("Open notification settings") {
                     if let url = URL(string: UIApplication.openNotificationSettingsURLString) { openURL(url) }
@@ -204,7 +226,7 @@ struct QuizReminderSettings: View {
             }
             if let message = notifications.message { Text(message).font(.footnote) }
         } header: { Text("Notifications") } footer: {
-            Text("Get a reminder around 7 p.m. local time if you still have a guess to make.")
+            Text("Around 7 p.m. local time if you haven’t played.")
         }
     }
 }
