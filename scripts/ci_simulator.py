@@ -8,7 +8,7 @@ import subprocess
 import sys
 
 OUTPUT = Path("outputs/ci/simulator")
-RUNTIME = "com.apple.CoreSimulator.SimRuntime.iOS-27-0"
+RUNTIME = "com.apple.CoreSimulator.SimRuntime.iOS-27-2"
 DEVICE = "com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro-Max"
 
 

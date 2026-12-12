@@ -221,14 +221,15 @@ final class AccountGateUITests: XCTestCase {
         tap(app.buttons["journalNote_MA"])
         let editor = app.textViews["journalNoteEditor"]
         tap(editor)
-        editor.typeText("Keep for the trip.")
-        tap(app.buttons["saveJournalNote"])
-        XCTAssertTrue(app.staticTexts["Keep for the trip."].waitForExistence(timeout: 5))
+        let note = "Keep for the trip."
+        editor.typeText(note)
+        app.journalSaveButton(country: "Morocco", draft: note).tap()
+        XCTAssertTrue(app.staticTexts[note].waitForExistence(timeout: 5))
         app.terminate()
 
         let restored = launch("gate-resume")
         tap(restored.buttons["openSaved"])
-        XCTAssertTrue(restored.staticTexts["Keep for the trip."].waitForExistence(timeout: 6))
+        XCTAssertTrue(restored.staticTexts[note].waitForExistence(timeout: 6))
     }
 
     @MainActor func testSyntheticDeletionRequiresConfirmationThenLocks() {
