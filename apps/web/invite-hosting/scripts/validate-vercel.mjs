@@ -72,7 +72,10 @@ try {
   assert.equal(lookupCount, 2, "Only canonical GET/HEAD requests look up invitation metadata");
   previewName = "Mira";
   const personal = await fetch(`${base}/invite/${token}`);
-  assert.match(await personal.text(), /<meta property="og:title" content="Share cultures with Mira">/);
+  const html = await personal.text();
+  assert.match(html, /<meta property="og:title" content="Share cultures with Mira">/);
+  assert.ok(html.includes(`href="https://apps.apple.com/app/id${production.apple.appID}"`));
+  assert.ok(!html.includes(token), "The invitation token must stay out of the rendered HTML");
   assert.equal(personal.headers.get("cache-control"), "no-store");
   assert.equal(personal.headers.get("etag"), null);
 } finally {
