@@ -34,6 +34,16 @@ final class ArrivalUITests: XCTestCase {
 
     @MainActor func testDeniedKeepsQuizIndependent() {
         let app = settings("denied", account: true)
+        // The simulated denial is discovered only after the person opts in.
+        // Visiting Settings for the quiz must leave the location service idle.
+        let arrival = app.switches["arrivalReminders"].firstMatch
+        XCTAssertTrue(arrival.wait(for: \.isHittable, toEqual: true, timeout: 5))
+        XCTAssertTrue(arrival.isEnabled)
+        XCTAssertFalse(app.buttons["arrivalLocationSettings"].exists)
+        toggle(arrival)
+        let confirm = app.alerts.firstMatch.buttons["Continue"].firstMatch
+        XCTAssertTrue(confirm.waitForExistence(timeout: 6))
+        confirm.tap()
         XCTAssertTrue(app.buttons["arrivalLocationSettings"].waitForExistence(timeout: 5))
         XCTAssertFalse(app.switches["arrivalReminders"].firstMatch.isEnabled)
         let quiz = app.switches["Daily quiz reminder"].firstMatch

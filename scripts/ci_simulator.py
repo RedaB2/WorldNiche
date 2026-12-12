@@ -92,6 +92,7 @@ def run_attempt(number):
             "-only-testing:WorldNicheUITests/TravelUITests",
             "-only-testing:WorldNicheUITests/PhotoImportUITests/testConfirmOnlySelectedVisitsAndRescan",
             "-only-testing:WorldNicheUITests/DailyQuizUITests",
+            "-only-testing:WorldNicheUITests/QuizReminderUITests",
             "-only-testing:WorldNicheUITests/CountryReadingUITests/testOverviewHistoricalSourceAndChartAcrossCountries",
             "-only-testing:WorldNicheUITests/CountryReadingUITests/testRadioChartShowsStationSampleAndProviderCredit",
             "-only-testing:WorldNicheUITests/CountryReadingUITests/testNextFactPersistsAndMatchesTheCompanionSourceWhenMusicIsUnavailable",

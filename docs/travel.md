@@ -58,7 +58,7 @@ Simulator fixtures use intercepted responses. They do not exercise hosted Auth, 
 
 ## Arrival reminders
 
-Turn on **Profile → Settings → Arrival reminders** separately from daily quiz reminders. Choose **While Using** and allow notifications to check for arrivals while WorldNiche is open. The optional **Check in background** switch requests **Always** access so [significant location changes](https://developer.apple.com/documentation/corelocation/cllocationmanager/startmonitoringsignificantlocationchanges/) can wake the app. If iOS keeps the previous permission, foreground checks continue.
+Turn on **Profile → Settings → Arrival reminders** separately from daily quiz reminders. Opening Settings for the first time leaves Core Location idle. Choose **Continue** on the arrival prompt to check location access. Choose **While Using** and allow notifications to check for arrivals while WorldNiche is open. The optional **Check in background** switch requests **Always** access so [significant location changes](https://developer.apple.com/documentation/corelocation/cllocationmanager/startmonitoringsignificantlocationchanges/) can wake the app. If iOS keeps the previous permission, foreground checks continue.
 
 The first reliable reading sets your starting country. When WorldNiche detects a change to a country missing from your journal, it immediately asks iOS to deliver a local reminder 20 minutes later. No second reading or foreground timer is needed. With either permission, the reminder can arrive after you close the app. A notification preview may show the country on your Lock Screen. Tap to review a private visit with the date left unknown. Cancel leaves your journal unchanged.
 

@@ -23,7 +23,9 @@ enum SimulatorNotificationService {
     }
 }
 
-final class DailyQuizUITests: XCTestCase {
+// Keep both Settings checks together. The standard alphabetical suite can
+// run the journal and profile tests while the cold notification service starts.
+final class QuizReminderUITests: XCTestCase {
     override func setUpWithError() throws {
         continueAfterFailure = false
         SimulatorNotificationService.prepareIfNeeded()
@@ -115,6 +117,11 @@ final class DailyQuizUITests: XCTestCase {
         XCTAssertTrue(reminder.waitForExistence(timeout: 8))
         return reminder
     }
+
+}
+
+final class DailyQuizUITests: XCTestCase {
+    override func setUpWithError() throws { continueAfterFailure = false }
 
     // Allow review recordings to show each screen after its transition finishes.
     @MainActor private func holdForRecording() async throws {

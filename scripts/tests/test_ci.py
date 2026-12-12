@@ -147,6 +147,8 @@ class SimulatorVerdictTests(unittest.TestCase):
         self.assertIn(SIMULATOR.RUNTIME, commands[0])
         self.assertIn("-b", commands[2])
         self.assertIn("platform=iOS Simulator,id=fixture-device", commands[3])
+        self.assertIn("-only-testing:WorldNicheUITests/DailyQuizUITests", commands[3])
+        self.assertIn("-only-testing:WorldNicheUITests/QuizReminderUITests", commands[3])
         self.assertTrue(all(command[-1] == "fixture-device" for command in commands[-2:]))
 
     def test_boot_timeout_never_starts_tests_and_still_cleans_up(self):

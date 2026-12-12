@@ -124,9 +124,7 @@ final class ArrivalReminders: NSObject, @preconcurrency CLLocationManagerDelegat
         guard active != value else { return }
         active = value
         if value {
-            if enabled || busy || notificationsDenied || locationAccess == .denied || locationAccess == .restricted {
-                refresh()
-            }
+            refresh()
         } else {
             manager?.stopUpdatingLocation()
             requestingFix = false
@@ -223,7 +221,10 @@ final class ArrivalReminders: NSObject, @preconcurrency CLLocationManagerDelegat
         }
     }
 
-    func refresh() {
+    // Opening Profile or Settings must never initialize Core Location. Only
+    // restore opt-ins, finish an explicit request or recheck a known denial.
+    private func refresh() {
+        guard enabled || busy || notificationsDenied || locationAccess == .denied || locationAccess == .restricted else { return }
         readAccess()
         if prompt == .location {
             // Authorization changes and the new active scene can arrive in
@@ -263,8 +264,8 @@ final class ArrivalReminders: NSObject, @preconcurrency CLLocationManagerDelegat
         case .denied: locationAccess = .denied
         @unknown default: locationAccess = .restricted
         }
-        reducedAccuracy = manager.accuracyAuthorization == .reducedAccuracy
-        supportsBackground = CLLocationManager.significantLocationChangeMonitoringAvailable()
+        reducedAccuracy = locationAccess.allowed && manager.accuracyAuthorization == .reducedAccuracy
+        supportsBackground = locationAccess.allowed && CLLocationManager.significantLocationChangeMonitoringAvailable()
             && UIApplication.shared.backgroundRefreshStatus == .available
         #if DEBUG && targetEnvironment(simulator)
         if Self.fixture == "denied" { locationAccess = .denied }

@@ -3,7 +3,6 @@ import UIKit
 
 struct ArrivalSettings: View {
     @Environment(SocialStore.self) private var social
-    @Environment(\.scenePhase) private var phase
     @Environment(\.openURL) private var openURL
     @State private var confirmArrival = false
     @State private var confirmBackground = false
@@ -51,10 +50,6 @@ struct ArrivalSettings: View {
             Text(status)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityIdentifier("arrivalStatus")
-        }
-        .onAppear { reminders.refresh() }
-        .onChange(of: phase) {
-            if phase == .active && !reminders.enabled && !reminders.busy { reminders.refresh() }
         }
         .onChange(of: social.travel.workspaceID) {
             confirmArrival = false
