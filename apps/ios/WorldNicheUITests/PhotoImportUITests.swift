@@ -50,6 +50,7 @@ final class PhotoImportUITests: XCTestCase {
         app.buttons["passportPeriod"].tap()
         app.buttons["2023"].tap()
         XCTAssertEqual(app.staticTexts["passportVisits"].label, "1")
+        for label in ["Country", "Visit", "Region"] { XCTAssertTrue(app.staticTexts[label].exists) }
         XCTAssertTrue(app.buttons["stamp_FR"].exists)
         app.buttons["Journal"].firstMatch.tap()
         XCTAssertTrue(app.buttons["editVisit_FR"].waitForExistence(timeout: 6))

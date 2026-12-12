@@ -65,7 +65,7 @@ struct TravelConflictsView: View {
             Text(([visit.city, date.isEmpty ? "Date unknown" : date] + visit.styles)
                 .filter { !$0.isEmpty }.joined(separator: " · "))
             let details = [visit.rating.map { "\($0)/5" }, visit.budget.map { String(repeating: "$", count: $0) },
-                           visit.durationDays.map { "\($0) days" }].compactMap { $0 }
+                           visit.durationDays.map { $0 == 1 ? "1 day" : "\($0) days" }].compactMap { $0 }
             if !details.isEmpty { Text(details.joined(separator: " · ")) }
             if !visit.memory.isEmpty { Text(visit.memory).textSelection(.enabled) }
         }

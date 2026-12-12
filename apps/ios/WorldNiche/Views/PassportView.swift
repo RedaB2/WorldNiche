@@ -105,9 +105,9 @@ struct PassportView: View {
             }.padding(.horizontal, 22).padding(.bottom, 18)
             let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 12)) : AnyLayout(HStackLayout(spacing: 8))
             layout {
-                statistic("Countries", summary.stamps.count, "passportCountries")
-                statistic("Visits", summary.visits.count, "passportVisits")
-                statistic("Regions", summary.regions.count, "passportRegions")
+                statistic(summary.stamps.count == 1 ? "Country" : "Countries", summary.stamps.count, "passportCountries")
+                statistic(summary.visits.count == 1 ? "Visit" : "Visits", summary.visits.count, "passportVisits")
+                statistic(summary.regions.count == 1 ? "Region" : "Regions", summary.regions.count, "passportRegions")
             }
             .padding(.vertical, 16).padding(.horizontal, 12)
             .frame(maxWidth: .infinity)
@@ -156,7 +156,8 @@ struct PassportView: View {
                 }
                 if summary.timedVisits > 0 {
                     let count = summary.timedVisits == 1 ? "1 visit" : "\(summary.timedVisits) visits"
-                    Label("\(summary.days) days logged across \(count) with a duration", systemImage: "calendar")
+                    let days = summary.days == 1 ? "1 day" : "\(summary.days) days"
+                    Label("\(days) logged across \(count)", systemImage: "calendar")
                         .font(.footnote).foregroundStyle(Palette.muted)
                 }
             }
