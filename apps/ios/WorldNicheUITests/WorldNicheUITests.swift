@@ -128,8 +128,10 @@ final class WorldNicheUITests: XCTestCase {
         XCTAssertFalse(app.staticTexts["Name saved for review"].exists)
         app.buttons["profileSettings"].tap()
         let choice = app.switches["automaticProfileChecks"]
-        for _ in 0..<4 where !choice.isHittable { app.swipeUp() }
-        XCTAssertTrue(choice.exists)
+        let settings = app.collectionViews.firstMatch
+        XCTAssertTrue(settings.waitForExistence(timeout: 6))
+        for _ in 0..<4 where !choice.exists || !choice.isHittable { settings.swipeUp() }
+        XCTAssertTrue(choice.exists && choice.isHittable)
         XCTAssertEqual(choice.value as? String, "0")
         capture("Remembered profile privacy choice", app: app)
     }
