@@ -23,7 +23,7 @@ struct AccountGate: View {
                             .accessibilityHidden(true)
                         Text("WorldNiche")
                             .scaledFont(size: 40, weight: .medium, design: .serif)
-                            .tracking(-1.2)
+                            .tracking(-1.2).lineLimit(1).minimumScaleFactor(0.5)
                             .accessibilityAddTraits(.isHeader)
                     }
                     .frame(maxWidth: wide ? 310 : .infinity)
@@ -38,7 +38,7 @@ struct AccountGate: View {
                                     .font(.body)
                             }
                             appleButton
-                                .frame(height: 54)
+                                .frame(height: typeSize.isAccessibilitySize ? 64 : 54)
                                 .clipShape(RoundedRectangle(cornerRadius: 14))
                                 .accessibilityIdentifier("accountApple")
                                 .disabled(authorizing || social.isBusy || !social.isAppleSignInAvailable)
@@ -64,7 +64,7 @@ struct AccountGate: View {
                                 .accessibilityIdentifier("accountCommunity")
                         }
                     }
-                    .frame(maxWidth: 350)
+                    .frame(maxWidth: typeSize.isAccessibilitySize ? 560 : 350)
                 }
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.horizontal, 28).padding(.vertical, 32)
@@ -124,7 +124,9 @@ struct AccountGate: View {
                 }
             } label: {
                 Label("Continue with Apple", systemImage: "apple.logo")
-                    .font(.headline).frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .font(.headline).lineLimit(1).minimumScaleFactor(0.5)
+                    .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .foregroundStyle(scheme == .dark ? Color.black : .white)
                     .background(scheme == .dark ? Color.white : .black)
             }.buttonStyle(.plain).accessibilityValue("simulated")

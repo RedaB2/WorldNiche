@@ -64,7 +64,7 @@ final class ProfileSetupUITests: XCTestCase {
         let consent = app.staticTexts["signupProfileConsent"]
         reveal(consent, in: app)
         XCTAssertTrue(consent.label.contains("OpenAI"))
-        XCTAssertTrue(app.buttons["completeProfileWithoutChecks"].exists)
+        reveal(app.buttons["completeProfileWithoutChecks"], in: app)
         let finish = app.buttons["completeProfileSetup"]
         reveal(finish, in: app)
         capture("Chosen profile with one-time consent", app)
@@ -81,7 +81,10 @@ final class ProfileSetupUITests: XCTestCase {
         // On compact phones the field can be hittable through the translucent
         // toolbar after scrolling to the bottom. Tap only once it's below Save.
         let save = app.buttons["saveProfile"]
-        for _ in 0..<7 where !name.isHittable || name.frame.minY < save.frame.maxY {
+        // Duo can report an invalid activation point for an offscreen field.
+        // Scroll it back below the toolbar before asking for a hit point.
+        for _ in 0..<7 {
+            if name.exists, !name.frame.isEmpty, name.frame.minY >= save.frame.maxY, name.isHittable { break }
             form(in: app).swipeDown()
         }
         XCTAssertTrue(name.isHittable)
@@ -177,7 +180,7 @@ final class ProfileSetupUITests: XCTestCase {
         let agree = app.buttons["completeProfileSetup"]
         reveal(agree, in: app)
         XCTAssertTrue(agree.isEnabled)
-        XCTAssertEqual(agree.label, "Agree and continue")
+        XCTAssertEqual(agree.label, "Allow automatic checks")
         assertHorizontalBounds(agree, in: app)
         let decline = app.buttons["completeProfileWithoutChecks"]
         reveal(decline, in: app)

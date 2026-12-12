@@ -251,7 +251,7 @@ final class AccountGateUITests: XCTestCase {
         tap(app.buttons["Profile"].firstMatch)
         tap(app.buttons["setupSettings"])
         XCTAssertTrue(app.buttons["signOut"].waitForExistence(timeout: 6))
-        reveal(app.buttons["Privacy & your data"], in: app)
+        reveal(app.buttons["profilePrivacyDetails"], in: app)
         XCTAssertTrue(app.descendants(matching: .any)["Privacy policy"].firstMatch.exists)
         reveal(app.buttons["deleteAccountAndData"], in: app)
         XCTAssertTrue(app.buttons["deleteAccountAndData"].isEnabled)
@@ -340,10 +340,11 @@ final class AccountGateUITests: XCTestCase {
             start.press(forDuration: 0.08, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.1)
         }
         XCTAssertTrue(element.isHittable)
-        let bounds = app.frame
-        let width = XCUIDevice.shared.orientation.isLandscape ? max(bounds.width, bounds.height) : bounds.width
-        XCTAssertGreaterThanOrEqual(element.frame.minX, bounds.minX)
-        XCTAssertLessThanOrEqual(element.frame.maxX, bounds.minX + width)
+        let window = app.windows.containing(.any, identifier: element.identifier).firstMatch
+        XCTAssertTrue(window.exists)
+        XCTAssertGreaterThan(element.frame.width, 0)
+        XCTAssertGreaterThanOrEqual(element.frame.minX, window.frame.minX)
+        XCTAssertLessThanOrEqual(element.frame.maxX, window.frame.maxX)
     }
 
     @MainActor private func tap(_ element: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {

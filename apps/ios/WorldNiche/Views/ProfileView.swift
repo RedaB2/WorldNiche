@@ -368,11 +368,6 @@ private struct ProfileEditorView: View {
                 } footer: {
                     Text("When on, friends see completed readings and weekly quiz scores. Visits, notes and bookmarks stay private. Turning this off revokes sent postcards.")
                 }
-                Section {
-                    Link("Community guidelines", destination: social.communityURL)
-                    if let url = social.privacyPolicyURL { Link("Privacy policy", destination: url) }
-                    AppLicenseLink()
-                }
                 if attemptedSave, let message = social.errorMessage {
                     Section { ProfileStatusMessage(message: message) }
                 }
@@ -383,7 +378,7 @@ private struct ProfileEditorView: View {
                                 .font(.footnote).foregroundStyle(Palette.muted)
                                 .accessibilityIdentifier("signupProfileConsent")
                         }
-                        Button.haptic(submitting ? "Saving…" : social.profile?.profileCheckConsentRecorded == true ? "Continue" : "Agree and continue") {
+                        Button.haptic(submitting ? "Saving…" : social.profile?.profileCheckConsentRecorded == true ? "Continue" : "Allow automatic checks") {
                             if social.profile?.profileCheckConsentRecorded != true { automaticChecks = true }
                             save()
                         }
@@ -405,6 +400,10 @@ private struct ProfileEditorView: View {
                             Text("Without automatic checks, our team reviews updates. This may take longer.")
                         }
                     }
+                }
+                Section {
+                    Link("Community guidelines", destination: social.communityURL)
+                    if let url = social.privacyPolicyURL { Link("Privacy policy", destination: url) }
                 }
             }
             .disabled(social.deletionPending || submitting)
@@ -655,6 +654,7 @@ struct ProfileSettingsView: View {
         Section {
             GuestImportLink()
             NavigationLink("Privacy & your data") { ProfilePrivacyView() }
+                .accessibilityIdentifier("profilePrivacyDetails")
             if let url = social.privacyPolicyURL {
                 Link("Privacy policy", destination: url)
             }
