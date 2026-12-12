@@ -573,6 +573,13 @@ struct ProfileSettingsView: View {
                     Text("An account is optional. Explore, Journal and Passport work without one.")
                 }
                 QuizReminderSettings()
+                ArrivalSettings()
+                #if DEBUG && targetEnvironment(simulator)
+                if ArrivalReminders.shared.canSimulate {
+                    Button("Simulate arrival") { ArrivalReminders.shared.simulateArrival() }
+                        .accessibilityIdentifier("simulateArrival")
+                }
+                #endif
                 Section {
                     Toggle("Share explored countries with friends", isOn: Binding(
                         get: { social.profile?.shareExploration ?? false },
@@ -1037,7 +1044,9 @@ private struct ProfilePrivacyView: View {
     var body: some View {
         List {
             Section("On this device") {
-                Text("Your journal works offline. Guest journals stay on this device. WorldNiche doesn’t request your device’s location or your contacts.")
+                Text("Your journal works offline. Guest journals stay on this device. WorldNiche doesn’t request your contacts.")
+                Text("Arrival reminders are optional. They use approximate location on this device while the app is open. Allow Always for background checks. The country may appear on your Lock Screen. Coordinates never leave this device and aren’t saved.")
+                Text("Your current and possible next country and reminder timing stay on this device. Turning off arrival reminders or changing accounts clears that state. Only visits you save go into your Journal.")
                 Text("You can skip Find visits in Photos, limit access to selected photos or allow full access. Change access anytime in iOS Settings.")
                 Text("The search uses photo locations and dates to suggest countries and years on this device. It never opens, uploads or attaches images. Scan results aren’t saved. Only the countries and optional years you confirm become private visits.")
                 Text("Adding a profile or journal photo is separate. Apple’s photo picker shares only the photos you choose and works without library access.")

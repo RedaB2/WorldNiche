@@ -49,3 +49,15 @@ Run `WorldNicheUITests/TravelUITests` with the existing regression suites on a p
 Use synthetic photo records to check limited access, full access, denial and cancellation. Verify that changing accounts or photo access invalidates the old selection. Confirm a country with no year, retry, and check that a single private visit appears without attachments. Verify that both photo pickers still work when library access is denied.
 
 Simulator fixtures use intercepted responses. They do not exercise hosted Auth, a real Apple account, device model availability or production operations. Before an authorized rollout, review privacy disclosures, plan review queue coverage and assess photo storage capacity. The updated retention schedule in `backend/supabase/maintenance.sql` is a separate operational change. No new Edge Function or paid AI service is required.
+
+## Arrival reminders
+
+Use **Profile → Settings → Arrival reminders**. This is a separate preference from daily quiz push. The first opt-in asks for While Using location and notification access. The optional **Check in background** control requests Always access where significant changes and Background App Refresh are available. If iOS keeps the prior permission, the app continues foreground checks and offers Settings.
+
+The first reliable country is a baseline. A new, unlogged country needs two reliable readings at least 20 minutes and at most 24 hours apart. Checks reject stale locations, fast transit, uncertain borders and unsupported places. A cooldown limits alerts to one per day. Tapping an alert opens the normal private visit editor with an unknown date. Cancel leaves the journal unchanged.
+
+Only country codes, consent, timing, the local account reference and an outstanding reminder are retained on this device. There is no location feed to a server, continuous GPS session, automatic visit or sharing. Turning off arrivals or switching accounts removes the state and its alerts. The country can appear in notification previews.
+
+iOS controls delivery. [Significant location changes](https://developer.apple.com/documentation/corelocation/cllocationmanager/startmonitoringsignificantlocationchanges()) can wake the process with Always access. There is no wake timer. A second fresh reading may only arrive on reopening. A force quit, unavailable protected data, disabled Background App Refresh, reduced accuracy, low power or notification settings can delay or prevent a reminder. Verify locked-device background delivery and power behavior on consenting hardware before rollout.
+
+Run `bash apps/ios/Scripts/test_arrivals.sh` and `ArrivalUITests` on isolated simulators with synthetic locations. For the optional system test set `TEST_RUNNER_WORLDNICHE_ARRIVAL_TEST` on a fresh simulator. In `live`, set a US location before launch and use `simctl location` to change to Paris after the background checkpoint. Only the dwell is shortened to five seconds. The `background`, `cold`, `cancel` and `off` modes inject synthetic samples and a delayed local notification through the real handler. The `deny` mode declines location permission. These tests require no remote push credentials.

@@ -236,6 +236,20 @@ final class TravelStore {
 
     private var file: URL { directory.appending(path: "\(owner?.uuidString ?? "guest").json") }
 
+    /// Read the last complete journal for a background wake without activating
+    /// a workspace or weakening protection on the journal while locked.
+    func arrivalCountries(owner: UUID?) -> Set<String>? {
+        if isAvailable, self.owner == owner, canAddSelectedCountries { return Set(visits.map(\.countryId)) }
+        let url = directory.appending(path: "\(owner?.uuidString ?? "guest").json")
+        do {
+            let saved = try JSONDecoder().decode(TravelLog.self, from: Data(contentsOf: url))
+            guard saved.owner == owner, saved.isConsistent, owner == nil || saved.moreToPull == false else { return nil }
+            return Set(saved.records.values.compactMap { $0.payload?.countryId })
+        } catch CocoaError.fileReadNoSuchFile where owner == nil {
+            return []
+        } catch { return nil }
+    }
+
     func suspend() {
         photos.suspend()
         worker?.cancel()

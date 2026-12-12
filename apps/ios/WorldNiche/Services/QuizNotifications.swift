@@ -96,7 +96,11 @@ final class QuizNotifications {
         presentsReminderOffer = false
         setPreference(false)
         if defaults.bool(forKey: "niche.reminder.needsSync") {
-            center.removeAllDeliveredNotifications()
+            Task {
+                let notifications = await center.deliveredNotifications()
+                let quiz = notifications.filter { $0.request.content.userInfo["quizDay"] != nil }
+                center.removeDeliveredNotifications(withIdentifiers: quiz.map { $0.request.identifier })
+            }
             UIApplication.shared.unregisterForRemoteNotifications()
             Task { await synchronize() }
         }
@@ -154,8 +158,17 @@ final class QuizNotifications {
 }
 
 final class QuizAppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDelegate {
+    weak var social: SocialStore?
+
     func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
         UNUserNotificationCenter.current().delegate = self
+        let reminders = ArrivalReminders.shared
+        reminders.launch()
+        // A significant-change wake may have neither a launch option nor a scene.
+        // Resolve the existing local workspace without initiating a network sync.
+        if reminders.enabled, let social {
+            Task { await reminders.restoreLocalWorkspace(social) }
+        }
         return true
     }
 
@@ -167,11 +180,26 @@ final class QuizAppDelegate: NSObject, UIApplicationDelegate, UNUserNotification
         QuizNotifications.shared.registrationFailed()
     }
 
+    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification,
+                                            withCompletionHandler completionHandler: @escaping @Sendable (UNNotificationPresentationOptions) -> Void) {
+        let identifier = notification.request.identifier
+        Task { @MainActor in
+            guard ArrivalReminders.isArrival(identifier), ArrivalReminders.shared.shouldPresent(identifier) else {
+                completionHandler([])
+                return
+            }
+            completionHandler([.banner, .list, .sound])
+        }
+    }
+
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
                                             withCompletionHandler completionHandler: @escaping @Sendable () -> Void) {
+        guard response.actionIdentifier == UNNotificationDefaultActionIdentifier else { completionHandler(); return }
+        let identifier = response.notification.request.identifier
         let opensQuiz = response.notification.request.content.userInfo["quizDay"] != nil
         Task { @MainActor in
-            if opensQuiz { QuizNotifications.shared.openQuiz = UUID() }
+            if ArrivalReminders.isArrival(identifier) { ArrivalReminders.shared.open(identifier) }
+            else if opensQuiz { QuizNotifications.shared.openQuiz = UUID() }
             // UIKit updates its scene snapshot from this completion handler.
             completionHandler()
         }

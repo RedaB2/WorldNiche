@@ -14,6 +14,7 @@ struct VisitEditor: View {
     @State private var importing = false
     @State private var pendingPhotos: [Data] = []
     @State private var savedVisit: TravelVisit?
+    private let arrival: Bool
     private let didSave: (() -> Void)?
     private let original: TravelVisit?
     private let initial: TravelVisit
@@ -23,7 +24,8 @@ struct VisitEditor: View {
         case unknown = "Unknown", year = "Year", month = "Month", day = "Day"
     }
 
-    init(country: Country? = nil, editing: TravelVisit? = nil, didSave: (() -> Void)? = nil) {
+    init(country: Country? = nil, editing: TravelVisit? = nil, arrival: Bool = false, didSave: (() -> Void)? = nil) {
+        self.arrival = arrival
         self.didSave = didSave
         let start = editing ?? TravelVisit(countryId: country?.id ?? "")
         original = editing
@@ -33,6 +35,10 @@ struct VisitEditor: View {
         _precision = State(initialValue: start.day != nil ? .day : start.month != nil ? .month : start.year != nil ? .year : .unknown)
         let parts = DateComponents(year: start.year, month: start.month ?? 1, day: start.day ?? 1)
         _date = State(initialValue: start.year == nil ? Date.now : Calendar(identifier: .gregorian).date(from: parts) ?? .now)
+    }
+
+    private var alreadyLogged: Bool {
+        arrival && savedVisit == nil && social.travel.visits.contains { $0.countryId == draft.countryId }
     }
 
     private var candidate: TravelVisit {
@@ -77,6 +83,9 @@ struct VisitEditor: View {
                 } header: {
                     Label("Private visit", systemImage: "lock")
                 } footer: {
+                    if alreadyLogged {
+                        Text("This country is already in your Journal. Use Log visit in Journal for a return trip.")
+                    }
                     if draft.city.unicodeScalars.count > 120 { Text("Shorten the place name to 120 characters.").foregroundStyle(.red) }
                 }
                 Section {
@@ -167,7 +176,7 @@ struct VisitEditor: View {
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Save") { commit(deleting: false) }
-                        .disabled(saving || importing || !candidate.isValid() || social.deletionPending)
+                        .disabled(saving || importing || alreadyLogged || !candidate.isValid() || social.deletionPending)
                         .accessibilityIdentifier("saveVisit")
                 }
             }
@@ -175,7 +184,8 @@ struct VisitEditor: View {
                 DiscoveryLibrary(picking: true) { draft.countryId = $0.id }
             }
             .interactiveDismissDisabled(candidate != initial || importing || !pendingPhotos.isEmpty)
-            .onChange(of: social.travel.owner) { dismiss() }
+            .onChange(of: social.travel.workspaceID) { dismiss() }
+            .onChange(of: social.deletionPending) { if social.deletionPending { dismiss() } }
             .alert("Delete this visit?", isPresented: $confirmDelete) {
                 Button("Delete", role: .destructive) { commit(deleting: true) }
                 Button("Cancel", role: .cancel) {}
@@ -220,7 +230,7 @@ struct VisitEditor: View {
     }
 
     private func commit(deleting: Bool) {
-        guard !saving else { return }
+        guard !saving, !alreadyLogged else { return }
         saving = true
         defer { saving = false }
         if deleting {

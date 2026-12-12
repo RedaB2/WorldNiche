@@ -17,7 +17,15 @@ class PhotoAccessTests(unittest.TestCase):
         info = plistlib.loads((ROOT / "apps/ios/Config/AppInfo.plist").read_bytes())
         self.assertTrue(info["NSPhotoLibraryUsageDescription"].strip())
         self.assertIs(info["PHPhotoLibraryPreventAutomaticLimitedAccessAlert"], True)
-        self.assertFalse(any(key.startswith("NSLocation") for key in info))
+        scanner = (ROOT / "apps/ios/WorldNiche/Services/PhotoCountryLibrary.swift").read_text()
+        self.assertNotIn("CLLocationManager", scanner)
+
+    def test_country_reminders_prefer_approximate_location_without_continuous_tracking(self):
+        info = plistlib.loads((ROOT / "apps/ios/Config/AppInfo.plist").read_bytes())
+        self.assertTrue(info["NSLocationWhenInUseUsageDescription"].strip())
+        self.assertTrue(info["NSLocationAlwaysAndWhenInUseUsageDescription"].strip())
+        self.assertIs(info["NSLocationDefaultAccuracyReduced"], True)
+        self.assertNotIn("location", info.get("UIBackgroundModes", []))
 
 
 class ReleaseConfigurationTests(unittest.TestCase):
