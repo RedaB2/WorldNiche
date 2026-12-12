@@ -98,7 +98,8 @@ final class CountryLocationUITests: XCTestCase {
     private func launch(largeText: Bool = false) -> XCUIApplication {
         XCUIDevice.shared.orientation = .portrait
         let app = XCUIApplication()
-        app.launchArguments = ["-worldniche-skip-intro", "-worldniche-journal-fixture", "reset"]
+        app.launchArguments = ["-worldniche-skip-intro", "-worldniche-journal-fixture", "reset",
+                               "-worldniche-reading-fixture", "ready"]
         if largeText {
             app.launchArguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXL"]
         }

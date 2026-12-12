@@ -54,6 +54,7 @@ private struct TravelLog: Codable {
     var ranking: CountryRanking?
     var pendingRanking: Set<UUID> = []
     var rankingDraft: [String]?
+    var importedGuestVisits: Bool?
 
     // An unreadable file must never be mistaken for an empty log or a
     // partially lost queue. Validate before presenting or writing over it.
@@ -281,23 +282,28 @@ final class TravelStore {
         !locked && owner != nil && log.records[visit.id]?.payload == visit && log.pending[visit.id] == nil
     }
 
-    init(directory: URL, retryDelays: [Duration] = [.seconds(3), .seconds(15), .seconds(60)]) {
+    init(directory: URL, retryDelays: [Duration] = [.seconds(3), .seconds(15), .seconds(60)],
+         startSuspended: Bool = false) {
         self.directory = directory
         self.retryDelays = retryDelays
         self.photos = TravelPhotoStore(directory: directory.appending(path: "photos", directoryHint: .isDirectory))
-        activate(nil)
+        if !startSuspended { activate(nil) }
     }
 
-    convenience init(defaults: UserDefaults) {
+    convenience init(defaults: UserDefaults, startSuspended: Bool = false) {
+        self.init(directory: Self.directory(for: defaults), startSuspended: startSuspended)
+    }
+
+    static func directory(for defaults: UserDefaults) -> URL {
         let root = URL.applicationSupportDirectory.appending(path: "WorldNiche-Travel", directoryHint: .isDirectory)
         if defaults === UserDefaults.standard {
-            self.init(directory: root)
+            return root
         } else {
             // Simulator and logic suites must never see a real device workspace.
             let key = "niche.travel.fixtureDirectory"
             let id = defaults.string(forKey: key).flatMap(UUID.init(uuidString:)) ?? UUID()
             defaults.set(id.uuidString, forKey: key)
-            self.init(directory: URL.temporaryDirectory.appending(path: "Travel-\(id)", directoryHint: .isDirectory))
+            return URL.temporaryDirectory.appending(path: "Travel-\(id)", directoryHint: .isDirectory)
         }
     }
 
@@ -368,6 +374,52 @@ final class TravelStore {
         do { try FileManager.default.removeItem(at: directory) }
         catch CocoaError.fileNoSuchFile { }
         activate(nil)
+    }
+
+    func clearLocalData(for owner: UUID) throws {
+        if self.owner == owner { suspend() }
+        try Self.removeFiles(in: directory, for: owner)
+    }
+
+    static func removeFiles(in directory: URL, for owner: UUID?) throws {
+        let name = owner?.uuidString ?? "guest"
+        for url in [directory.appending(path: "\(name).json"), directory.appending(path: "photos/\(name)")] {
+            do { try FileManager.default.removeItem(at: url) }
+            catch CocoaError.fileNoSuchFile { }
+        }
+    }
+
+    static func guestHistory(in directory: URL) throws -> (visits: [TravelVisit], ranking: [String]) {
+        do {
+            let bytes = try Data(contentsOf: directory.appending(path: "guest.json"))
+            let guest = try JSONDecoder().decode(TravelLog.self, from: bytes)
+            guard guest.owner == nil, guest.isConsistent else { throw CocoaError(.fileReadCorruptFile) }
+            return (guest.records.values.compactMap(\.payload).sorted(by: TravelVisit.newestFirst), guest.ranking?.ids ?? [])
+        } catch CocoaError.fileReadNoSuchFile { return ([], []) }
+    }
+
+    // Keep IDs stable across retries. The receipt commits beside the queue so
+    // a crash before the journal import cannot recreate edited or deleted trips.
+    func importGuestVisits(_ visits: [TravelVisit], ranking: [String], album: [TravelPhoto], for target: UUID) throws {
+        guard owner == target, canAddSelectedCountries else { throw CancellationError() }
+        guard log.importedGuestVisits != true else { return }
+        var next = log
+        var added = Set<UUID>()
+        for visit in visits where next.records[visit.id] == nil {
+            guard visit.isValid() else { throw CocoaError(.fileReadCorruptFile) }
+            next.write(visit.id, value: visit)
+            added.insert(visit.id)
+        }
+        let countries = Set(next.records.values.compactMap { $0.payload?.countryId })
+        let order = ranking.filter(countries.contains)
+        if next.ranking == nil, next.rankingDraft == nil, !order.isEmpty { next.rank(order) }
+        try photos.stageGuestPhotos(album, for: added, owner: target)
+        next.importedGuestVisits = true
+        guard commit(next) else {
+            // Discard only staged images whose visits never committed.
+            updatePhotos()
+            throw CocoaError(.fileWriteUnknown)
+        }
     }
 
     private func publish(_ value: TravelLog) {

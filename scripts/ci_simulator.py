@@ -8,13 +8,13 @@ import subprocess
 import sys
 
 OUTPUT = Path("outputs/ci/simulator")
-RUNTIME = "com.apple.CoreSimulator.SimRuntime.iOS-27-0"
+RUNTIME = "com.apple.CoreSimulator.SimRuntime.iOS-27-2"
 DEVICE = "com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro-Max"
 
 
 def classify(code, summary, log):
     if (code == 0 and summary.get("result") == "Passed"
-            and summary.get("passedTests", 0) >= 24 and summary.get("failedTests") == 0
+            and summary.get("passedTests", 0) >= 38 and summary.get("failedTests") == 0
             and summary.get("skippedTests") == 0 and not summary.get("testFailures")):
         return "passed"
     failures = summary.get("testFailures", [])
@@ -80,13 +80,14 @@ def run_attempt(number):
         capture(["xcrun", "simctl", "bootstatus", device_id, "-b"], directory / "bootstatus.log", 300)
         phase = "UI test execution"
         # A cold hosted simulator can spend several minutes initializing
-        # notifications and launching apps. Leave time for all 24 tests.
+        # notifications and launching apps. Leave time for all 38 tests.
         code = capture([
             "xcodebuild", "test-without-building",
             "-project", "apps/ios/WorldNiche.xcodeproj", "-scheme", "WorldNiche",
             "-derivedDataPath", "outputs/ci/DerivedData",
             "-destination", f"platform=iOS Simulator,id={device_id}",
             "-parallel-testing-enabled", "NO", "-resultBundlePath", str(bundle),
+            "-only-testing:WorldNicheUITests/AccountGateUITests",
             "-only-testing:WorldNicheUITests/ProfileSetupUITests",
             "-only-testing:WorldNicheUITests/JournalUITests",
             "-only-testing:WorldNicheUITests/TravelUITests",

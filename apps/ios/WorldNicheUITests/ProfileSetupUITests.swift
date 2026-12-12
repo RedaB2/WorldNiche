@@ -58,11 +58,13 @@ final class ProfileSetupUITests: XCTestCase {
         dismissNameKeyboard(name, in: app)
         let sharing = app.switches["profileSharingToggle"]
         reveal(sharing, in: app)
+        XCTAssertEqual(sharing.value as? String, "0")
+        sharing.switches.firstMatch.tap()
         XCTAssertEqual(sharing.value as? String, "1")
         let consent = app.staticTexts["signupProfileConsent"]
         reveal(consent, in: app)
         XCTAssertTrue(consent.label.contains("OpenAI"))
-        XCTAssertTrue(app.buttons["completeProfileWithoutChecks"].exists)
+        reveal(app.buttons["completeProfileWithoutChecks"], in: app)
         let finish = app.buttons["completeProfileSetup"]
         reveal(finish, in: app)
         capture("Chosen profile with one-time consent", app)
@@ -79,7 +81,10 @@ final class ProfileSetupUITests: XCTestCase {
         // On compact phones the field can be hittable through the translucent
         // toolbar after scrolling to the bottom. Tap only once it's below Save.
         let save = app.buttons["saveProfile"]
-        for _ in 0..<7 where !name.isHittable || name.frame.minY < save.frame.maxY {
+        // Duo can report an invalid activation point for an offscreen field.
+        // Scroll it back below the toolbar before asking for a hit point.
+        for _ in 0..<7 {
+            if name.exists, !name.frame.isEmpty, name.frame.minY >= save.frame.maxY, name.isHittable { break }
             form(in: app).swipeDown()
         }
         XCTAssertTrue(name.isHittable)
@@ -92,6 +97,9 @@ final class ProfileSetupUITests: XCTestCase {
         XCTAssertFalse(app.buttons["Allow quick checks and save"].exists)
         XCTAssertFalse(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "OpenAI")).firstMatch.exists)
         app.buttons["profileSettings"].tap()
+        let shared = app.switches["settingsSharingToggle"]
+        reveal(shared, in: app)
+        XCTAssertEqual(shared.value as? String, "1")
         let remembered = app.switches["automaticProfileChecks"]
         reveal(remembered, in: app)
         XCTAssertEqual(remembered.value as? String, "1")
@@ -105,9 +113,11 @@ final class ProfileSetupUITests: XCTestCase {
         dismissNameKeyboard(name, in: app)
         let sharing = app.switches["profileSharingToggle"]
         reveal(sharing, in: app)
-        XCTAssertEqual(sharing.value as? String, "1")
+        XCTAssertEqual(sharing.value as? String, "0")
         let sharingControl = sharing.switches.firstMatch
         XCTAssertTrue(sharingControl.exists)
+        sharingControl.tap()
+        XCTAssertEqual(sharing.value as? String, "1")
         sharingControl.tap()
         XCTAssertEqual(sharing.value as? String, "0")
         let consent = app.staticTexts["signupProfileConsent"]
@@ -160,7 +170,7 @@ final class ProfileSetupUITests: XCTestCase {
 
         let sharing = app.switches["profileSharingToggle"]
         reveal(sharing, in: app)
-        XCTAssertEqual(sharing.value as? String, "1")
+        XCTAssertEqual(sharing.value as? String, "0")
         assertHorizontalBounds(sharing, in: app)
 
         let disclosure = app.staticTexts["signupProfileConsent"]
@@ -170,7 +180,7 @@ final class ProfileSetupUITests: XCTestCase {
         let agree = app.buttons["completeProfileSetup"]
         reveal(agree, in: app)
         XCTAssertTrue(agree.isEnabled)
-        XCTAssertEqual(agree.label, "Agree and continue")
+        XCTAssertEqual(agree.label, "Allow automatic checks")
         assertHorizontalBounds(agree, in: app)
         let decline = app.buttons["completeProfileWithoutChecks"]
         reveal(decline, in: app)
