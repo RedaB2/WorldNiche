@@ -208,6 +208,7 @@ struct QuizReminderSettings: View {
             Toggle("Daily quiz reminder", isOn: Binding(get: { notifications.enabled }, set: { value in
                 Task { await notifications.setEnabled(value, social: social) }
             })).disabled(notifications.working || social.api == nil)
+                .accessibilityIdentifier("quizReminderToggle")
             if notifications.blocked {
                 Button.haptic("Open notification settings") {
                     if let url = URL(string: UIApplication.openNotificationSettingsURLString) { openURL(url) }
