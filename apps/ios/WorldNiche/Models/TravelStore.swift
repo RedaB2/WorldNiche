@@ -20,6 +20,10 @@ struct CountryRanking: Codable, Sendable, Equatable {
     let ids: [String]
 
     var validOrder: Bool {
+        Self.valid(ids)
+    }
+
+    static func valid(_ ids: [String]) -> Bool {
         Set(ids).count == ids.count && ids.allSatisfy { CountryRepository.country(id: $0)?.id == $0 }
     }
 }
@@ -45,6 +49,7 @@ private struct TravelLog: Codable {
     var drafts: [UUID: TravelVisit] = [:]
     var cursor: Int64 = 0
     var moreToPull: Bool?
+    var lastSyncedAt: Date?
     var suggestionSettings: Data?
     var ranking: CountryRanking?
     var pendingRanking: Set<UUID> = []
@@ -54,7 +59,8 @@ private struct TravelLog: Codable {
     // partially lost queue. Validate before presenting or writing over it.
     var isConsistent: Bool {
         guard cursor >= 0, owner != nil || (pending.isEmpty && pendingRanking.isEmpty),
-              ranking?.validOrder != false,
+              ranking?.validOrder != false, (ranking?.revision ?? 0) >= 0,
+              rankingDraft.map(CountryRanking.valid) != false,
               pendingRanking.isEmpty || ranking.map({ pendingRanking.contains($0.operation) }) == true,
               records.allSatisfy({ $0.key == $0.value.id && $0.value.revision >= 0 && $0.value.validContents }),
               drafts.allSatisfy({ $0.key == $0.value.id && records[$0.key] != nil && $0.value.isValid(asOf: .distantFuture) })
@@ -72,12 +78,25 @@ private struct TravelLog: Codable {
     }
 
     mutating func reconcileRanking(_ remote: CountryRanking) throws {
-        guard remote.revision > 0, remote.validOrder else { throw CocoaError(.fileReadCorruptFile) }
-        guard remote.revision > (ranking?.revision ?? 0) else { return }
-        if !pendingRanking.isEmpty, let local = ranking, local.operation != remote.operation {
-            if pendingRanking.contains(remote.operation) {
+        guard remote.revision > 0, remote.validOrder, remote.revision >= (ranking?.revision ?? 0) else {
+            throw CocoaError(.fileReadCorruptFile)
+        }
+        if let local = ranking, remote.revision == local.revision {
+            guard !pendingRanking.isEmpty || local == remote else { throw CocoaError(.fileReadCorruptFile) }
+            return
+        }
+        if !pendingRanking.isEmpty, let local = ranking {
+            if local.operation != remote.operation, pendingRanking.contains(remote.operation) {
+                // An earlier edit from this device landed while the user kept
+                // ranking. Advance its base and send the latest order next.
                 ranking?.revision = remote.revision
                 return
+            }
+            if local.operation == remote.operation {
+                // The server can remove deleted countries, never reorder an
+                // acknowledged operation or add an unrequested country.
+                let kept = Set(remote.ids)
+                guard local.ids.filter(kept.contains) == remote.ids else { throw CocoaError(.fileReadCorruptFile) }
             }
             if local.ids != remote.ids { rankingDraft = local.ids }
         }
@@ -124,6 +143,7 @@ private struct TravelLog: Codable {
         moreToPull = page.more
         if let rank, (page.ranking?.revision ?? 0) <= rank.revision { throw CocoaError(.fileReadCorruptFile) }
         if let remote = page.ranking { try reconcileRanking(remote) }
+        else if (ranking?.revision ?? 0) > 0 { throw CocoaError(.fileReadCorruptFile) }
         for row in page.rows {
             guard row.revision > cursor else { throw CocoaError(.fileReadCorruptFile) }
             try reconcile(row)
@@ -138,6 +158,19 @@ private struct TravelLog: Codable {
                   !page.rows.contains(where: { $0.id == row.id && $0 != row })
             else { throw CocoaError(.fileReadCorruptFile) }
             try reconcile(row)
+        }
+        // A partial page may not contain every repeat visit. Prune a conflict
+        // only when all visits are known, so a later visit cannot revive a
+        // deleted country from a hidden draft.
+        if !page.more && pending.isEmpty {
+            let live = Set(records.values.compactMap { $0.payload?.countryId })
+            if pendingRanking.isEmpty, let ranking, !Set(ranking.ids).isSubset(of: live) {
+                throw CocoaError(.fileReadCorruptFile)
+            }
+            if let draft = rankingDraft {
+                let retained = draft.filter(live.contains)
+                rankingDraft = retained == ranking?.ids ? nil : retained
+            }
         }
     }
 }
@@ -154,6 +187,9 @@ final class TravelStore {
     private var locked = true
     @ObservationIgnored private var transport: (any TravelSyncing)?
     @ObservationIgnored private var worker: Task<Void, Never>?
+    @ObservationIgnored private var retryTask: Task<Void, Never>?
+    @ObservationIgnored private var retryIndex = 0
+    private let retryDelays: [Duration]
     /// Scope asynchronous selections even across a sign-out followed by the same login.
     private(set) var workspaceID = UUID()
 
@@ -165,9 +201,24 @@ final class TravelStore {
     var conflicts: [TravelVisit] { log.drafts.values.sorted(by: TravelVisit.newestFirst) }
     var suggestionSettings: Data? { log.suggestionSettings }
     var hasPendingChanges: Bool { !log.pending.isEmpty || !log.pendingRanking.isEmpty }
+    var hasPendingRanking: Bool { !log.pendingRanking.isEmpty }
+    var lastSyncedAt: Date? { log.lastSyncedAt }
     var hasConflicts: Bool { !log.drafts.isEmpty || log.rankingDraft != nil }
     var rankedCountryIDs: [String] { visitedOnly(log.ranking?.ids ?? []) }
     var rankingConflict: [String]? { log.rankingDraft.map(visitedOnly) }
+    var canRankCountries: Bool { isAvailable && log.moreToPull != true && log.rankingDraft == nil }
+
+    struct RankingSnapshot: Equatable {
+        let ids: [String]
+        fileprivate let workspace: UUID
+        fileprivate let operation: UUID?
+        fileprivate let countries: Set<String>
+    }
+
+    var rankingSnapshot: RankingSnapshot {
+        RankingSnapshot(ids: rankedCountryIDs, workspace: workspaceID, operation: log.ranking?.operation,
+                        countries: Set(visits.map(\.countryId)))
+    }
 
     private func visitedOnly(_ ids: [String]) -> [String] {
         let visited = Set(visits.map(\.countryId))
@@ -175,17 +226,29 @@ final class TravelStore {
     }
 
     @discardableResult
-    func rankCountries(_ ids: [String]) -> Bool {
+    func rankCountries(_ ids: [String], replacing previous: RankingSnapshot? = nil) -> Bool {
         guard log.moreToPull != true else {
             errorMessage = "Finish syncing visits before ranking countries."
             return false
         }
-        guard Set(ids).count == ids.count, visitedOnly(ids) == ids, log.rankingDraft == nil else {
+        guard canRankCountries, previous == nil || previous == rankingSnapshot,
+              Set(ids).count == ids.count, visitedOnly(ids) == ids else {
             errorMessage = "Review your latest visits before ranking countries."
             return false
         }
+        if ids == rankedCountryIDs { return true }
         var next = log
-        next.rank(ids)
+        var order = ids
+        if owner != nil, let previous = log.ranking {
+            // If a local deletion is still pending, the user can only reorder
+            // visible countries. Keep any hidden slots until the server checks
+            // for visits added on a different device.
+            let visible = Set(visits.map(\.countryId))
+            for (index, id) in previous.ids.enumerated() where !visible.contains(id) {
+                order.insert(id, at: min(index, order.count))
+            }
+        }
+        next.rank(order)
         return commit(next)
     }
 
@@ -204,19 +267,20 @@ final class TravelStore {
     var status: String {
         if locked { return "Journal unavailable" }
         if owner == nil { return "On this device" }
-        if isSyncing { return "Syncing visits…" }
         if hasConflicts { return "Review changes" }
-        if hasPendingChanges { return "Saved here · Sync pending" }
-        if !checked { return "On this device · Sync pending" }
-        return "Visits synced"
+        if isSyncing { return hasPendingChanges ? "Syncing privately…" : "Checking for updates…" }
+        if hasPendingChanges { return "Saved here · Waiting to sync" }
+        if !checked { return "Waiting for updates" }
+        return "Synced privately"
     }
 
     func isSynced(_ visit: TravelVisit) -> Bool {
         !locked && owner != nil && log.records[visit.id]?.payload == visit && log.pending[visit.id] == nil
     }
 
-    init(directory: URL) {
+    init(directory: URL, retryDelays: [Duration] = [.seconds(3), .seconds(15), .seconds(60)]) {
         self.directory = directory
+        self.retryDelays = retryDelays
         self.photos = TravelPhotoStore(directory: directory.appending(path: "photos", directoryHint: .isDirectory))
         activate(nil)
     }
@@ -254,6 +318,9 @@ final class TravelStore {
         photos.suspend()
         worker?.cancel()
         worker = nil
+        retryTask?.cancel()
+        retryTask = nil
+        retryIndex = 0
         workspaceID = UUID()
         transport = nil
         isSyncing = false
@@ -386,7 +453,9 @@ final class TravelStore {
         }
         var next = log
         next.write(visit.id, value: nil)
-        if log.moreToPull != true, !visits.contains(where: { $0.id != visit.id && $0.countryId == visit.countryId }),
+        // Signed-in orders are pruned atomically by the server. Another
+        // device may have logged a return trip while this one was offline.
+        if owner == nil, !visits.contains(where: { $0.id != visit.id && $0.countryId == visit.countryId }),
            let order = log.ranking?.ids, order.contains(visit.countryId) {
             next.rank(order.filter { $0 != visit.countryId })
         }
@@ -430,8 +499,15 @@ final class TravelStore {
         await worker?.value
     }
 
-    private func startSync() {
+    // The journal owns the task. A disappearing screen or a failed profile
+    // fetch cannot cancel a save. A fresh action supersedes a scheduled retry.
+    private func startSync(retrying: Bool = false) {
         guard worker == nil, !locked, let owner, let transport else { return }
+        if !retrying {
+            retryTask?.cancel()
+            retryIndex = 0
+        }
+        retryTask = nil
         let run = workspaceID
         isSyncing = true
         worker = Task { [weak self] in
@@ -458,12 +534,15 @@ final class TravelStore {
                         guard self.photos.isAvailable else { throw CocoaError(.fileReadUnknown) }
                         if self.photos.pendingCount(for: row.id) > 0 { next.drafts[row.id] = previous }
                     }
-                    // Persist confirmation even when the first pull returns an empty journal.
-                    if !page.rows.isEmpty || !sent.isEmpty || next.ranking != self.log.ranking
-                        || self.log.moreToPull != next.moreToPull {
-                        guard self.persist(next) else { return }
+                    let complete = next.pending.isEmpty && next.pendingRanking.isEmpty && !page.more
+                    if complete { next.lastSyncedAt = Date() }
+                    // Persist the acknowledgement, ordering and cursor together,
+                    // even when there are no new visits on this page.
+                    guard self.persist(next) else {
+                        self.checked = false
+                        return
                     }
-                    if !self.hasPendingChanges && !page.more {
+                    if complete {
                         // Image transfer has its own queue. A large album must
                         // never delay another edit or keep the log busy.
                         if !self.visits.isEmpty || self.photos.status != nil {
@@ -480,8 +559,25 @@ final class TravelStore {
             } catch {
                 guard self.workspaceID == run, !Task.isCancelled else { return }
                 self.checked = false
-                self.errorMessage = "Visits couldn’t sync. Your local log is safe. Try again when connected."
+                self.errorMessage = self.hasPendingChanges
+                    ? "Your changes are saved on this device. Try syncing again when connected."
+                    : "Couldn’t check for updates. Try again when connected."
+                if !(error is CocoaError) && !(error is CancellationError) {
+                    self.scheduleRetry(in: run)
+                }
             }
+        }
+    }
+
+    private func scheduleRetry(in workspace: UUID) {
+        guard hasPendingChanges, retryDelays.indices.contains(retryIndex) else { return }
+        let delay = retryDelays[retryIndex]
+        retryIndex += 1
+        retryTask = Task { [weak self] in
+            do { try await Task.sleep(for: delay) }
+            catch { return }
+            guard let self, self.workspaceID == workspace, self.hasPendingChanges else { return }
+            self.startSync(retrying: true)
         }
     }
 }

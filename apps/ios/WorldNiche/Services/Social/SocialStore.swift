@@ -143,7 +143,13 @@ final class SocialStore {
     }
 
     func refresh() async {
-        guard let api, !refreshing, !refreshingVisibleProfiles, !isBusy else { return }
+        guard let api else { return }
+        // A foreground return can overlap a slow social request. The journal
+        // has a separate, owner-bound worker that coalesces concurrent pulls.
+        guard !refreshing, !refreshingVisibleProfiles, !isBusy else {
+            await syncTravel()
+            return
+        }
         refreshing = true
         var current = generation
         defer { refreshing = false }
@@ -178,6 +184,9 @@ final class SocialStore {
         switchWorkspace(to: userID)
         current = generation
         isSignedIn = true
+        // Secure local session and Apple revocation checks are complete.
+        // Publish this account's cache before either network request.
+        async let visitSync: Void = syncTravel()
         do {
             let remote = try await api.profile()
             guard generation == current, !Task.isCancelled, !deletionPending else { return }
@@ -185,7 +194,6 @@ final class SocialStore {
             profile = remote
             hasLoadedProfile = true
             persistProfile()
-            async let visitSync: Void = syncTravel()
             let remoteFriends = try await api.friends()
             guard generation == current, !Task.isCancelled, !deletionPending else { return }
             friends = remoteFriends
@@ -503,6 +511,7 @@ final class SocialStore {
             switchWorkspace(to: userID)
             current = generation
             isSignedIn = true
+            async let visitSync: Void = syncTravel()
             if defaults.object(forKey: profileSharingKey(userID)) == nil {
                 defaults.set(newProfileSharing, forKey: profileSharingKey(userID))
             }
@@ -517,13 +526,17 @@ final class SocialStore {
             }
             guard generation == current, !Task.isCancelled, !deletionPending else { return }
             persistProfile()
-            async let visitSync: Void = syncTravel()
-            friends = try await api.friends()
+            let remoteFriends = try await api.friends()
+            guard generation == current, !Task.isCancelled, !deletionPending else { return }
+            friends = remoteFriends
             await synchronizeExploration()
             await visitSync
             await resumeInvitation(allowWhileBusy: true)
             resumeProfileCheckIfNeeded()
-        } catch { record(error) }
+        } catch {
+            guard generation == current, !Task.isCancelled else { return }
+            record(error)
+        }
     }
 
     private func appleNameKey(_ userID: UUID) -> String { "niche.pendingAppleName.\(userID.uuidString)" }
@@ -576,8 +589,10 @@ final class SocialStore {
     }
 
     func syncTravel() async {
+        let workspace = travel.workspaceID
         guard isSignedIn, !deletionPending, let owner = localOwnerID, travel.owner == owner,
-              !hasLoadedProfile || profile?.id == owner else { return }
+              let api, await api.currentUserID() == owner, travel.workspaceID == workspace,
+              isSignedIn, !deletionPending else { return }
         await travel.synchronize()
     }
 

@@ -34,8 +34,8 @@ struct RootView: View {
             } else {
                 TabView(selection: $selectedTab) {
                     Tab("Explore", systemImage: "globe.europe.africa", value: RootTab.discover) { ExploreView(showQuiz: $notificationQuiz) }
-                    Tab("Journal", systemImage: "book.closed", value: RootTab.journal) { TravelJournalView().id(social.travel.owner) }
-                    Tab("Passport", systemImage: "person.text.rectangle", value: RootTab.passport) { PassportView().id(social.travel.owner) }
+                    Tab("Journal", systemImage: "book.closed", value: RootTab.journal) { privateJournal { TravelJournalView() } }
+                    Tab("Passport", systemImage: "person.text.rectangle", value: RootTab.passport) { privateJournal { PassportView() } }
                     Tab("Profile", systemImage: "person.crop.circle", value: RootTab.profile) { ProfileView() }
                 }
                 .tabBarMinimizeBehavior(.onScrollDown)
@@ -84,6 +84,30 @@ struct RootView: View {
         }
         .onChange(of: social.isSignedIn) { _, signedIn in
             if signedIn, presentsIntro, !introProgress.ignoresExistingActivity { finishIntro() }
+        }
+    }
+
+    @ViewBuilder
+    private func privateJournal<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
+        let travel = social.travel
+        if !travel.isAvailable || (travel.visits.isEmpty && !travel.canAddSelectedCountries && travel.isSyncing) {
+            VStack(spacing: 18) {
+                if let message = travel.errorMessage {
+                    Label(message, systemImage: "lock.fill")
+                        .multilineTextAlignment(.center)
+                    Button("Try again") {
+                        Task {
+                            if travel.isAvailable { await social.syncTravel() }
+                            else { await social.refresh() }
+                        }
+                    }.buttonStyle(.bordered)
+                } else {
+                    ProgressView("Opening your private journal…")
+                }
+            }.padding(24).frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(Palette.paper)
+        } else {
+            content().id(travel.workspaceID)
         }
     }
 

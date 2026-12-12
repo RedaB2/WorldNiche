@@ -5,7 +5,10 @@ import UniformTypeIdentifiers
 /// No URLSession or network. Models the RPC's revision and tombstone rules
 /// with tiny pages so even a short journal exercises restore pagination.
 private actor SyntheticTravelServer: TravelSyncing {
-    enum Behavior { case normal, offline, loseReceipt, wrongOwner, missingReceipt, corruptReceipt, pause, stopAfterPage }
+    enum Behavior {
+        case normal, offline, loseReceipt, wrongOwner, missingReceipt, corruptReceipt, pause, stopAfterPage
+        case missingRanking, reorderedReceipt, staleRanking
+    }
     private var behavior = Behavior.normal
     private var rows: [UUID: VisitChange] = [:]
     private var order: CountryRanking?
@@ -45,9 +48,14 @@ private actor SyntheticTravelServer: TravelSyncing {
             }
             receipts.append(rows[change.id]!)
         }
-        if var next = ranking, (order?.revision ?? 0) == next.revision {
-            next.revision += 1
-            order = next
+        let accepted = ranking.flatMap { request in
+            request.revision == (order?.revision ?? 0) && request.operation != order?.operation ? request : nil
+        }
+        let live = Set(rows.values.compactMap { $0.payload?.countryId })
+        let ids = (accepted?.ids ?? order?.ids ?? []).filter(live.contains)
+        if accepted != nil || ids != (order?.ids ?? []) {
+            order = CountryRanking(revision: (order?.revision ?? 0) + 1,
+                                   operation: accepted?.operation ?? UUID(), ids: ids)
         }
         if behavior == .loseReceipt { throw URLError(.networkConnectionLost) }
         if behavior == .corruptReceipt, let first = receipts.first, var value = first.payload {
@@ -56,14 +64,125 @@ private actor SyntheticTravelServer: TravelSyncing {
                                       deleted: false, payload: value)
         }
         let page = rows.values.filter { $0.revision > since }.sorted { $0.revision < $1.revision }
+        var result = order
+        if behavior == .missingRanking { result = nil }
+        if behavior == .staleRanking { result?.revision -= 1 }
+        if behavior == .reorderedReceipt, let order {
+            result = CountryRanking(revision: order.revision, operation: order.operation, ids: order.ids.reversed())
+        }
         return VisitPage(owner: behavior == .wrongOwner ? UUID() : owner,
                          rows: Array(page.prefix(2)), receipts: behavior == .missingReceipt ? [] : receipts,
-                         more: page.count > 2, ranking: order)
+                         more: page.count > 2, ranking: result)
     }
 }
 
 @main @MainActor
 struct TravelChecks {
+    private static func checkRankings(in root: URL) async {
+        let owner = UUID(), server = SyntheticTravelServer(owner)
+        let cache = root.appending(path: "rankings")
+        var phone = TravelStore(directory: cache, retryDelays: [])
+        let duo = TravelStore(directory: root.appending(path: "rankings-duo"), retryDelays: [])
+        let france = TravelVisit(countryId: "FR")
+        let original = ["FR", "JP", "IT"]
+        phone.activate(owner)
+        precondition(phone.save(france) && phone.save(TravelVisit(countryId: "IT")) && phone.save(TravelVisit(countryId: "JP")))
+        precondition(phone.rankCountries(original, replacing: phone.rankingSnapshot))
+        precondition(phone.hasPendingRanking && phone.lastSyncedAt == nil)
+        phone.activate(owner, transport: server)
+        await phone.synchronize()
+        precondition(phone.lastSyncedAt != nil && !phone.hasPendingRanking)
+        let stale = phone.rankingSnapshot
+        duo.activate(owner, transport: server)
+        await duo.synchronize()
+        precondition(duo.rankedCountryIDs == original)
+
+        // A second reorder while the first acknowledgement is in flight wins.
+        let updated = ["IT", "JP", "FR"]
+        await server.set(.pause)
+        precondition(duo.rankCountries(["JP", "FR", "IT"]))
+        await server.waitUntilPaused()
+        precondition(duo.rankCountries(updated) && duo.hasPendingRanking)
+        await server.resume()
+        await duo.synchronize()
+        await phone.synchronize()
+        precondition(duo.rankedCountryIDs == updated && !duo.hasConflicts && !duo.hasPendingChanges)
+        precondition(phone.rankedCountryIDs == updated && !phone.rankCountries(["IT"], replacing: stale))
+
+        // A lost response followed by another offline edit survives relaunch
+        // and retries the newer order without a spurious conflict.
+        let previousSync = phone.lastSyncedAt
+        await server.set(.loseReceipt)
+        precondition(phone.rankCountries(["JP", "IT", "FR"]))
+        await phone.synchronize()
+        await server.set(.offline)
+        precondition(phone.rankCountries(original))
+        await phone.synchronize()
+        let oldWorkspace = phone.rankingSnapshot
+        phone.suspend()
+        phone = TravelStore(directory: cache, retryDelays: [.milliseconds(30)])
+        phone.activate(owner, transport: server)
+        precondition(phone.rankedCountryIDs == original && phone.hasPendingRanking && phone.lastSyncedAt == previousSync)
+        precondition(!phone.rankCountries(["FR"], replacing: oldWorkspace))
+        await phone.synchronize()
+        precondition(phone.hasPendingRanking && phone.errorMessage != nil)
+        await server.set(.normal)
+        for _ in 0..<300 where phone.hasPendingRanking { try? await Task.sleep(for: .milliseconds(5)) }
+        precondition(!phone.hasPendingChanges && !phone.hasConflicts && phone.errorMessage == nil)
+        await duo.synchronize()
+        precondition(duo.rankedCountryIDs == original)
+
+        // An invalid response cannot silently acknowledge or reorder a write.
+        await server.set(.reorderedReceipt)
+        let saved = ["FR", "IT", "JP"]
+        precondition(duo.rankCountries(saved))
+        await duo.synchronize()
+        precondition(duo.rankedCountryIDs == saved && duo.hasPendingRanking && duo.errorMessage != nil)
+        await server.set(.normal)
+        await duo.synchronize()
+        await phone.synchronize()
+        let confirmed = phone.lastSyncedAt
+        for fault in [SyntheticTravelServer.Behavior.missingRanking, .staleRanking] {
+            await server.set(fault)
+            await phone.synchronize()
+            precondition(phone.rankedCountryIDs == saved && phone.errorMessage != nil && phone.lastSyncedAt == confirmed)
+        }
+
+        // The other device logged a return trip. Deleting the last visit this
+        // phone knows about must not send an explicit unrank for the country.
+        await server.set(.normal)
+        let second = TravelVisit(countryId: "FR")
+        precondition(duo.save(second))
+        await duo.synchronize()
+        phone.activate(owner)
+        precondition(phone.delete(france) && phone.rankedCountryIDs == ["IT", "JP"])
+        precondition(phone.rankCountries(["JP", "IT"]))
+        phone.activate(owner, transport: server)
+        await phone.synchronize()
+        precondition(phone.rankedCountryIDs == ["FR", "JP", "IT"] && phone.visits.contains(second))
+        precondition(phone.rankCountries(saved))
+        await phone.synchronize()
+        await duo.synchronize()
+        precondition(duo.delete(second))
+        await duo.synchronize()
+        precondition(duo.rankedCountryIDs == ["IT", "JP"])
+
+        // A remote final deletion prunes both competing orders. Re-adding
+        // that country later cannot bring back its old rank or draft.
+        precondition(phone.rankCountries(["JP", "FR", "IT"]))
+        await phone.synchronize()
+        precondition(phone.rankingConflict == ["JP", "IT"] && !phone.canRankCountries)
+        precondition(phone.save(TravelVisit(countryId: "FR")))
+        await phone.synchronize()
+        precondition(phone.rankingConflict == ["JP", "IT"] && phone.rankedCountryIDs == ["IT", "JP"])
+        precondition(phone.resolveRanking(["JP", "IT"], keepLocal: true, replacing: ["IT", "JP"]))
+        await phone.synchronize()
+        await duo.synchronize()
+        precondition(duo.rankedCountryIDs == ["JP", "IT"] && phone.canRankCountries)
+        phone.activate(nil)
+        precondition(phone.rankedCountryIDs.isEmpty && phone.lastSyncedAt == nil)
+    }
+
     private static func checkSelectedCountries(in root: URL) async throws {
         let directory = root.appending(path: "selections")
         let owner = UUID(), server = SyntheticTravelServer(owner)
@@ -220,6 +339,7 @@ struct TravelChecks {
     static func main() async throws {
         let root = URL.temporaryDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory)
         defer { try? FileManager.default.removeItem(at: root) }
+        await checkRankings(in: root)
         try await checkSelectedCountries(in: root)
         try await checkPhotoConflicts(in: root)
         let first = root.appending(path: "device1")

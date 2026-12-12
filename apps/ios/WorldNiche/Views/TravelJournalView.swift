@@ -7,6 +7,8 @@ struct TravelJournalView: View {
     @State private var logging = false
     @State private var findingVisits = false
     @State private var conflicts = false
+    @State private var signIn = false
+    @State private var explainSignIn = false
     @State private var friends = false
     @State private var search = ""
 
@@ -68,6 +70,13 @@ struct TravelJournalView: View {
                 PhotoCountryReview { ranking = false; search = "" }
             }
             .sheet(isPresented: $logging) { VisitEditor() }
+            .alert("Open your account journal?", isPresented: $explainSignIn) {
+                Button("Sign in") { signIn = true }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text("Visits and private rankings in your account sync across devices. Existing guest entries stay here. Sign out to see them again.")
+            }
+            .sheet(isPresented: $signIn) { ProfileSignInView() }
             .sheet(isPresented: $conflicts) { TravelConflictsView() }
             .sheet(isPresented: $friends) { FriendsPostcardsView() }
             .task { await social.syncTravel() }
@@ -77,16 +86,25 @@ struct TravelJournalView: View {
     private var syncStatus: some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack {
-                Label(travel.status, systemImage: "lock.fill").accessibilityIdentifier("visitSyncState")
+                let guest = travel.isAvailable && travel.owner == nil
+                Label(guest ? "Guest journal · Local only" : travel.status,
+                      systemImage: guest ? "person.crop.circle" : "lock.fill")
+                    .accessibilityIdentifier("visitSyncState")
                 Spacer()
                 if travel.hasConflicts {
                     Button("Compare edits") { conflicts = true }.bold()
+                } else if guest && social.isConfigured {
+                    Button("Sign in") { explainSignIn = true }.bold()
+                        .accessibilityIdentifier("journalSignIn")
                 } else if social.isSignedIn && !travel.isSyncing {
-                    Button("Sync", systemImage: "arrow.triangle.2.circlepath") { Task { await social.syncTravel() } }
+                    Button("Refresh", systemImage: "arrow.triangle.2.circlepath") { Task { await social.syncTravel() } }
+                        .accessibilityIdentifier("refreshTravel")
+                } else if travel.isSyncing {
+                    ProgressView().controlSize(.small)
                 }
             }
             if let message = travel.errorMessage { Text(message).foregroundStyle(Palette.clay) }
-            if let message = travel.photos.status { Text(message) }
+            if !ranking, let message = travel.photos.status { Text(message) }
         }.font(.footnote).foregroundStyle(Palette.muted)
     }
 
@@ -210,7 +228,8 @@ private struct CountryRankingView: View {
     private var travel: TravelStore { social.travel }
 
     var body: some View {
-        let order = travel.rankedCountryIDs
+        let snapshot = travel.rankingSnapshot
+        let order = snapshot.ids
         let summary = PassportSummary(travel.visits)
         let byID = Dictionary(uniqueKeysWithValues: summary.stamps.map { ($0.id, $0) })
         let unranked = summary.stamps.filter { !order.contains($0.id) }
@@ -225,9 +244,9 @@ private struct CountryRankingView: View {
                             Spacer()
                             Menu {
                                 Button("Move to first", systemImage: "arrow.up.to.line") {
-                                    apply([id] + order.filter { $0 != id })
+                                    apply([id] + order.filter { $0 != id }, snapshot)
                                 }.disabled(index == 0)
-                                Button("Remove from ranking", systemImage: "minus.circle") { apply(order.filter { $0 != id }) }
+                                Button("Remove from ranking", systemImage: "minus.circle") { apply(order.filter { $0 != id }, snapshot) }
                             } label: {
                                 Image(systemName: "ellipsis.circle").frame(width: 40, height: 44)
                             }.accessibilityIdentifier("rankOptions_\(id)")
@@ -239,12 +258,23 @@ private struct CountryRankingView: View {
                 .onMove { source, destination in
                     var updated = order
                     updated.move(fromOffsets: source, toOffset: destination)
-                    apply(updated)
+                    apply(updated, snapshot)
                 }
             } header: {
                 Label("My favorites · Private", systemImage: "lock.fill")
             } footer: {
-                Text(order.isEmpty ? "Pick a country to start your list." : "Drag to change the order. Each country gets one spot.")
+                VStack(alignment: .leading, spacing: 5) {
+                    if travel.rankingConflict != nil {
+                        Text("Compare edits to choose which order to keep.")
+                    } else if !travel.canRankCountries {
+                        Text("Waiting for the full journal before changing your ranking.")
+                    } else {
+                        Text(order.isEmpty ? "Pick a country to start your list." : "Drag to change the order. Each country gets one spot.")
+                    }
+                    if let last = travel.lastSyncedAt, !travel.isSyncing, !travel.hasConflicts {
+                        Text("Last synced \(last, style: .relative) ago")
+                    }
+                }
             }.listRowBackground(Palette.card)
             if !unranked.isEmpty {
                 Section("Unranked") {
@@ -252,7 +282,7 @@ private struct CountryRankingView: View {
                         HStack {
                             label(stamp)
                             Spacer()
-                            Button("Rank", systemImage: "plus") { apply(order + [stamp.id]) }
+                            Button("Rank", systemImage: "plus") { apply(order + [stamp.id], snapshot) }
                                 .font(.subheadline.weight(.medium)).buttonStyle(.bordered)
                                 .accessibilityIdentifier("rankCountry_\(stamp.id)")
                         }
@@ -262,6 +292,8 @@ private struct CountryRankingView: View {
         }
         .scrollContentBackground(.hidden)
         .environment(\.editMode, .constant(.active))
+        .disabled(!travel.canRankCountries)
+        .refreshable { await social.syncTravel() }
         .frame(maxWidth: 840)
         .alert("Couldn’t update ranking", isPresented: $failed) {
             Button("OK", role: .cancel) {}
@@ -279,5 +311,7 @@ private struct CountryRankingView: View {
         }
     }
 
-    private func apply(_ order: [String]) { failed = !travel.rankCountries(order) }
+    private func apply(_ order: [String], _ snapshot: TravelStore.RankingSnapshot) {
+        failed = !travel.rankCountries(order, replacing: snapshot)
+    }
 }

@@ -45,13 +45,16 @@ enum SocialUITestFixture {
             return (journal, social)
         }
         guard let index = arguments.firstIndex(of: "-worldniche-social-fixture"), arguments.indices.contains(index + 1),
-              ["approval", "retry", "manual", "friend", "photo", "signup", "signup-photo-failure", "existing-private", "marketing", "quiz"].contains(arguments[index + 1]) else { return nil }
+              ["approval", "retry", "manual", "friend", "photo", "signup", "signup-photo-failure", "existing-private",
+               "marketing", "quiz", "ranking", "ranking-cache", "ranking-restore"].contains(arguments[index + 1]) else { return nil }
         let mode = arguments[index + 1]
-        let suite = "io.worldniche.app.simulator-ui-fixture"
+        let suite = mode.hasPrefix("ranking") ? "io.worldniche.app.ranking-ui-fixture" : "io.worldniche.app.simulator-ui-fixture"
         guard let defaults = UserDefaults(suiteName: suite) else { return nil }
-        defaults.removePersistentDomain(forName: suite)
+        if mode != "ranking-cache" { defaults.removePersistentDomain(forName: suite) }
         let journal = DiscoveryJournal(defaults: defaults)
-        if mode == "quiz" { defaults.set(SocialUIResponses.owner.uuidString, forKey: "niche.localOwnerID") }
+        if mode == "quiz" || mode.hasPrefix("ranking") {
+            defaults.set(SocialUIResponses.owner.uuidString, forKey: "niche.localOwnerID")
+        }
         if mode == "marketing" {
             defaults.set(SocialUIResponses.owner.uuidString, forKey: "niche.localOwnerID")
             seedMarketingJournal(journal)
@@ -165,6 +168,7 @@ private final class SocialUIResponses: @unchecked Sendable {
     private var travelPhotos = [String: [String: Any]]()
     private var travelContent = [String: String]()
     private var ranking: [String: Any]?
+    private var firstRankingPull = true
     private var revision = 0
     private var quizGuess: String?
     private var checkCount = 0
@@ -183,6 +187,7 @@ private final class SocialUIResponses: @unchecked Sendable {
         travelPhotos = [:]
         travelContent = [:]
         ranking = nil
+        firstRankingPull = true
         revision = 0
         quizGuess = nil
         hasProfile = !mode.hasPrefix("signup")
@@ -241,6 +246,7 @@ private final class SocialUIResponses: @unchecked Sendable {
         case "/rest/v1/rpc/create_invite":
             value = ["token": String(repeating: "a", count: 64), "expires_at": "2030-01-01T00:00:00Z"]
         case "/rest/v1/rpc/get_my_profile":
+            if mode == "ranking-cache" { delay = 8 }
             if consent == true, Date() >= automaticApprovalAt {
                 if let pendingName { name = pendingName }
                 pendingName = nil; ownerPhotoPath = pendingOwnerPhotoPath ?? ownerPhotoPath
@@ -326,6 +332,7 @@ private final class SocialUIResponses: @unchecked Sendable {
             if action == "fetch" { page["content"] = travelContent[id] }
             value = page
         case "/rest/v1/rpc/sync_travel_visits":
+            if mode.hasPrefix("ranking") { return rankingPage(body) }
             var receipts = [[String: Any]]()
             for var row in body["p_changes"] as? [[String: Any]] ?? [] {
                 guard let key = row["id"] as? String else { continue }
@@ -349,6 +356,49 @@ private final class SocialUIResponses: @unchecked Sendable {
         default: return (404, Data("{}".utf8), 0)
         }
         return (200, (try? JSONSerialization.data(withJSONObject: value, options: [.fragmentsAllowed])) ?? Data("{}".utf8), delay)
+    }
+
+    // A synthetic server independent of the device's UserDefaults and travel
+    // directory. Only the first launch seeds it. A clean workspace must pull
+    // the actual acknowledged edits, including operation and revision.
+    private func rankingPage(_ body: [String: Any]) -> (Int, Data, TimeInterval) {
+        guard body["p_owner"] as? String == Self.owner.uuidString,
+              let since = body["p_since"] as? Int64,
+              (body["p_changes"] as? [Any])?.isEmpty == true else { return (403, Data(), 0) }
+        let server = URL.temporaryDirectory.appending(path: "WorldNiche-Ranking-Server.json")
+        let first = firstRankingPull
+        firstRankingPull = false
+        do {
+            var page: VisitPage
+            if first && mode == "ranking" {
+                let visits = [
+                    TravelVisit(countryId: "JP", year: 2025, month: 5, rating: 5, styles: ["Food"], city: "Kyoto"),
+                    TravelVisit(countryId: "FR", year: 2024, month: 9, rating: 5, styles: ["Art"], city: "Lyon"),
+                    TravelVisit(countryId: "MA", year: 2023, month: 3, rating: 4, styles: ["Music"], city: "Essaouira")
+                ]
+                let rows = visits.enumerated().map { index, visit in
+                    VisitChange(id: visit.id, revision: Int64(index + 1), operation: UUID(), deleted: false, payload: visit)
+                }
+                page = VisitPage(owner: Self.owner, rows: rows, receipts: [], more: false,
+                                 ranking: CountryRanking(revision: 1, operation: UUID(), ids: ["JP", "FR"]))
+                try JSONEncoder().encode(page).write(to: server, options: .atomic)
+            } else {
+                page = try JSONDecoder().decode(VisitPage.self, from: Data(contentsOf: server))
+            }
+            if let order = body["p_ranking"] as? [String: Any] {
+                var edit = try JSONDecoder().decode(CountryRanking.self, from: JSONSerialization.data(withJSONObject: order))
+                guard edit.validOrder, Set(edit.ids).isSubset(of: page.rows.compactMap { $0.payload?.countryId })
+                else { return (400, Data(), 0) }
+                if edit.revision == page.ranking?.revision {
+                    edit.revision += 1
+                    page.ranking = edit
+                    try JSONEncoder().encode(page).write(to: server, options: .atomic)
+                }
+            }
+            let response = VisitPage(owner: page.owner, rows: page.rows.filter { $0.revision > since },
+                                     receipts: [], more: false, ranking: page.ranking)
+            return (200, try JSONEncoder().encode(response), first && mode == "ranking-cache" ? 12 : 0)
+        } catch { return (500, Data(), 0) }
     }
 
     private func profile() -> [String: Any] {

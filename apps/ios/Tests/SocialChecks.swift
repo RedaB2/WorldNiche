@@ -75,6 +75,7 @@ private final class SocialFixture: @unchecked Sendable {
     private var profileAvatar = "globe"
     private var journalEntries: [String: [String: Any]] = [:]
     private var travelRows = [UUID: [String: [String: Any]]]()
+    private var travelRankings = [UUID: [String: Any]]()
     private var travelRevision = 0
     private var syncedIDs: [String] = ["JP"]
     private var deletionAcknowledged = true
@@ -92,7 +93,7 @@ private final class SocialFixture: @unchecked Sendable {
         requests = []; failures = [:]; failureCodes = [:]; account = user; hasProfile = profile
         self.sharing = sharing; name = user == userA ? "Mira" : "Noah"; profileAvatar = "globe"
         journalEntries = [:]
-        travelRows = [:]; travelRevision = 0
+        travelRows = [:]; travelRankings = [:]; travelRevision = 0
         syncedIDs = ["JP"]; deletionAcknowledged = true; overrides = [:]; appleAccount = false
         moderatingPhotos = false; approvedPhoto = nil; pendingPhoto = nil; losePhotoCommitResponse = false
         profileCheckConsent = profile ? false : nil; nextPhotoUploadFailure = nil
@@ -203,7 +204,14 @@ private final class SocialFixture: @unchecked Sendable {
             let since = body["p_since"] as? Int ?? 0
             let rows = travelRows[account, default: [:]].values.filter { ($0["revision"] as? Int ?? 0) > since }
                 .sorted { ($0["revision"] as? Int ?? 0) < ($1["revision"] as? Int ?? 0) }
-            value = ["owner": account.uuidString, "rows": rows, "receipts": receipts, "more": false] as [String: Any]
+            let revision = travelRankings[account]?["revision"] as? Int ?? 0
+            if var ranking = body["p_ranking"] as? [String: Any], ranking["revision"] as? Int == revision {
+                ranking["revision"] = revision + 1
+                travelRankings[account] = ranking
+            }
+            var result: [String: Any] = ["owner": account.uuidString, "rows": rows, "receipts": receipts, "more": false]
+            result["ranking"] = travelRankings[account]
+            value = result
         case "/rest/v1/rpc/sync_journal":
             let time = Date().timeIntervalSince1970
             if journalEntries["JP"] == nil { journalEntries["JP"] = ["country_id": "JP", "saved": false, "note": "", "first_explored_at": time - 200, "last_explored_at": time - 200] }
@@ -1141,6 +1149,71 @@ private final class CheckSuite {
         let erased = TravelStore(defaults: defaults)
         erased.activate(userA)
         check(erased.visits.isEmpty, "Confirmed account erasure removes travel files")
+    }
+
+    func independentRankingRefresh() async {
+        fixture.reset()
+        let profilePath = "/rest/v1/rpc/get_my_profile"
+        let visitsPath = "/rest/v1/rpc/sync_travel_visits"
+        let defaults = isolatedDefaults()
+        let cache = TravelStore(defaults: defaults)
+        cache.activate(userA)
+        let ids = ["JP", "FR"]
+        check(cache.save(TravelVisit(countryId: "FR")) && cache.save(TravelVisit(countryId: "JP"))
+              && cache.rankCountries(ids), "Prepared cached visits and ranking")
+        cache.suspend()
+        let store = SocialStore(journal: DiscoveryJournal(defaults: defaults), defaults: defaults,
+                                configuration: configuration, api: api(vault: MemoryVault(savedSession())))
+        check(!store.travel.isAvailable && store.travel.rankedCountryIDs.isEmpty,
+              "A defaults owner alone cannot unlock the cached order")
+        fixture.fail(visitsPath, statuses: [503])
+        responseGate.arm(profilePath)
+        let launching = Task { await store.refresh() }
+        guard await waitForHeldResponse() else {
+            responseGate.release(); launching.cancel(); check(false, "Expected a stalled launch profile"); return
+        }
+        check(!store.hasLoadedProfile && store.travel.rankedCountryIDs == ids && store.travel.owner == userA,
+              "An authenticated launch opens the matching cache while profile is stalled")
+        for _ in 0..<300 where store.travel.errorMessage == nil { try? await Task.sleep(for: .milliseconds(2)) }
+        check(fixture.observed(visitsPath).count == 1 && store.travel.hasPendingRanking,
+              "Launch sync starts independently of the profile response and keeps failed ranking edits")
+        await store.refresh()
+        check(fixture.observed(visitsPath).count == 2 && !store.travel.hasPendingChanges
+              && !store.hasLoadedProfile && store.travel.lastSyncedAt != nil,
+              "Foreground retry completes while the social request is still held")
+        responseGate.release()
+        await launching.value
+        await store.signOut()
+        check(store.travel.rankedCountryIDs.isEmpty, "Sign-out hides the saved ranking")
+
+        // A fresh installation has no local owner or saved ranking to rely on.
+        let other = isolatedDefaults()
+        let fresh = SocialStore(journal: DiscoveryJournal(defaults: other), defaults: other,
+                                configuration: configuration, api: api(vault: MemoryVault()))
+        responseGate.arm(profilePath)
+        let login = Task { await fresh.signInWithApple(identityToken: appleIdentityToken, nonce: appleNonce, name: nil) }
+        guard await waitForHeldResponse() else {
+            responseGate.release(); login.cancel(); check(false, "Expected a stalled sign-in profile"); return
+        }
+        for _ in 0..<300 where fresh.travel.rankedCountryIDs != ids { try? await Task.sleep(for: .milliseconds(2)) }
+        check(fresh.travel.rankedCountryIDs == ids && !fresh.hasLoadedProfile,
+              "A fresh sign-in restores the ranking before profile completion")
+        responseGate.release()
+        await login.value
+        responseGate.arm(visitsPath)
+        let rankingPull = Task { await fresh.syncTravel() }
+        guard await waitForHeldResponse() else {
+            responseGate.release(); rankingPull.cancel(); check(false, "Expected a held ranking pull"); return
+        }
+        await fresh.signOut()
+        fixture.switchAccount(to: userB)
+        await fresh.signInWithApple(identityToken: appleIdentityToken, nonce: appleNonce, name: nil)
+        responseGate.release()
+        await rankingPull.value
+        check(fresh.travel.owner == userB && fresh.travel.rankedCountryIDs.isEmpty && fresh.travel.visits.isEmpty,
+              "A late response from another account cannot reopen rankings or visits")
+        await fresh.clearLocalData()
+        await store.clearLocalData()
     }
 
     func travelSessionExpiry() async {
@@ -2357,6 +2430,7 @@ private final class CheckSuite {
         await suite.reportContract()
         await suite.privateJournalRecovery()
         await suite.privateTravelRecovery()
+        await suite.independentRankingRefresh()
         await suite.travelSessionExpiry()
         await suite.sharingAndDeletion()
         await suite.deletionAuthExpiry()
