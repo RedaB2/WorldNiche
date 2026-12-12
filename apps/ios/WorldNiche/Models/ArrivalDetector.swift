@@ -22,20 +22,49 @@ nonisolated struct ArrivalSample: Sendable {
 
 /// Keep one detector per enabled account. It can suggest an arrival, never a visit.
 nonisolated struct ArrivalDetector: Codable, Equatable, Sendable {
+    private static let normalDwell: TimeInterval = 20 * 60
     static let dwell: TimeInterval = {
         #if DEBUG && targetEnvironment(simulator)
         let args = ProcessInfo.processInfo.arguments
-        if let i = args.firstIndex(of: "-worldniche-arrivals"), args.indices.contains(i + 1), args[i + 1] == "live" {
-            return 5
+        if let i = args.firstIndex(of: "-worldniche-arrivals"), args.indices.contains(i + 1) {
+            switch args[i + 1] {
+            case "live": return 5
+            case "simulated": return 7
+            case "simulated-cold": return 15
+            default: break
+            }
         }
         #endif
-        return 20 * 60
+        return normalDwell
     }()
     private static let day: TimeInterval = 24 * 60 * 60
 
     private struct Candidate: Codable, Equatable {
         let countryID: String
-        let since: Date
+        let due: Date
+        // Older candidates waited for another fix and had no scheduled alert.
+        // Missing means silent, as does a canceled or ineligible transition.
+        var planned: Bool?
+
+        init(countryID: String, since: Date, eligible: Bool) {
+            self.countryID = countryID
+            // System relaunches may omit the original simulator arguments.
+            due = since.addingTimeInterval(ArrivalDetector.dwell)
+            planned = eligible ? true : nil
+        }
+
+        init(from decoder: Decoder) throws {
+            let values = try decoder.container(keyedBy: CodingKeys.self)
+            countryID = try values.decode(String.self, forKey: .countryID)
+            if let deadline = try values.decodeIfPresent(Date.self, forKey: .due) {
+                due = deadline
+                planned = try values.decodeIfPresent(Bool.self, forKey: .planned)
+            } else {
+                struct Legacy: Decodable { let since: Date }
+                due = try Legacy(from: decoder).since.addingTimeInterval(ArrivalDetector.normalDwell)
+                planned = nil
+            }
+        }
     }
 
     private(set) var currentCountryID: String?
@@ -45,19 +74,47 @@ nonisolated struct ArrivalDetector: Codable, Equatable, Sendable {
 
     init() {}
 
-    var candidateCountryID: String? { candidate?.countryID }
-    var confirmationDue: Date? { candidate?.since.addingTimeInterval(Self.dwell) }
+    var candidateCountryID: String? { candidate?.planned == true ? candidate?.countryID : nil }
+    var confirmationDue: Date? { candidate?.planned == true ? candidate?.due : nil }
 
-    /// The deadline is a hint to request a fresh fix when active. A timer alone
-    /// cannot confirm an arrival. Passive updates may arrive hours apart.
+    /// Retain only the current request. Even a silent onward journey during
+    /// the cooldown makes a delivered reminder for the previous stop stale.
+    func matchesReminder(country: String, due: Date, now: Date) -> Bool {
+        let age = now.timeIntervalSince(due)
+        guard age >= -Self.normalDwell, age <= Self.day else { return false }
+        if let candidate {
+            return candidate.planned == true && candidate.countryID == country && candidate.due == due
+        }
+        return age >= 0 && currentCountryID == country
+    }
+
+    /// A local notification can fire while the app is suspended. Reconcile
+    /// against its original deadline, including after a cold launch.
+    mutating func advance(to now: Date) {
+        guard let candidate, now >= candidate.due else { return }
+        currentCountryID = candidate.countryID
+        if candidate.planned == true { quietUntil = candidate.due.addingTimeInterval(Self.day) }
+        self.candidate = nil
+    }
+
+    /// Stop the prompt but remember the transition. Removing a visit or
+    /// changing a preference in the same country must not restart the alert.
+    mutating func cancelCandidate() {
+        candidate?.planned = nil
+    }
+
+    /// Return a country once, when its delayed local reminder should be armed.
+    /// A later fix can invalidate the suggestion before the deadline.
     mutating func observe(_ sample: ArrivalSample, index: PhotoCountryIndex, now: Date = .now,
                           visited: Set<String>, suppressed: Set<String> = []) -> String? {
         let time = sample.timestamp
         guard (0...300).contains(now.timeIntervalSince(time)),
               lastSampleAt.map({ time > $0 }) ?? true else { return nil }
+        advance(to: now)
         lastSampleAt = time
         guard let country = index.arrivalCountry(for: sample) else {
-            candidate = nil
+            // An uncertain reading cancels a timer but cannot lift suppression.
+            if candidate?.planned == true { candidate = nil }
             return nil
         }
         guard let currentCountryID else {
@@ -68,22 +125,14 @@ nonisolated struct ArrivalDetector: Codable, Equatable, Sendable {
             candidate = nil
             return nil
         }
-        guard let candidate, candidate.countryID == country,
-              time.timeIntervalSince(candidate.since) <= Self.day else {
-            self.candidate = Candidate(countryID: country, since: time)
+        let eligible = !visited.contains(country) && !suppressed.contains(country)
+            && (quietUntil.map { time >= $0 } ?? true)
+        if candidate?.countryID == country {
+            if !eligible { cancelCandidate() }
             return nil
         }
-        guard time.timeIntervalSince(candidate.since) >= Self.dwell else { return nil }
-
-        // Confirm the transition even when quiet. Removing a visit or changing
-        // preferences while still there must not replay an old arrival.
-        self.currentCountryID = country
-        self.candidate = nil
-        guard !visited.contains(country), !suppressed.contains(country),
-              quietUntil.map({ time >= $0 }) ?? true else { return nil }
-        // One global cooldown keeps no list of countries or previous alerts.
-        quietUntil = now.addingTimeInterval(Self.day)
-        return country
+        candidate = Candidate(countryID: country, since: time, eligible: eligible)
+        return eligible ? country : nil
     }
 }
 

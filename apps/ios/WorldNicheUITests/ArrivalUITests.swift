@@ -45,9 +45,14 @@ final class ArrivalUITests: XCTestCase {
     @MainActor func testCancelBeforePermissions() {
         let app = settings("unsupported")
         let arrival = app.switches["arrivalReminders"].firstMatch
+        // The sheet can expose this switch while it's still sliding into place.
+        XCTAssertTrue(arrival.wait(for: \.isHittable, toEqual: true, timeout: 5))
+        XCTAssertTrue(arrival.isEnabled)
+        XCTAssertEqual(arrival.value as? String, "0")
         toggle(arrival)
-        XCTAssertTrue(app.alerts.buttons["Cancel"].waitForExistence(timeout: 5))
-        app.alerts.buttons["Cancel"].tap()
+        let cancel = app.alerts.firstMatch.buttons["Cancel"].firstMatch
+        XCTAssertTrue(cancel.waitForExistence(timeout: 5))
+        cancel.tap()
         XCTAssertEqual(arrival.value as? String, "0")
         XCTAssertFalse(app.switches["arrivalBackground"].firstMatch.exists)
         XCTAssertFalse(XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.firstMatch.exists)
@@ -58,9 +63,11 @@ final class ArrivalUITests: XCTestCase {
     @MainActor func testSystemArrival() throws {
         let environment = ProcessInfo.processInfo.environment
         let run = environment["WORLDNICHE_ARRIVAL_TEST"] ?? ""
-        try XCTSkipUnless(["background", "cold", "deny", "live", "cancel", "off"].contains(run)
-            && environment["SIMULATOR_UDID"] != nil, "Use a fresh disposable simulator with a simulated location.")
-        let app = settings(run == "live" ? "live" : (run == "cold" ? "simulated-cold" : "simulated"))
+        let usesLocation = run == "live" || run == "passive"
+        try XCTSkipUnless(["background", "cold", "deny", "deny-notifications", "cancel", "off"].contains(run) || usesLocation,
+                          "Select an isolated arrival scenario.")
+        try XCTSkipUnless(environment["SIMULATOR_UDID"] != nil, "Use a fresh disposable simulator with a simulated location.")
+        let app = settings(usesLocation ? run : (run == "cold" ? "simulated-cold" : "simulated"))
         let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
         let system = springboard.alerts.firstMatch
         let arrival = app.switches["arrivalReminders"].firstMatch
@@ -84,6 +91,15 @@ final class ArrivalUITests: XCTestCase {
         Thread.sleep(forTimeInterval: 0.8)
         allow.tap()
         let notifications = system.buttons["Allow"].firstMatch
+        if run == "deny-notifications" {
+            XCTAssertTrue(notifications.waitForExistence(timeout: 10))
+            deny.tap()
+            XCTAssertTrue(app.buttons["arrivalNotificationSettings"].waitForExistence(timeout: 6))
+            XCTAssertEqual(arrival.value as? String, "0")
+            XCTAssertFalse(app.switches["arrivalBackground"].firstMatch.exists)
+            XCTAssertEqual(app.switches["Daily quiz reminder"].firstMatch.value as? String, "0")
+            return
+        }
         if notifications.waitForExistence(timeout: 6) { notifications.tap() }
         let enabled = expectation(for: NSPredicate(format: "value == '1'"), evaluatedWith: arrival)
         wait(for: [enabled], timeout: 7)
@@ -96,7 +112,8 @@ final class ArrivalUITests: XCTestCase {
             if always.waitForExistence(timeout: 5) { always.tap() }
         }
         capture("Arrival settings", app)
-        if run == "live" {
+        if usesLocation {
+            XCTAssertEqual(background.value as? String, "1")
             app.buttons["Done"].firstMatch.tap()
             app.buttons["Passport"].firstMatch.tap()
             XCTAssertEqual(app.staticTexts["passportVisits"].label, "0")
@@ -104,9 +121,11 @@ final class ArrivalUITests: XCTestCase {
             Thread.sleep(forTimeInterval: 6)
             XCUIDevice.shared.press(.home)
             NSLog("BACKGROUND_CHANGE")
-            Thread.sleep(forTimeInterval: 12)
-            app.activate()
-            Thread.sleep(forTimeInterval: 8)
+            if run == "passive" {
+                // Do not activate the app or supply a second fix during the grace period.
+                Thread.sleep(forTimeInterval: 1_190)
+                XCTAssertFalse(springboard.staticTexts["In France?"].exists)
+            }
         } else {
             let action = app.buttons["simulateArrival"]
             if !action.isHittable { app.swipeUp() }
@@ -126,7 +145,11 @@ final class ArrivalUITests: XCTestCase {
             XCTAssertEqual(app.staticTexts["passportVisits"].label, "0")
             return
         }
-        XCTAssertTrue(banner.waitForExistence(timeout: 14))
+        XCTAssertTrue(banner.waitForExistence(timeout: usesLocation ? 75 : 14))
+        if usesLocation {
+            XCTAssertNotEqual(app.state, .runningForeground)
+            NSLog("BANNER_WHILE_BACKGROUND")
+        }
         capture("System arrival notification", springboard)
         banner.tap()
         XCTAssertTrue(app.staticTexts["France"].firstMatch.waitForExistence(timeout: 12))
@@ -147,6 +170,11 @@ final class ArrivalUITests: XCTestCase {
         capture("After explicit save", app)
         Thread.sleep(forTimeInterval: 2)
         NSLog("DEMO_END")
-        Thread.sleep(forTimeInterval: 1)
+        XCUIDevice.shared.press(.home)
+        Thread.sleep(forTimeInterval: 2)
+        app.activate()
+        Thread.sleep(forTimeInterval: 3)
+        XCTAssertFalse(banner.exists)
+        XCTAssertEqual(app.staticTexts["passportVisits"].label, "1")
     }
 }

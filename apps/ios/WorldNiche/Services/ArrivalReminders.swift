@@ -17,6 +17,7 @@ final class ArrivalReminders: NSObject, @preconcurrency CLLocationManagerDelegat
     private struct Alert: Codable {
         let id: String
         let country: String
+        // Scheduled delivery time. The original deadline survives suspension.
         let date: Date
     }
 
@@ -58,7 +59,6 @@ final class ArrivalReminders: NSObject, @preconcurrency CLLocationManagerDelegat
     @ObservationIgnored private var manager: CLLocationManager?
     @ObservationIgnored private var index: PhotoCountryIndex?
     @ObservationIgnored private var work: Task<Void, Never>?
-    @ObservationIgnored private var confirmation: Task<Void, Never>?
     // Keep at most one transient reading until the local workspace is resolved.
     @ObservationIgnored private var latest: ArrivalSample?
 
@@ -128,7 +128,6 @@ final class ArrivalReminders: NSObject, @preconcurrency CLLocationManagerDelegat
                 refresh()
             }
         } else {
-            confirmation?.cancel()
             manager?.stopUpdatingLocation()
             requestingFix = false
             if !backgroundEnabled { latest = nil }
@@ -194,6 +193,7 @@ final class ArrivalReminders: NSObject, @preconcurrency CLLocationManagerDelegat
     func disableBackground() {
         guard enabled else { return }
         preference?.background = .off
+        withdrawAlert()
         updateMonitoring()
         save()
     }
@@ -202,7 +202,6 @@ final class ArrivalReminders: NSObject, @preconcurrency CLLocationManagerDelegat
         launched = true
         epoch = UUID()
         prompt = nil
-        confirmation?.cancel()
         work?.cancel()
         work = nil
         latest = nil
@@ -278,6 +277,7 @@ final class ArrivalReminders: NSObject, @preconcurrency CLLocationManagerDelegat
             save()
         } else if preference?.background == .granted && locationAccess != .always {
             preference?.background = .off
+            withdrawAlert()
             save()
         }
     }
@@ -321,17 +321,6 @@ final class ArrivalReminders: NSObject, @preconcurrency CLLocationManagerDelegat
         #endif
         requestingFix = true
         locator.requestLocation()
-        scheduleConfirmation()
-    }
-
-    private func scheduleConfirmation() {
-        confirmation?.cancel()
-        guard active, let due = preference?.detector.confirmationDue, due > .now else { return }
-        confirmation = Task {
-            do { try await Task.sleep(for: .seconds(max(0, due.timeIntervalSinceNow))) }
-            catch { return }
-            requestFix()
-        }
     }
 
     func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
@@ -390,10 +379,14 @@ final class ArrivalReminders: NSObject, @preconcurrency CLLocationManagerDelegat
                     }
                     #endif
                     let id = preference?.detector.observe(sample, index: index, now: now, visited: visited)
-                    pruneAlert()
-                    guard save() else { return }
-                    scheduleConfirmation()
-                    if let id { await post(id, run: run) }
+                    // Hand the first reliable change to iOS during this wake.
+                    // Later evidence can withdraw or replace the one request.
+                    if let id, let due = preference?.detector.confirmationDue {
+                        await schedule(id, due: due, run: run)
+                    } else {
+                        pruneAlert()
+                        guard save() else { return }
+                    }
                 }
             } catch {
                 guard run == epoch else { return }
@@ -409,10 +402,14 @@ final class ArrivalReminders: NSObject, @preconcurrency CLLocationManagerDelegat
         identifier.hasPrefix("worldniche.arrival.")
     }
 
-    private func post(_ id: String, run: UUID) async {
-        guard await deliveryAllowed(run), ready, active || backgroundEnabled, !visited.contains(id),
+    private func schedule(_ id: String, due: Date, run: UUID) async {
+        guard run == epoch, ready, !visited.contains(id),
               let country = CountryRepository.country(id: id) else { return }
-        let alert = Alert(id: "worldniche.arrival." + UUID().uuidString, country: id, date: .now)
+        if let prior = preference?.alert {
+            remove(prior.id)
+            opening = nil
+        }
+        let alert = Alert(id: "worldniche.arrival." + UUID().uuidString, country: id, date: due)
         preference?.alert = alert
         guard save() else { return }
         let content = UNMutableNotificationContent()
@@ -420,27 +417,22 @@ final class ArrivalReminders: NSObject, @preconcurrency CLLocationManagerDelegat
         content.title = "In \(article ? "the " : "")\(country.name)?"
         content.body = "Log your visit."
         content.sound = .default
-        var trigger: UNNotificationTrigger?
-        #if DEBUG && targetEnvironment(simulator)
-        if canSimulate {
-            let delay: TimeInterval = Self.fixture == "simulated-cold" ? 15 : 7
-            trigger = UNTimeIntervalNotificationTrigger(timeInterval: delay, repeats: false)
-        }
-        #endif
+        let trigger = UNTimeIntervalNotificationTrigger(timeInterval: max(1, due.timeIntervalSinceNow), repeats: false)
         do {
             try await center.add(UNNotificationRequest(identifier: alert.id, content: content, trigger: trigger))
             if run != epoch || preference?.alert?.id != alert.id { remove(alert.id) }
         } catch {
             guard run == epoch, preference?.alert?.id == alert.id else { return }
-            preference?.alert = nil
+            withdrawAlert()
             save()
             errorMessage = "Couldn’t deliver an arrival reminder."
         }
     }
 
     func shouldPresent(_ identifier: String) -> Bool {
+        pruneAlert()
         guard ready, !notificationsDenied, locationAccess.allowed, let alert = preference?.alert else { return false }
-        return identifier == alert.id && valid(alert)
+        return identifier == alert.id && alert.date.timeIntervalSinceNow <= 1 && valid(alert)
     }
 
     func open(_ identifier: String) {
@@ -465,16 +457,26 @@ final class ArrivalReminders: NSObject, @preconcurrency CLLocationManagerDelegat
     func consumeRoute() { route = nil }
 
     private func valid(_ alert: Alert) -> Bool {
-        (0...86_400).contains(Date.now.timeIntervalSince(alert.date)) &&
-            preference?.detector.currentCountryID == alert.country && !visited.contains(alert.country)
+        !visited.contains(alert.country) &&
+            preference?.detector.matchesReminder(country: alert.country, due: alert.date, now: .now) == true
     }
 
     private func pruneAlert() {
-        guard let alert = preference?.alert, !valid(alert) else { return }
-        remove(alert.id)
+        let previous = preference?.detector
+        preference?.detector.advance(to: .now)
+        if let alert = preference?.alert, !valid(alert) {
+            withdrawAlert()
+            save()
+        } else if previous != preference?.detector {
+            save()
+        }
+    }
+
+    private func withdrawAlert() {
+        if let alert = preference?.alert { remove(alert.id) }
+        preference?.detector.cancelCandidate()
         preference?.alert = nil
         opening = nil
-        save()
     }
 
     private func remove(_ id: String) {
@@ -524,11 +526,8 @@ final class ArrivalReminders: NSObject, @preconcurrency CLLocationManagerDelegat
         preference?.alert = nil
         preference?.detector = ArrivalDetector()
         let start = now.addingTimeInterval(-7_200)
-        let landing = now.addingTimeInterval(-1_800)
         let us = ArrivalSample(latitude: 29.76, longitude: -95.37, horizontalAccuracy: 100, timestamp: start)
-        let fr = ArrivalSample(latitude: 48.8566, longitude: 2.3522, horizontalAccuracy: 100, timestamp: landing)
         _ = preference?.detector.observe(us, index: index, now: start, visited: visited)
-        _ = preference?.detector.observe(fr, index: index, now: landing, visited: visited)
     }
     #endif
 }

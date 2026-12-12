@@ -25,7 +25,7 @@ struct ArrivalSettings: View {
                     .accessibilityIdentifier("arrivalEnable")
                 Button("Cancel", role: .cancel) { }
             } message: {
-                Text("WorldNiche uses your location while open to notice a change of country. Checks stay on this device. A notification can show the country on your Lock Screen. You decide whether to log a visit.")
+                Text("While open, WorldNiche uses your location to check your country on this device. About 20 minutes after a change, a reminder may show the country on your Lock Screen, even if you’ve closed the app. You decide whether to log a visit.")
             }
 
             if reminders.ready && !reminders.busy {
@@ -76,7 +76,7 @@ struct ArrivalSettings: View {
                 .accessibilityIdentifier("arrivalEnableBackground")
             Button("Cancel", role: .cancel) { }
         } message: {
-            Text("With Always location access, iOS can wake WorldNiche after a significant location change. These checks stay on this device and may be delayed. You can keep reminders limited to when the app is open.")
+            Text("With Always location access, iOS can wake WorldNiche after a significant location change. Checks stay on this device. iOS may delay or miss a change.")
         }
     }
 
@@ -104,12 +104,12 @@ struct ArrivalSettings: View {
         }
         if let message = reminders.errorMessage { return message }
         if !reminders.enabled {
-            return "Get a reminder when you arrive in a country missing from your journal. Only you can add a visit."
+            return "Visiting a country you haven’t logged? Get a reminder to add it to your journal."
         }
         let mode = reminders.backgroundEnabled
-            ? "Checks can also run in the background."
-            : "Checks run only while WorldNiche is open."
+            ? "WorldNiche can also detect arrivals in the background."
+            : "WorldNiche checks for arrivals only while open."
         let accuracy = reminders.reducedAccuracy ? " Approximate location may miss a border crossing." : ""
-        return mode + " Reminders need two checks at least 20 minutes apart." + accuracy
+        return mode + " A reminder may arrive about 20 minutes later, even after you close the app." + accuracy
     }
 }
