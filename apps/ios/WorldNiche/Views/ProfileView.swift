@@ -498,6 +498,20 @@ struct ProfileSettingsView: View {
     @State private var sharedItem: ProfileSharedItem?
 
     var body: some View {
+        // A presented sheet can outlive its root during dismissal. Remove its
+        // controls immediately, including any pushed pages and export sheet.
+        if !social.isSignedIn {
+            Palette.paper.ignoresSafeArea()
+        } else if social.deletionPending && social.isBusy {
+            ProgressView("Deleting account…")
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(Palette.paper)
+        } else {
+            settings
+        }
+    }
+
+    private var settings: some View {
         NavigationStack {
             Form {
                 if !social.deletionPending {

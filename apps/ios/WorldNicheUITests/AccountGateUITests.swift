@@ -244,6 +244,8 @@ final class AccountGateUITests: XCTestCase {
         )).firstMatch
         tap(confirm)
         assertLocked(app)
+        XCTAssertTrue(app.buttons["accountApple"].wait(for: \.isHittable, toEqual: true, timeout: 5))
+        capture("Deletion returns to sign-in", app)
     }
 
     @MainActor func testAccountControlsAvailableBeforeProfileSetup() {
@@ -280,10 +282,12 @@ final class AccountGateUITests: XCTestCase {
         XCTAssertTrue(app.buttons["accountApple"].waitForExistence(timeout: 12))
         let forbidden = ["introSkip", "introFindVisits", "introContinueExploring", "landingCountry",
                          "openSaved", "profileSettings", "guestImport", "journalNote_MA", "editVisit_JP",
-                         "passportVisits", "quizQuestion", "saveVisit", "profileName", "invitationError"]
+                         "passportVisits", "quizQuestion", "saveVisit", "profileName", "invitationError",
+                         "signOut", "connectAppleIdentity", "clearLocalData", "deleteAccountAndData", "exportMyData"]
         let controls = app.descendants(matching: .any).matching(NSPredicate(format: "identifier IN %@", forbidden))
         XCTAssertEqual(controls.count, 0)
-        XCTAssertFalse(app.navigationBars["Settings"].exists)
+        // UIKit can keep the sheet's navigation bar until its dismissal animation ends.
+        XCTAssertTrue(app.navigationBars["Settings"].waitForNonExistence(timeout: 5))
         XCTAssertFalse(app.navigationBars["Friend invitation"].exists)
         XCTAssertFalse(app.buttons["Journal"].firstMatch.exists)
         XCTAssertFalse(app.staticTexts["Kyoto"].firstMatch.exists)
