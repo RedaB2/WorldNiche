@@ -74,6 +74,8 @@ class QueryTests(unittest.TestCase):
         p.endpoint(create=True)
         p.endpoint(create=True)
         self.assertEqual(len(p.posts), 1)
+        self.assertIs(p.definition["is_materialized"], False)
+        self.assertEqual(p.definition["data_freshness_seconds"], 900)
         sql = p.definition["query"]["query"]
         for clause in ("properties.wn_environment = 'production'", "properties.wn_schema = '1'",
                        "INTERVAL 90 DAY", "wn_order", "ORDER BY timestamp", "$exception"):
@@ -103,7 +105,9 @@ class QueryTests(unittest.TestCase):
         for value in [click[0], click[2], click[3], p.key]:
             self.assertNotIn(value, json.dumps(events))
         self.assertEqual(p.posts[-1][1]["version"], 2)
-        self.assertEqual(p.posts[-1][1]["refresh"], "direct")
+        for path, body in p.posts:
+            if path.endswith("/run/"):
+                self.assertEqual(body["refresh"], "force")
         self.assertEqual([body["offset"] for path, body in p.posts if path.endswith("/run/")], [0, 2])
 
     def test_no_partial_counts_or_text_injection(self):

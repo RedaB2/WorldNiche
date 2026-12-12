@@ -131,6 +131,7 @@ class PostHog:
         endpoint = self.request(path, allow_missing=create)
         if endpoint is None and create:
             self.request(self.endpoints, {"name": NAME, "query": QUERY, "is_active": True,
+                                         "is_materialized": False, "data_freshness_seconds": 900,
                                          "description": "WorldNiche iOS v1, private owner dashboard"})
             endpoint = self.request(path)
         query = endpoint.get("query") or {}
@@ -145,8 +146,10 @@ class PostHog:
         rows, ids, seen = [], {}, set()
         offset = 0
         while True:
+            # Direct reads require a materialized endpoint. The owner runs this
+            # query on demand and needs a fresh snapshot after ingestion.
             page = self.request(path, {"limit": PAGE_SIZE, "offset": offset,
-                                       "refresh": "direct", "version": version})
+                                       "refresh": "force", "version": version})
             batch = page["results"]
             if not isinstance(batch, list) or page.get("error"):
                 raise ValueError()
