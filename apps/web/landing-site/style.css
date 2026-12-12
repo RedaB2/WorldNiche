@@ -81,11 +81,9 @@ body:not(.care-page) > .site-header { position: absolute; inset: 0 0 auto; paddi
 .intro h1 { font-size: clamp(5rem, 8.3vw, 9rem); line-height: .98; margin-left: -.035em }
 .intro h1 em { letter-spacing: -.063em }
 .intro > p { max-width: 21em; margin-top: clamp(20px, 2vw, 32px); font-size: clamp(1.125rem, 1.46vw, 1.5rem); letter-spacing: -.018em; line-height: 1.47 }
-.store-row { display: flex; align-items: center; gap: 10px; margin: 20px 0 0 -12px }
+.intro .store { display: flex; width: fit-content; margin: 20px 0 0 -12px }
 .store { display: inline-flex; padding: 12px }
 .store img { height: 48px; width: auto }
-.store-row p { white-space: nowrap; font-size: .875rem; letter-spacing: -.01em; line-height: 1.55 }
-.store-row strong { font-weight: 600 }
 .device {
   position: relative;
   width: min(100%, clamp(245px, 21vw, 365px));
@@ -119,7 +117,7 @@ body:not(.care-page) > .site-header { position: absolute; inset: 0 0 auto; paddi
   .intro { text-align: center; padding: 0 0 24px }
   .intro h1 { font-size: clamp(3.75rem, 15vw, 5.25rem) }
   .intro > p { margin: 18px auto 0; font-size: 1.0625rem; max-width: 21em }
-  .store-row { justify-content: center; margin-top: 10px; text-align: left; gap: 6px }
+  .intro .store { margin: 10px auto 0 }
   .coast { top: auto; height: auto; max-height: 710px; object-fit: cover; object-position: center bottom; mask-image: linear-gradient(transparent, #000 21%) }
   .cover .device { width: clamp(205px, 50vw, 250px) }
   .device { padding: 6px }
@@ -131,7 +129,6 @@ body:not(.care-page) > .site-header { position: absolute; inset: 0 0 auto; paddi
   .intro { padding-bottom: 12px }
   .intro h1 { font-size: 16vw }
   .intro > p { font-size: 1rem; margin-top: 14px }
-  .store-row p { font-size: .8125rem }
 }
 @media (max-width: 365px) {
   .site-header nav { gap: 10px; font-size: .75rem }
