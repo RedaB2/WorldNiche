@@ -78,6 +78,47 @@ private actor SyntheticTravelServer: TravelSyncing {
 
 @main @MainActor
 struct TravelChecks {
+    private static func checkRankingConflictWithPendingDeletes(in root: URL) async {
+        let owner = UUID(), server = SyntheticTravelServer(owner)
+        let phone = TravelStore(directory: root.appending(path: "conflict-phone"))
+        let duo = TravelStore(directory: root.appending(path: "conflict-duo"))
+        let france = TravelVisit(countryId: "FR"), morocco = TravelVisit(countryId: "MA")
+        phone.activate(owner)
+        for visit in [france, morocco, TravelVisit(countryId: "IT"), TravelVisit(countryId: "JP")] {
+            precondition(phone.save(visit))
+        }
+        phone.activate(owner, transport: server)
+        await phone.synchronize()
+        duo.activate(owner, transport: server)
+        await duo.synchronize()
+        precondition(duo.rankCountries(["FR", "MA", "IT", "JP"]))
+        await duo.synchronize()
+        let draft = ["JP", "FR", "MA", "IT"]
+        precondition(phone.rankCountries(draft))
+        await phone.synchronize()
+        precondition(phone.rankingConflict == draft)
+
+        // Offline, both countries disappear from the displayed orders. Only
+        // France still has a visit on the other device when the edits land.
+        phone.activate(owner)
+        precondition(phone.delete(france) && phone.delete(morocco))
+        let repeatTrip = TravelVisit(countryId: "FR")
+        precondition(duo.save(repeatTrip))
+        await duo.synchronize()
+        precondition(phone.resolveRanking(["JP", "IT"], keepLocal: true, replacing: ["IT", "JP"]))
+        precondition(phone.rankedCountryIDs == ["JP", "IT"])
+        phone.activate(owner, transport: server)
+        await phone.synchronize()
+        await duo.synchronize()
+        let expected = ["JP", "FR", "IT"]
+        precondition(phone.visits.contains(repeatTrip) && !phone.hasPendingChanges && !phone.hasConflicts)
+        precondition(phone.rankedCountryIDs == expected && duo.rankedCountryIDs == expected)
+        precondition(duo.save(TravelVisit(countryId: "MA")))
+        await duo.synchronize()
+        await phone.synchronize()
+        precondition(phone.rankedCountryIDs == expected && duo.rankedCountryIDs == expected)
+    }
+
     private static func checkRankings(in root: URL) async {
         let owner = UUID(), server = SyntheticTravelServer(owner)
         let cache = root.appending(path: "rankings")
@@ -340,6 +381,7 @@ struct TravelChecks {
         let root = URL.temporaryDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory)
         defer { try? FileManager.default.removeItem(at: root) }
         await checkRankings(in: root)
+        await checkRankingConflictWithPendingDeletes(in: root)
         try await checkSelectedCountries(in: root)
         try await checkPhotoConflicts(in: root)
         let first = root.appending(path: "device1")

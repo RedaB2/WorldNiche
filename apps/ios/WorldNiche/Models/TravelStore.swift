@@ -254,12 +254,15 @@ final class TravelStore {
 
     @discardableResult
     func resolveRanking(_ draft: [String], keepLocal: Bool, replacing remote: [String]) -> Bool {
-        guard log.moreToPull != true, draft == rankingConflict, remote == rankedCountryIDs else {
+        guard log.moreToPull != true, let fullDraft = log.rankingDraft,
+              draft == visitedOnly(fullDraft), remote == rankedCountryIDs else {
             errorMessage = "Your rankings changed. Review the latest version."
             return false
         }
         var next = log
-        if keepLocal { next.rank(draft) }
+        // A pending deletion hides a country locally. Let the server check
+        // for repeat visits on other devices before pruning its rank.
+        if keepLocal { next.rank(fullDraft) }
         next.rankingDraft = nil
         return commit(next)
     }
