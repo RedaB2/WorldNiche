@@ -196,7 +196,7 @@ struct ProfileView: View {
                 .buttonStyle(.glassProminent).tint(Palette.forest).controlSize(.large)
                 .disabled(social.isBusy || social.deletionPending || social.profile?.communityRestricted == true)
                 .accessibilityIdentifier("inviteFriend")
-                Text("Send a private link to one friend. Opening it connects you both.")
+                Text("Send privately. A signed-in recipient can connect just by opening the link.")
                     .font(.footnote).foregroundStyle(Palette.muted)
                 if !social.friends.isEmpty {
                     LazyVStack(spacing: 0) {

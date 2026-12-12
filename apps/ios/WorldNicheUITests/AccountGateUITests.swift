@@ -252,7 +252,12 @@ final class AccountGateUITests: XCTestCase {
         tap(app.buttons["setupSettings"])
         XCTAssertTrue(app.buttons["signOut"].waitForExistence(timeout: 6))
         reveal(app.buttons["profilePrivacyDetails"], in: app)
-        XCTAssertTrue(app.descendants(matching: .any)["Privacy policy"].firstMatch.exists)
+        // The next row may not be populated in a short landscape sheet.
+        let policy = app.descendants(matching: .any)["Privacy policy"].firstMatch
+        for _ in 0..<3 where !policy.exists || !policy.isHittable {
+            app.collectionViews.firstMatch.swipeUp()
+        }
+        XCTAssertTrue(policy.exists && policy.isHittable && policy.isEnabled)
         reveal(app.buttons["deleteAccountAndData"], in: app)
         XCTAssertTrue(app.buttons["deleteAccountAndData"].isEnabled)
         tap(app.navigationBars["Settings"].buttons["Done"])
