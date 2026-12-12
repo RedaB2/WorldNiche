@@ -80,7 +80,7 @@ struct VisitPhotoPicker: View {
             .disabled(loading)
             .onChange(of: items) { _, selection in
                 guard !selection.isEmpty, !loading else { return }
-                let owner = social.travel.owner
+                let workspaceID = social.travel.workspaceID
                 loading = true
                 Task {
                     defer { loading = false; items = [] }
@@ -90,7 +90,8 @@ struct VisitPhotoPicker: View {
                                 throw CocoaError(.fileReadCorruptFile)
                             }
                             let photo = try await TravelPhotoStore.sanitized(original)
-                            guard owner == social.travel.owner else { return }
+                            guard workspaceID == social.travel.workspaceID,
+                                  let owner = social.activeOwner, owner == social.travel.owner else { return }
                             if !accept(photo) { failure = true }
                         } catch { failure = true }
                     }
@@ -161,8 +162,8 @@ struct VisitAlbum: View {
                                 .accessibilityIdentifier("removeVisitPhoto")
                         }.buttonStyle(.bordered).disabled(loading)
                     } else {
-                        ContentUnavailableView("A place for your photos", systemImage: "photo.on.rectangle.angled",
-                            description: Text("Keep up to \(TravelPhotoStore.limit) photos with this visit."))
+                        ContentUnavailableView("Add visit photos", systemImage: "photo.on.rectangle.angled",
+                            description: Text("Selected photos sync privately with this visit."))
                     }
                     VisitPhotoPicker(loading: $loading, count: TravelPhotoStore.limit - photos.count) { data in
                         let accepted = store.add(data, to: visit.id)

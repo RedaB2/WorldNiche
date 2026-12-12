@@ -11,7 +11,7 @@ Use `/Users/rb/dev/WorldNiche` on the owner's Mac. This is the GitHub repository
 | Private build and review evidence | `outputs/`, ignored |
 | Private export settings and recovery archives | `.local/`, ignored |
 
-For a new task, pull current `main` and create a branch. Use a Git worktree when another task is already editing this checkout. Worktrees share Git history but not ignored local files. Guest builds and synthetic tests work without service credentials. Configured device or release builds need the owner's local files and Keychain access, supplied privately. Do not copy those files into public attachments or commits.
+For a new task, pull current `main` and create a branch. Use a Git worktree when another task is already editing this checkout. Worktrees share Git history but not ignored local files. The signed-out screen and synthetic simulator tests work without service credentials. Configured device or release builds need the owner's local files and Keychain access, supplied privately. Do not copy those files into public attachments or commits.
 
 ## Local configuration
 

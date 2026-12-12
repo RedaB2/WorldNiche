@@ -45,18 +45,20 @@ struct ShareWithFriendsView: View {
         NavigationStack {
             Group {
                 if !social.isSignedIn || social.deletionPending {
-                    unavailable("Sign in and log a visit in your account to share a postcard.")
+                    unavailable("Sharing is unavailable for this account.")
+                } else if social.needsProfileSetup {
+                    unavailable("Set up your profile and add a friend to exchange postcards.")
                 } else if social.profile?.communityRestricted == true {
                     unavailable("Community sharing is paused.")
                 } else if social.profile?.shareExploration != true {
-                    unavailable("Friend sharing is off. You can change who sees your explored countries in Profile settings.")
+                    unavailable("Turn on “Share explored countries with friends” in Profile settings.")
                 } else if social.friends.isEmpty {
                     unavailable("Add a friend from Profile to exchange postcards.")
                 } else if let country = CountryRepository.country(id: visit.countryId), let owner = social.travel.owner,
                           let profile = social.profile, profile.id == owner, let api = social.api {
                     if sent {
                         ContentUnavailableView("Postcard shared", systemImage: "checkmark.circle",
-                            description: Text("To stop sharing, open Postcards in Journal and choose Sent."))
+                            description: Text("Stop sharing in Journal → Postcards → Sent."))
                     } else {
                         editor(country: country, profile: profile, owner: owner, api: api)
                     }
@@ -80,7 +82,6 @@ struct ShareWithFriendsView: View {
     private func editor(country: Country, profile: ExplorerProfile, owner: UUID, api: SocialAPI) -> some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                Eyebrow(text: "Postcard preview")
                 PostcardFront(country: country, byline: "From \(profile.displayName)", year: year, styles: chosen)
                 if visit.year != nil { Toggle("Include visit year", isOn: $shareYear) }
                 if !styles.isEmpty { Toggle("Include trip styles", isOn: $shareStyles) }
@@ -98,7 +99,7 @@ struct ShareWithFriendsView: View {
                     .accessibilityAddTraits(friend.id == selected ? .isSelected : [])
                     .accessibilityIdentifier("chooseFriend-\(friend.id.uuidString)")
                 }
-                Text("Only your selected friend can open this card. You can revoke access from Sent in Journal.")
+                Text("Only this friend can open the card. Revoke access in Journal → Postcards → Sent.")
                     .font(.footnote).foregroundStyle(Palette.muted)
                 if let error { Text(error).font(.callout).foregroundStyle(.red) }
                 if !social.travel.isSynced(visit) {
@@ -148,8 +149,8 @@ struct FriendsPostcardsView: View {
                    social.isSignedIn, !social.deletionPending, phase == .active {
                     PostcardMailbox(owner: owner, api: api).id(owner)
                 } else if phase == .active {
-                    ContentUnavailableView("Friend postcards", systemImage: "envelope",
-                        description: Text("Sign in from Profile to see postcards sent by your friends."))
+                    ContentUnavailableView("Postcards unavailable", systemImage: "envelope",
+                        description: Text("Check your connection and try again."))
                 } else {
                     Palette.paper
                 }
@@ -187,8 +188,8 @@ private struct PostcardMailbox: View {
                         if visible.isEmpty {
                             ContentUnavailableView(sent ? "No shared postcards" : "Your inbox is empty",
                                 systemImage: "envelope.open",
-                                description: Text(sent ? "Share a visit from your journal to send a postcard." :
-                                    "Postcards friends share with you will appear here."))
+                                description: Text(sent ? "Choose Share on a Journal visit to send one." :
+                                    "Cards from friends will appear here."))
                         } else {
                             LazyVGrid(columns: [GridItem(.adaptive(minimum: 310), spacing: 16, alignment: .top)], spacing: 16) {
                                 ForEach(visible) { card in

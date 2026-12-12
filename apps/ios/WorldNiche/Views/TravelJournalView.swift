@@ -7,8 +7,6 @@ struct TravelJournalView: View {
     @State private var logging = false
     @State private var findingVisits = false
     @State private var conflicts = false
-    @State private var signIn = false
-    @State private var explainSignIn = false
     @State private var friends = false
     @State private var search = ""
 
@@ -50,13 +48,12 @@ struct TravelJournalView: View {
                         Label(ranking ? "Your favorite places" : "Where have you been?",
                               systemImage: ranking ? "list.number" : "book.closed")
                     } description: {
-                        Text(ranking ? "Log a visit to add a country to your private ranking." :
-                             "Start with a place you remember. Add a photo, a highlight or just the country.")
+                        Text(ranking ? "Log a visit to start your private ranking." :
+                             "A country is enough. Add photos and memories anytime.")
                     } actions: {
                         Button("Find visits in Photos", systemImage: "photo.on.rectangle.angled") { findingVisits = true }
                             .buttonStyle(.borderedProminent).tint(Palette.forest).foregroundStyle(.white)
                             .accessibilityIdentifier("journalFindVisits")
-                        Button("Log your first visit") { logging = true }.buttonStyle(.bordered)
                     }
                 } else if ranking {
                     CountryRankingView()
@@ -70,13 +67,6 @@ struct TravelJournalView: View {
                 PhotoCountryReview { ranking = false; search = "" }
             }
             .sheet(isPresented: $logging) { VisitEditor() }
-            .alert("Open your account journal?", isPresented: $explainSignIn) {
-                Button("Sign in") { signIn = true }
-                Button("Cancel", role: .cancel) {}
-            } message: {
-                Text("Visits and private rankings in your account sync across devices. Existing guest entries stay here. Sign out to see them again.")
-            }
-            .sheet(isPresented: $signIn) { ProfileSignInView() }
             .sheet(isPresented: $conflicts) { TravelConflictsView() }
             .sheet(isPresented: $friends) { FriendsPostcardsView() }
             .task { await social.syncTravel() }
@@ -86,16 +76,11 @@ struct TravelJournalView: View {
     private var syncStatus: some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack {
-                let guest = travel.isAvailable && travel.owner == nil
-                Label(guest ? "Guest journal · Local only" : travel.status,
-                      systemImage: guest ? "person.crop.circle" : "lock.fill")
+                Label(travel.status, systemImage: "lock.fill")
                     .accessibilityIdentifier("visitSyncState")
                 Spacer()
                 if travel.hasConflicts {
                     Button("Compare edits") { conflicts = true }.bold()
-                } else if guest && social.isConfigured {
-                    Button("Sign in") { explainSignIn = true }.bold()
-                        .accessibilityIdentifier("journalSignIn")
                 } else if social.isSignedIn && !travel.isSyncing {
                     Button("Refresh", systemImage: "arrow.triangle.2.circlepath") { Task { await social.syncTravel() } }
                         .accessibilityIdentifier("refreshTravel")
@@ -214,7 +199,7 @@ struct VisitCard: View {
         Menu {
             Button("Make a postcard", systemImage: "photo.on.rectangle") { postcard = true }
                 .accessibilityIdentifier("makePostcard")
-            Button("Share with friends", systemImage: "person.2") { friendShare = true }
+            Button("Send to a friend", systemImage: "person.2") { friendShare = true }
                 .accessibilityIdentifier("sendPostcard")
         } label: {
             Label("Share", systemImage: "square.and.arrow.up").frame(minHeight: 44)
@@ -248,7 +233,8 @@ private struct CountryRankingView: View {
                                 }.disabled(index == 0)
                                 Button("Remove from ranking", systemImage: "minus.circle") { apply(order.filter { $0 != id }, snapshot) }
                             } label: {
-                                Image(systemName: "ellipsis.circle").frame(width: 40, height: 44)
+                                Image(systemName: "ellipsis.circle").frame(width: 44, height: 44)
+                                    .accessibilityLabel("Ranking options for \(stamp.country.name)")
                             }.accessibilityIdentifier("rankOptions_\(id)")
                         }
                         .accessibilityElement(children: .contain)
@@ -265,11 +251,11 @@ private struct CountryRankingView: View {
             } footer: {
                 VStack(alignment: .leading, spacing: 5) {
                     if travel.rankingConflict != nil {
-                        Text("Compare edits to choose which order to keep.")
+                        Text("Compare edits to choose an order.")
                     } else if !travel.canRankCountries {
-                        Text("Waiting for the full journal before changing your ranking.")
+                        Text("Finish syncing to edit your ranking.")
                     } else {
-                        Text(order.isEmpty ? "Pick a country to start your list." : "Drag to change the order. Each country gets one spot.")
+                        Text(order.isEmpty ? "Tap Rank beside a country to start." : "Drag to reorder countries.")
                     }
                     if let last = travel.lastSyncedAt, !travel.isSyncing, !travel.hasConflicts {
                         Text("Last synced \(last, style: .relative) ago")

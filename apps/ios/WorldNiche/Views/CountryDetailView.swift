@@ -8,6 +8,7 @@ struct CountryDetailView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var scenePhase
     @EnvironmentObject private var factCatalog: HistoricalFactCatalog
+    @State private var workspaceID: UUID?
     @State private var currentProgress = CountryReadingProgress()
     @State private var scrollPhase = ScrollPhase.idle
     @State private var bottomPull = false
@@ -35,6 +36,7 @@ struct CountryDetailView: View {
                     CountryExplorationFinish(country: country, ready: readingProgress.isReady,
                         explored: isExplored, pulling: bottomPull && scrollPhase == .interacting,
                         onComplete: {
+                            guard ownsReading else { return }
                             saveReadingProgress()
                             journal.completeExploration(country)
                         })
@@ -84,6 +86,7 @@ struct CountryDetailView: View {
                 }
                 ToolbarItemGroup(placement: .topBarTrailing) {
                     Button.haptic(journal.savedIDs.contains(country.id) ? "Unsave country" : "Save country", systemImage: journal.savedIDs.contains(country.id) ? "bookmark.fill" : "bookmark") {
+                        guard ownsReading else { return }
                         journal.toggleSaved(country)
                     }.labelStyle(.iconOnly).accessibilityIdentifier("saveCountry")
                     ShareLink(item: shareText) {
@@ -95,7 +98,7 @@ struct CountryDetailView: View {
                 Button.haptic { showCompanion = true } label: {
                     HStack {
                         Image(systemName: "sparkle")
-                        Text("Curious? Ask Niche").fontWeight(.medium)
+                        Text("Ask Niche").fontWeight(.medium)
                         Spacer()
                     }
                     .scaledFont(size: 14)
@@ -111,35 +114,35 @@ struct CountryDetailView: View {
             .sheet(isPresented: $showVisit) { VisitEditor(country: country) }
             .sheet(isPresented: $showReviews) { CountryReviewsView(country: country) }
             .sheet(isPresented: $showNote) { JournalNoteView(country: country) }
-            .onChange(of: social.travel.owner) {
+            .onChange(of: social.travel.workspaceID) {
                 showVisit = false
                 showReviews = false
                 showNote = false
+                showCompanion = false
+                dismiss()
             }
             .sheet(isPresented: $showCompanion) {
                 CompanionView(country: country, fact: displayedFact, music: music)
                     .id(displayedFact)
             }
-            .onAppear { journal.selectFact(for: country, from: facts) }
-            .onChange(of: facts) { _, updated in journal.selectFact(for: country, from: updated) }
-            .onChange(of: journal.snapshot.deviceId) {
-                showCompanion = false
-                currentProgress = CountryReadingProgress()
-                journal.selectFact(for: country, from: facts)
+            .onAppear {
+                if workspaceID == nil { workspaceID = social.travel.workspaceID }
+                selectFact()
             }
+            .onChange(of: facts) { selectFact() }
             .onChange(of: showCompanion) { _, visible in
-                if !visible { journal.selectFact(for: country, from: facts) }
+                if !visible { selectFact() }
             }
             .task(id: "\(country.id)-music-\(musicRefreshID)-\(refreshID)") {
                 await loadMusic(forceRefresh: musicRefreshID > 0 || refreshID > 0)
             }
             .refreshLiveContent {
-                if !showCompanion { journal.selectFact(for: country, from: facts) }
+                if !showCompanion { selectFact() }
                 refreshID += 1
             }
             .refreshSocialProfiles(enabled: social.isSignedIn)
             .refreshable {
-                journal.selectFact(for: country, from: facts, advance: true)
+                selectFact(advance: true)
                 async let chart: Void = loadMusic(forceRefresh: true)
                 await factCatalog.refresh(force: true)
                 await chart
@@ -162,7 +165,19 @@ struct CountryDetailView: View {
         return progress
     }
 
+    // A disappearing sheet can still receive scroll and catalog callbacks
+    // after sign-out has replaced the account's journal.
+    private var ownsReading: Bool {
+        workspaceID == social.travel.workspaceID && social.activeOwner != nil && social.activeOwner == journal.owner
+    }
+
+    private func selectFact(advance: Bool = false) {
+        guard ownsReading else { return }
+        journal.selectFact(for: country, from: facts, advance: advance)
+    }
+
     private func saveReadingProgress() {
+        guard ownsReading else { return }
         journal.saveReadingProgress(readingProgress, for: country)
     }
 
@@ -195,7 +210,7 @@ struct CountryDetailView: View {
                             .accessibilityIdentifier("historicalFactPosition")
                         Spacer()
                         Button.haptic("Next fact", systemImage: "arrow.right") {
-                            journal.selectFact(for: country, from: facts, advance: true)
+                            selectFact(advance: true)
                         }
                         .scaledFont(size: 13, weight: .medium)
                         .frame(minHeight: 44)

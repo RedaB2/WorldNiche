@@ -7,7 +7,7 @@ extension PostVisitReminders {
         guard enabled, !social.deletionPending else { return }
         let travel = social.travel
         let workspace = travel.workspaceID
-        let owner = await social.api?.currentUserID()
+        guard let owner = await social.api?.currentUserID() else { return }
         guard enabled, workspace == travel.workspaceID, !social.deletionPending,
               UIApplication.shared.isProtectedDataAvailable,
               let logged = travel.reminderEntries(owner: owner) else { return }
@@ -19,6 +19,7 @@ struct PostVisitLifecycle: ViewModifier {
     let social: SocialStore
     @Environment(\.scenePhase) private var phase
     @State private var anchor = UIView()
+    @State private var reminderSheet: UIViewController?
     private let reminders = PostVisitReminders.shared
 
     private struct Workspace: Equatable {
@@ -31,7 +32,7 @@ struct PostVisitLifecycle: ViewModifier {
 
     private var workspace: Workspace {
         let travel = social.travel
-        return Workspace(id: travel.workspaceID, owner: travel.owner, ready: travel.canAddSelectedCountries,
+        return Workspace(id: travel.workspaceID, owner: travel.owner, ready: travel.canAddSelectedCountries && social.activeOwner != nil && social.activeOwner == travel.owner,
                          deleting: social.deletionPending, logged: TravelVisit.latestEntryTimes(travel.visits))
     }
 
@@ -47,6 +48,10 @@ struct PostVisitLifecycle: ViewModifier {
                 } else if old.ready && old.id != current.id {
                     reminders.reset()
                 }
+            }
+            .onDisappear {
+                reminderSheet?.dismiss(animated: false)
+                reminderSheet = nil
             }
             .onChange(of: phase, initial: true) { _, phase in reminders.setActive(phase == .active) }
             .task(id: phase == .active && workspace.ready && !workspace.deleting ? reminders.route : nil) {
@@ -75,6 +80,7 @@ struct PostVisitLifecycle: ViewModifier {
                         .environment(social).tint(Palette.pine)
                     let sheet = UIHostingController(rootView: editor)
                     sheet.modalPresentationStyle = .pageSheet
+                    reminderSheet = sheet
                     presenter.present(sheet, animated: true)
                     reminders.consumeRoute()
                     return

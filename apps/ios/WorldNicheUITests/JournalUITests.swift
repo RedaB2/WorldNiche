@@ -1,5 +1,21 @@
 import XCTest
 
+extension XCUIApplication {
+    // The keyboard can still be laying out when typeText returns. Check the
+    // actual draft, then target Save in this country's visible navigation bar.
+    @MainActor func journalSaveButton(country: String, draft: String,
+                                      file: StaticString = #filePath, line: UInt = #line) -> XCUIElement {
+        let editor = textViews.matching(identifier: "journalNoteEditor")
+            .matching(NSPredicate(format: "value == %@", draft)).firstMatch
+        XCTAssertTrue(editor.waitForExistence(timeout: 12), file: file, line: line)
+        let save = navigationBars[country].buttons["saveJournalNote"]
+        XCTAssertTrue(save.waitForExistence(timeout: 6), file: file, line: line)
+        XCTAssertTrue(save.wait(for: \.isEnabled, toEqual: true, timeout: 6), file: file, line: line)
+        XCTAssertTrue(save.wait(for: \.isHittable, toEqual: true, timeout: 10), file: file, line: line)
+        return save
+    }
+}
+
 final class JournalUITests: XCTestCase {
     override func setUpWithError() throws { continueAfterFailure = false }
 
@@ -41,8 +57,9 @@ final class JournalUITests: XCTestCase {
         let editor = app.textViews["journalNoteEditor"]
         XCTAssertTrue(editor.waitForExistence(timeout: 5))
         editor.tap()
-        editor.typeText("Ask about the music in Marrakech.")
-        app.buttons["saveJournalNote"].tap()
+        let original = "Ask about the music in Marrakech."
+        editor.typeText(original)
+        app.journalSaveButton(country: "Morocco", draft: original).tap()
         XCTAssertTrue(app.staticTexts["Ask about the music in Marrakech."].waitForExistence(timeout: 5))
         app.terminate()
         app.launchArguments = ["-worldniche-skip-intro", "-worldniche-journal-fixture", "resume"]
@@ -60,7 +77,7 @@ final class JournalUITests: XCTestCase {
         XCTAssertTrue(editor.waitForExistence(timeout: 5))
         app.buttons["clearJournalNote"].tap()
         XCTAssertEqual(editor.value as? String, "")
-        app.buttons["saveJournalNote"].tap()
+        app.journalSaveButton(country: "Morocco", draft: "").tap()
         XCTAssertTrue(app.staticTexts["Add a note"].waitForExistence(timeout: 5))
         capture("Journal note removed", app)
     }
@@ -77,11 +94,12 @@ final class JournalUITests: XCTestCase {
         let editor = app.textViews["journalNoteEditor"]
         XCTAssertTrue(editor.waitForExistence(timeout: 5))
         editor.tap()
-        editor.typeText("Try the local radio.")
-        XCTAssertTrue(app.buttons["saveJournalNote"].isHittable)
+        let note = "Try the local radio."
+        editor.typeText(note)
+        let save = app.journalSaveButton(country: "Morocco", draft: note)
         XCTAssertTrue(app.buttons["cancelJournalNote"].isHittable)
         capture("Private journal note at large text", app)
-        app.buttons["saveJournalNote"].tap()
+        save.tap()
         XCTAssertTrue(app.staticTexts["Try the local radio."].waitForExistence(timeout: 5))
     }
 

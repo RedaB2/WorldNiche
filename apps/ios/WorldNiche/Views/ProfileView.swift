@@ -4,7 +4,7 @@ import PhotosUI
 import SwiftUI
 import UIKit
 
-private let profileCheckDisclosure = "Allow OpenAI to check your name and photo before sharing with friends. Your choice applies to future edits and can be changed in Settings."
+private let profileCheckDisclosure = "Allow WorldNiche to send your name and photo to OpenAI for safety checks before sharing with friends? This includes future edits. Change anytime in Settings."
 
 extension View {
     func refreshSocialProfiles(enabled: Bool = true) -> some View {
@@ -19,7 +19,7 @@ private struct VisibleSocialProfilesModifier: ViewModifier {
     let enabled: Bool
 
     private var refreshID: String {
-        "\(visible && enabled && scenePhase == .active)|\(social.isSignedIn)|\(social.profile?.id?.uuidString ?? "guest")"
+        "\(visible && enabled && scenePhase == .active)|\(social.isSignedIn)|\(social.profile?.id?.uuidString ?? "pending")"
     }
 
     func body(content: Content) -> some View {
@@ -45,19 +45,18 @@ struct ProfileView: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var showEditor = false
     @State private var showSettings = false
-    @State private var showSignIn = false
     @State private var selectedFriend: ExplorerFriend?
     @State private var sharedItem: ProfileSharedItem?
 
     var body: some View {
-        if social.isSignedIn && !social.hasLoadedProfile && !showSignIn {
+        if social.isSignedIn && !social.hasLoadedProfile {
             NavigationStack {
                 VStack(spacing: 18) {
                     if social.isBusy || social.errorMessage == nil {
                         ProgressView("Loading your profile…")
                     } else {
-                        Text("Let’s reconnect.").scaledFont(size: 30, design: .serif)
-                        Text("We couldn’t load your profile. Your saved choices haven’t changed.")
+                        Text("Profile unavailable").scaledFont(size: 30, design: .serif)
+                        Text("Check your connection. Your saved choices haven’t changed.")
                             .multilineTextAlignment(.center).foregroundStyle(Palette.muted)
                         Button.haptic("Try again") { Task { await social.refresh() } }
                             .buttonStyle(.glassProminent).tint(Palette.forest)
@@ -70,11 +69,12 @@ struct ProfileView: View {
                 .toolbar {
                     ToolbarItem(placement: .topBarTrailing) {
                         Button.haptic("Settings", systemImage: "gearshape") { showSettings = true }
+                            .accessibilityIdentifier("profileSettings")
                     }
                 }
                 .sheet(isPresented: $showSettings) { ProfileSettingsView() }
             }
-        } else if social.needsProfileSetup && !showSignIn {
+        } else if social.needsProfileSetup {
             ProfileSetupView()
         } else {
             profileContent
@@ -96,10 +96,6 @@ struct ProfileView: View {
                                 .accessibilityIdentifier("profileSaveConfirmation")
                         }
                         explorationSummary
-                    } else {
-                        welcome
-                    }
-                    if social.profile != nil {
                         friendsSection
                     }
                     if let message = social.errorMessage {
@@ -121,12 +117,11 @@ struct ProfileView: View {
             }
             .sheet(isPresented: $showEditor) { ProfileEditorView() }
             .sheet(isPresented: $showSettings) { ProfileSettingsView() }
-            .sheet(isPresented: $showSignIn) { ProfileSignInView() }
             .sheet(item: $selectedFriend) { friend in ProfileFriendView(friend: friend) }
             .sheet(item: $sharedItem) { item in ProfileShareSheet(url: item.url, invitationTitle: item.invitationTitle) }
             .refreshable { await social.refresh() }
             .task { await social.refresh() }
-            .refreshSocialProfiles(enabled: !showEditor && !showSettings && !showSignIn && selectedFriend == nil)
+            .refreshSocialProfiles(enabled: !showEditor && !showSettings && selectedFriend == nil)
         }
     }
 
@@ -178,44 +173,15 @@ struct ProfileView: View {
         .accessibilityElement(children: .combine)
     }
 
-    private var welcome: some View {
-        VStack(alignment: .leading, spacing: 18) {
-            Text("A world to share.")
-                .scaledFont(size: 37, design: .serif)
-                .tracking(-1)
-                .foregroundStyle(Palette.pine)
-            Text("Make discoveries together. Choose your name, add a photo if you like, and invite your friends.")
-                .font(.subheadline).foregroundStyle(Palette.muted)
-            Button.haptic("Continue with Apple") { showSignIn = true }
-                .buttonStyle(.glassProminent).tint(Palette.forest)
-                .controlSize(.large)
-                .disabled(social.deletionPending)
-                .accessibilityIdentifier("profileAccountEntry")
-            Text("Keep exploring without an account, or join your friends when you’re ready.")
-                .font(.footnote).foregroundStyle(Palette.muted)
-        }
-    }
-
-    @ViewBuilder
     private var friendsSection: some View {
         VStack(alignment: .leading, spacing: 18) {
-            Text("Curiosity, together.")
+            Text("Friends")
                 .scaledFont(size: 28, design: .serif)
                 .foregroundStyle(Palette.pine)
+                .accessibilityAddTraits(.isHeader)
             if !social.isConfigured {
-                Label("Friends are not available in this build yet.", systemImage: "person.2")
+                Label("Friend invitations are unavailable.", systemImage: "person.2")
                     .font(.subheadline).foregroundStyle(Palette.muted)
-                Text("Your profile, journal and saved countries still work on this device.")
-                    .font(.footnote).foregroundStyle(Palette.muted)
-                Button.haptic("Sign-in options", systemImage: "person.crop.circle") { showSignIn = true }
-                    .buttonStyle(.glass).controlSize(.large)
-                    .accessibilityIdentifier("signInForFriends")
-            } else if !social.isSignedIn {
-                Text("Sign in to add friends and see the places they’ve explored. You choose which discoveries your friends can see.")
-                    .font(.subheadline).foregroundStyle(Palette.muted)
-                Button.haptic("Continue with Apple") { showSignIn = true }
-                    .buttonStyle(.glass).controlSize(.large)
-                    .accessibilityIdentifier("profileAccountEntry")
             } else {
                 Button.haptic {
                     Task {
@@ -230,18 +196,9 @@ struct ProfileView: View {
                 .buttonStyle(.glassProminent).tint(Palette.forest).controlSize(.large)
                 .disabled(social.isBusy || social.deletionPending || social.profile?.communityRestricted == true)
                 .accessibilityIdentifier("inviteFriend")
-                Text("Share your personal link to add each other as friends and explore cultures together.")
+                Text("Send privately. A signed-in recipient can connect just by opening the link.")
                     .font(.footnote).foregroundStyle(Palette.muted)
-                if social.friends.isEmpty {
-                    VStack(spacing: 10) {
-                        Image(systemName: "person.2").font(.title2.weight(.light))
-                        Text("Your first fellow explorer is one link away.")
-                            .font(.subheadline).multilineTextAlignment(.center)
-                    }
-                    .foregroundStyle(Palette.muted)
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 24)
-                } else {
+                if !social.friends.isEmpty {
                     LazyVStack(spacing: 0) {
                         ForEach(social.friends, id: \.id) { friend in
                             Button.haptic { selectedFriend = friend } label: {
@@ -283,7 +240,6 @@ private struct ProfileModerationNotice: View {
             if profile.communityRestricted == true {
                 Label("Sharing is paused", systemImage: "person.crop.circle.badge.exclamationmark")
                     .font(.headline)
-                Text("Contact us for help with your profile.")
                 if let url = social.supportURL { Link("Contact support", destination: url) }
             }
             if profile.nameModerationStatus == .rejected {
@@ -332,9 +288,9 @@ private struct ProfileEditorView: View {
     @Environment(SocialStore.self) private var social
     @Environment(\.dismiss) private var dismiss
     @State private var name = ""
-    @State private var sharing = true
+    @State private var sharing: Bool?
     @State private var automaticChecks = false
-    @State private var initialized = false
+    @State private var workspaceID: UUID?
     @State private var attemptedSave = false
     @State private var submitting = false
     @State private var selectedPhoto: PhotosPickerItem?
@@ -357,14 +313,6 @@ private struct ProfileEditorView: View {
         let photoTitle = hasPhoto ? "Change photo" : "Add a photo"
         NavigationStack {
             Form {
-                if isSetup {
-                    Section {
-                        Text("Make yourself at home.")
-                            .scaledFont(size: 31, design: .serif).foregroundStyle(Palette.pine)
-                        Text("A name your friends know. A photo if you like.")
-                            .foregroundStyle(Palette.muted)
-                    }.listRowBackground(Color.clear)
-                }
                 if let profile = social.profile, profile.needsProfileAttention {
                     Section { ProfileModerationNotice(profile: profile) }
                 }
@@ -380,7 +328,9 @@ private struct ProfileEditorView: View {
                             if value.count > 32 { name = String(value.prefix(32)) }
                         }
                 } header: { Text("Display name") } footer: {
-                    Text("A first name or nickname is enough.")
+                    Text(isSetup
+                         ? "Set up a profile to connect with friends. A nickname is fine."
+                         : "Friends see only approved changes.")
                 }
                 Section {
                     HStack {
@@ -407,20 +357,16 @@ private struct ProfileEditorView: View {
                     }
                     if photoLoading { ProgressView("Preparing your photo…") }
                     if let photoError { ProfileStatusMessage(message: photoError) }
-                } header: { Text("Profile photo") } footer: {
-                    Text("Optional. Your initials look good here too.")
-                }
-                QuizReminderSettings()
+                } header: { Text("Profile photo · Optional") }
                 Section {
-                    Toggle("Share explored countries with friends", isOn: $sharing)
+                    Toggle("Share explored countries with friends", isOn: Binding(
+                        get: { sharing ?? social.profile?.shareExploration ?? false },
+                        set: { sharing = $0 }
+                    ))
                         .accessibilityIdentifier("profileSharingToggle")
                         .disabled(!social.isSignedIn || social.profile?.communityRestricted == true)
                 } footer: {
-                    Text("Only friends you add can see what you explore. Your visits, notes and saved countries stay private. Change this anytime in Settings.")
-                }
-                Section {
-                    Link("Community guidelines", destination: social.communityURL)
-                    if let url = social.privacyPolicyURL { Link("Privacy policy", destination: url) }
+                    Text("When on, friends see completed readings and weekly quiz scores. Visits, notes and bookmarks stay private. Turning this off revokes sent postcards.")
                 }
                 if attemptedSave, let message = social.errorMessage {
                     Section { ProfileStatusMessage(message: message) }
@@ -432,7 +378,7 @@ private struct ProfileEditorView: View {
                                 .font(.footnote).foregroundStyle(Palette.muted)
                                 .accessibilityIdentifier("signupProfileConsent")
                         }
-                        Button.haptic(submitting ? "Saving…" : social.profile?.profileCheckConsentRecorded == true ? "Continue" : "Agree and continue") {
+                        Button.haptic(submitting ? "Saving…" : social.profile?.profileCheckConsentRecorded == true ? "Continue" : "Allow automatic checks") {
                             if social.profile?.profileCheckConsentRecorded != true { automaticChecks = true }
                             save()
                         }
@@ -451,9 +397,13 @@ private struct ProfileEditorView: View {
                         }
                     } footer: {
                         if social.profile?.profileCheckConsentRecorded != true {
-                            Text("If you continue without allowing this, updates may take longer to appear to friends.")
+                            Text("Without automatic checks, our team reviews updates. This may take longer.")
                         }
                     }
+                }
+                Section {
+                    Link("Community guidelines", destination: social.communityURL)
+                    if let url = social.privacyPolicyURL { Link("Privacy policy", destination: url) }
                 }
             }
             .disabled(social.deletionPending || submitting)
@@ -491,6 +441,7 @@ private struct ProfileEditorView: View {
                 defer { if self.selectedPhoto == selectedPhoto { photoLoading = false } }
                 do {
                     guard let photo = try await selectedPhoto.loadTransferable(type: SelectedAvatarPhoto.self), !Task.isCancelled else { return }
+                    guard workspaceID == social.travel.workspaceID, social.activeOwner != nil else { return }
                     selectedPhotoData = photo.data
                     removePhoto = false
                 } catch {
@@ -499,22 +450,22 @@ private struct ProfileEditorView: View {
                 }
             }
             .onAppear {
-                guard !initialized else { return }
-                initialized = true
+                guard workspaceID == nil, social.activeOwner != nil else { return }
+                workspaceID = social.travel.workspaceID
                 name = isSetup ? social.suggestedProfileName : social.profile?.editableDisplayName ?? ""
-                sharing = isSetup ? social.suggestedProfileSharing : social.profile?.shareExploration ?? true
                 automaticChecks = social.profile?.automaticProfileChecksEnabled == true
             }
         }
     }
 
     private func save() {
-        guard !submitting else { return }
+        guard !submitting, let workspaceID else { return }
         nameFocused = false
         attemptedSave = true
         submitting = true
         Task {
             defer { submitting = false }
+            guard workspaceID == social.travel.workspaceID, social.activeOwner != nil else { return }
             if isSetup {
                 await social.completeProfileSetup(name: trimmedName, sharing: sharing,
                                                   photoData: selectedPhotoData,
@@ -524,8 +475,9 @@ private struct ProfileEditorView: View {
                 await social.saveProfile(name: trimmedName, avatar: social.profile?.avatar ?? "globe", sharing: sharing,
                                          photoData: selectedPhotoData, removePhoto: removePhoto && selectedPhotoData == nil)
             }
+            guard workspaceID == social.travel.workspaceID, social.activeOwner != nil else { return }
             if isSetup {
-                if social.isSignedIn && social.hasLoadedProfile && !social.needsProfileSetup { onFinish?() }
+                if social.hasLoadedProfile && !social.needsProfileSetup { onFinish?() }
             } else if social.errorMessage == nil { dismiss() }
         }
     }
@@ -534,7 +486,6 @@ private struct ProfileEditorView: View {
 struct ProfileSettingsView: View {
     @Environment(SocialStore.self) private var social
     @Environment(\.dismiss) private var dismiss
-    @State private var showSignIn = false
     @State private var showClearConfirmation = false
     @State private var showDeleteConfirmation = false
     @State private var showRevokeConfirmation = false
@@ -547,92 +498,41 @@ struct ProfileSettingsView: View {
     @State private var sharedItem: ProfileSharedItem?
 
     var body: some View {
+        // A presented sheet can outlive its root during dismissal. Remove its
+        // controls immediately, including any pushed pages and export sheet.
+        if !social.isSignedIn {
+            Palette.paper.ignoresSafeArea()
+        } else if social.deletionPending && social.isBusy {
+            ProgressView("Deleting account…")
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(Palette.paper)
+        } else {
+            settings
+        }
+    }
+
+    private var settings: some View {
         NavigationStack {
             Form {
-                Section {
-                    if social.isSignedIn {
-                        Label("Signed in", systemImage: "checkmark.circle")
-                        if !social.requiresAppleAuthorizationForDeletion, social.isAppleSignInAvailable {
-                            Button.haptic("Connect Sign in with Apple") { connectApple() }
-                                .disabled(social.isBusy || social.deletionPending)
-                                .accessibilityIdentifier("connectAppleIdentity")
-                            Text("Keep this profile and friends, and use Apple to sign in next time.")
-                                .font(.footnote).foregroundStyle(Palette.muted)
-                        }
-                        Button.haptic("Sign out") { Task { await social.signOut() } }
-                            .disabled(social.isBusy || social.deletionPending)
-                    } else {
-                        Button.haptic("Sign in") { showSignIn = true }
-                            .disabled(social.isBusy)
-                            .accessibilityIdentifier("settingsSignIn")
-                        if !social.isConfigured {
-                            Text("Your profile is saved on this device.").foregroundStyle(Palette.muted)
-                        }
-                    }
-                } header: { Text("Account") } footer: {
-                    Text("An account is optional. Explore, Journal and Passport work without one.")
-                }
-                QuizReminderSettings()
-                PostVisitSettings()
-                #if DEBUG && targetEnvironment(simulator)
-                if PostVisitReminders.shared.canSimulate {
-                    Button("Simulate departure") { PostVisitReminders.shared.simulatePostVisit() }
-                        .accessibilityIdentifier("simulatePostVisit")
-                }
-                #endif
-                Section {
-                    Toggle("Share explored countries with friends", isOn: Binding(
-                        get: { social.profile?.shareExploration ?? false },
-                        set: { value in
-                            guard let profile = social.profile else { return }
-                            Task { await social.saveProfile(name: profile.editableDisplayName, avatar: profile.avatar, sharing: value) }
-                        }
-                    ))
-                    .disabled(!social.isSignedIn || social.profile == nil || social.isBusy || social.deletionPending || social.profile?.communityRestricted == true)
-                    .accessibilityIdentifier("settingsSharingToggle")
-                    if social.isSignedIn {
-                        Button.haptic("Revoke invitation links") { showRevokeConfirmation = true }
-                            .disabled(social.isBusy)
-                    }
-                } header: { Text("Sharing") } footer: {
-                    Text(social.isSignedIn ? "Friends can see your shared exploration list. Visits, notes and saved countries are private. Turning sharing off revokes sent friend postcards. Revoking links disables unused invitations." : "Sign in to share explored countries with friends. Your local profile and journal stay private.")
-                }
-                if social.isSignedIn {
+                if !social.deletionPending {
+                    accountSettings
+                } else {
                     Section {
-                        Toggle("Check my profile before sharing", isOn: Binding(
-                            get: { social.profile?.automaticProfileChecksEnabled == true },
-                            set: { enabled in
-                                if enabled { showCheckConsent = true }
-                                else { Task { await social.setProfileCheckConsent(enabled: false) } }
-                            }
-                        ))
-                        .disabled(social.isBusy || social.deletionPending)
-                        .accessibilityIdentifier("automaticProfileChecks")
-                    } header: { Text("Sharing also includes your weekly quiz score on friends’ leaderboards. Profile safety") } footer: {
-                        Text("Allow OpenAI to check your name and photo before sharing. This choice applies to future edits. If you turn it off, updates may take longer to appear to friends.")
+                        Label("Deletion isn’t confirmed. Reconnect and try again.", systemImage: "exclamationmark.circle")
+                        if let url = social.supportURL {
+                            Link("Contact support", destination: url).accessibilityIdentifier("pendingDeletionSupport")
+                        }
+                        if let url = social.privacyPolicyURL { Link("Privacy policy", destination: url) }
+                        AppLicenseLink()
+                        Link("Community guidelines", destination: social.communityURL)
                     }
                 }
                 Section {
-                    NavigationLink("Privacy & your data") { ProfilePrivacyView() }
-                    if let url = social.privacyPolicyURL {
-                        Link("Privacy policy", destination: url)
+                    if !social.deletionPending {
+                        Button.haptic("Clear data on this device", role: .destructive) { showClearConfirmation = true }
+                            .disabled(social.isBusy)
+                            .accessibilityIdentifier("clearLocalData")
                     }
-                    if let url = social.supportURL {
-                        Link("Contact support", destination: url)
-                    }
-                    Link("Community guidelines", destination: social.communityURL)
-                    Button.haptic("Export my data", systemImage: "square.and.arrow.up") {
-                        Task {
-                            if let url = await social.exportData() { sharedItem = ProfileSharedItem(url: url) }
-                        }
-                    }
-                    .disabled(social.isBusy || social.deletionPending)
-                    .accessibilityIdentifier("exportMyData")
-                } header: { Text("Privacy") }
-                Section {
-                    Button.haptic("Clear data on this device", role: .destructive) { showClearConfirmation = true }
-                        .disabled(social.isBusy || social.deletionPending)
-                        .accessibilityIdentifier("clearLocalData")
                     if social.isSignedIn || social.deletionPending {
                         Button.haptic(social.deletionPending ? "Finish deleting account and data" : "Delete account and all data", role: .destructive) {
                             showDeleteConfirmation = true
@@ -641,16 +541,12 @@ struct ProfileSettingsView: View {
                         .accessibilityIdentifier("deleteAccountAndData")
                     }
                 } header: { Text("Data controls") } footer: {
-                    Text("Clearing this device erases its profile, journals and any unsynced visits. It does not delete an online account. Account deletion removes your account, profile, friendships, private journal and shared exploration, then clears this device. It needs an internet connection.")
+                    if !social.deletionPending {
+                        Text("Clearing removes this account’s local data, including unsynced edits. Deleting also removes the online account and requires internet access.")
+                    }
                 }
                 if authorizingApple {
                     Section { ProgressView("Confirming your Apple account…") }
-                }
-                if social.deletionPending {
-                    Section {
-                        Label("Account deletion hasn’t finished. Reconnect and try again to remove your online data.", systemImage: "exclamationmark.circle")
-                            .font(.footnote)
-                    }
                 }
                 if (showDeletionAlternatives || social.deletionPending) && social.requiresAppleAuthorizationForDeletion {
                     Section {
@@ -660,18 +556,8 @@ struct ProfileSettingsView: View {
                         .disabled(social.isBusy || authorizingApple)
                         .accessibilityIdentifier("deleteWithManualAppleRevocation")
                     } footer: {
-                        Text("If you can’t confirm with Apple, you can still delete your WorldNiche account. You’ll then remove WorldNiche from Sign in with Apple in your Apple Account settings.")
+                        Text("If Apple can’t confirm, delete your account here, then remove WorldNiche from Sign in with Apple in Settings.")
                     }
-                }
-                if social.appleRevocationNeedsManualAction {
-                    Section("One Apple setting to finish") {
-                        Text("Your WorldNiche account and data have been deleted. Open the Settings app, tap your name, then Sign in with Apple. Select WorldNiche and choose Delete to stop using Apple sign-in for this app.")
-                            .font(.subheadline)
-                        Link("Apple’s instructions", destination: URL(string: "https://support.apple.com/102571")!)
-                        Button.haptic("I’ve finished this step") { social.dismissAppleRevocationNotice() }
-                            .accessibilityIdentifier("dismissAppleRevocationNotice")
-                    }
-                    .accessibilityIdentifier("manualAppleRevocationInstructions")
                 }
                 if let message = deletionError ?? social.errorMessage {
                     Section { ProfileStatusMessage(message: message) }
@@ -683,8 +569,13 @@ struct ProfileSettingsView: View {
             .navigationBarTitleDisplayMode(.inline)
             .disabled(authorizingApple)
             .interactiveDismissDisabled(authorizingApple || social.isBusy)
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button.haptic("Done") { dismiss() }.disabled(authorizingApple || social.isBusy) } }
-            .sheet(isPresented: $showSignIn) { ProfileSignInView() }
+            .toolbar {
+                if !social.deletionPending {
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button.haptic("Done") { dismiss() }.disabled(authorizingApple || social.isBusy)
+                    }
+                }
+            }
             .sheet(item: $sharedItem) { item in ProfileShareSheet(url: item.url) }
             .confirmationDialog("Check your profile before sharing?", isPresented: $showCheckConsent, titleVisibility: .visible) {
                 Button("Allow") { Task { await social.setProfileCheckConsent(enabled: true) } }
@@ -695,12 +586,13 @@ struct ProfileSettingsView: View {
                     Task { await social.clearLocalData() }
                 }
             } message: {
-                Text("This erases local visits, notes, bookmarks, exploration progress and any unsynced changes, and signs you out. An online account and its shared data will remain until you sign in and delete it.")
+                Text("This signs you out and erases this account’s local data, including unsynced edits and any imported Journal backup. Your online data and sharing stay in place.")
             }
             .confirmationDialog("Delete your account and all data?", isPresented: $showDeleteConfirmation, titleVisibility: .visible) {
                 Button("Delete account and all data", role: .destructive) { deleteAccount() }
+                    .accessibilityIdentifier("confirmDeleteAccount")
             } message: {
-                Text("Your account, visits, reviews, notes, profile, friends, invitation links and shared exploration will be permanently removed, along with your local profile and journal. This can’t be undone.")
+                Text("This permanently deletes your account, Journal, photos, reviews, postcards, profile, friendships, links and exploration. Unsynced edits and any imported Journal backup on this device will be lost. This can’t be undone.")
             }
             .confirmationDialog("Delete WorldNiche data and finish Apple removal manually?", isPresented: $showManualRevocationConfirmation, titleVisibility: .visible) {
                 Button("Delete account and all data", role: .destructive) {
@@ -708,31 +600,112 @@ struct ProfileSettingsView: View {
                     Task { await social.deleteAccountAndData(appleManualRevocation: true) }
                 }
             } message: {
-                Text("This permanently deletes your WorldNiche account and data. After it succeeds, we’ll show how to remove WorldNiche from your Apple Account. This can’t be undone.")
+                Text("This permanently deletes your account and data, including unsynced edits and any imported Journal backup. We’ll show how to remove WorldNiche from your Apple Account. This can’t be undone.")
             }
             .confirmationDialog("Revoke your invitation links?", isPresented: $showRevokeConfirmation, titleVisibility: .visible) {
                 Button("Revoke links", role: .destructive) { Task { await social.revokeInvitations() } }
             } message: {
-                Text("Unused links will stop working. Your existing friendships stay connected. You can create a new invitation at any time.")
+                Text("Unused links will stop working. Your friendships stay connected.")
             }
         }
     }
 
+    @ViewBuilder private var accountSettings: some View {
+        Section("Account") {
+            Button.haptic("Sign out") { Task { await social.signOut() } }
+                .disabled(social.isBusy)
+                .accessibilityIdentifier("signOut")
+            if !social.requiresAppleAuthorizationForDeletion, social.isAppleSignInAvailable {
+                Button.haptic("Connect Sign in with Apple") { connectApple() }
+                    .disabled(social.isBusy)
+                    .accessibilityIdentifier("connectAppleIdentity")
+                Text("Use Apple next time and keep this profile and friends.")
+                    .font(.footnote).foregroundStyle(Palette.muted)
+            }
+        }
+        QuizReminderSettings()
+        PostVisitSettings()
+        #if DEBUG && targetEnvironment(simulator)
+        if PostVisitReminders.shared.canSimulate {
+            Button("Simulate departure") { PostVisitReminders.shared.simulatePostVisit() }
+                .accessibilityIdentifier("simulatePostVisit")
+        }
+        #endif
+        if !social.needsProfileSetup, let profile = social.profile {
+            Section {
+                Toggle("Share explored countries with friends", isOn: Binding(
+                    get: { social.profile?.shareExploration ?? false },
+                    set: { value in
+                        Task {
+                            guard let owner = social.activeOwner, profile.id == owner else { return }
+                            await social.saveProfile(name: profile.editableDisplayName, avatar: profile.avatar, sharing: value)
+                        }
+                    }
+                ))
+                .disabled(social.isBusy || profile.communityRestricted == true)
+                .accessibilityIdentifier("settingsSharingToggle")
+                Button.haptic("Revoke invitation links") { showRevokeConfirmation = true }
+                    .disabled(social.isBusy)
+            } header: { Text("Sharing") } footer: {
+                Text("When on, friends see completed readings and weekly quiz scores. Visits, notes and bookmarks stay private. Turning this off revokes sent postcards.")
+            }
+            Section {
+                Toggle("Automatic profile checks", isOn: Binding(
+                    get: { social.profile?.automaticProfileChecksEnabled == true },
+                    set: { enabled in
+                        if enabled { showCheckConsent = true }
+                        else { Task { await social.setProfileCheckConsent(enabled: false) } }
+                    }
+                ))
+                .disabled(social.isBusy)
+                .accessibilityIdentifier("automaticProfileChecks")
+            } header: { Text("Profile safety") } footer: {
+                Text(social.profile?.automaticProfileChecksEnabled == true
+                     ? "OpenAI checks your name and photo before friends see them."
+                     : "Our team reviews changes manually. This may take longer.")
+            }
+        }
+        Section {
+            GuestImportLink()
+            NavigationLink("Privacy & your data") { ProfilePrivacyView() }
+                .accessibilityIdentifier("profilePrivacyDetails")
+            if let url = social.privacyPolicyURL {
+                Link("Privacy policy", destination: url)
+            }
+            if let url = social.supportURL {
+                Link("Contact support", destination: url)
+            }
+            AppLicenseLink()
+            Link("Community guidelines", destination: social.communityURL)
+            Button.haptic("Export my data", systemImage: "square.and.arrow.up") {
+                Task {
+                    if let url = await social.exportData() { sharedItem = ProfileSharedItem(url: url) }
+                }
+            }
+            .disabled(social.isBusy || social.deletionPending)
+            .accessibilityIdentifier("exportMyData")
+        } header: { Text("Privacy") }
+    }
+
     private func deleteAccount() {
         deletionError = nil
+        let workspaceID = social.travel.workspaceID
         Task {
+            guard workspaceID == social.travel.workspaceID, social.isSignedIn else { return }
             if social.deletionPending || !social.requiresAppleAuthorizationForDeletion {
                 // A previous request may have deleted the account and revoked
                 // Apple access. Confirm it with retained proof before asking
                 // Apple for another authorization that may no longer exist.
                 let result = await social.deleteAccountAndData()
-                guard result == .appleAuthorizationRequired else { return }
+                guard result == .appleAuthorizationRequired, social.isSignedIn else { return }
             }
+            let authorizationWorkspace = social.travel.workspaceID
             showDeletionAlternatives = true
             authorizingApple = true
             do {
                 let authorization = try await apple.authorize()
                 authorizingApple = false
+                guard authorizationWorkspace == social.travel.workspaceID, social.isSignedIn else { return }
                 await social.deleteAccountAndData(appleAuthorizationCode: authorization.authorizationCode,
                                                   appleNonce: authorization.nonce)
             } catch {
@@ -746,140 +719,18 @@ struct ProfileSettingsView: View {
 
     private func connectApple() {
         deletionError = nil
+        let workspaceID = social.travel.workspaceID
         authorizingApple = true
         Task {
             defer { authorizingApple = false }
             do {
                 let authorization = try await apple.authorize()
+                guard workspaceID == social.travel.workspaceID, social.activeOwner != nil else { return }
                 await social.linkAppleIdentity(identityToken: authorization.identityToken, nonce: authorization.nonce)
             } catch {
                 if !AppleSignInCoordinator.isCancellation(error) {
                     deletionError = "Apple authorization couldn’t be completed. Your existing account is unchanged."
                 }
-            }
-        }
-    }
-}
-
-struct ProfileSignInView: View {
-    @Environment(SocialStore.self) private var social
-    @Environment(\.dismiss) private var dismiss
-    @Environment(\.colorScheme) private var colorScheme
-    @State private var showingProfileSetup = false
-    @State private var apple = AppleSignInCoordinator()
-    @State private var authorizingApple = false
-    @State private var localError: String?
-
-    private var working: Bool { social.isBusy || authorizingApple }
-
-    var body: some View {
-        if social.isSignedIn && (social.needsProfileSetup || showingProfileSetup) {
-            ProfileSetupView(onFinish: { dismiss() }, onCancel: { dismiss() })
-                .onAppear { showingProfileSetup = true }
-                .onChange(of: social.needsProfileSetup) { _, needed in
-                    if !needed && social.hasLoadedProfile && !social.deletionPending { dismiss() }
-                }
-        } else {
-            signInContent
-        }
-    }
-
-    private var signInContent: some View {
-        NavigationStack {
-            Form {
-                Section {
-                    VStack(alignment: .leading, spacing: 12) {
-                        Image(systemName: "person.crop.circle")
-                            .font(.system(size: 32, weight: .light))
-                            .foregroundStyle(Palette.pine)
-                            .accessibilityHidden(true)
-                        Text("Your world, connected.")
-                            .scaledFont(size: 31, design: .serif).foregroundStyle(Palette.pine)
-                        Text("Continue with Apple to connect with friends. Your email stays private from them.")
-                            .font(.subheadline).foregroundStyle(Palette.muted)
-                    }
-                    .padding(.vertical, 8)
-                    .listRowBackground(Color.clear)
-                }
-                if !social.isConfigured {
-                    Section {
-                        Label("Sign-in will be available once the account service is connected. You can keep exploring without an account.", systemImage: "info.circle")
-                            .font(.footnote).foregroundStyle(Palette.muted)
-                            .accessibilityIdentifier("signInNotConfigured")
-                    }
-                }
-                appleSignIn
-                if working {
-                    Section { ProgressView(authorizingApple ? "Connecting with Apple…" : "One moment…") }
-                }
-                if let message = localError ?? social.errorMessage {
-                    Section { ProfileStatusMessage(message: message) }
-                }
-                Section {
-                    NavigationLink("Privacy & your data") { ProfilePrivacyView() }
-                    if social.deletionPending, let support = social.supportURL {
-                        Link("Get help finishing account deletion", destination: support)
-                            .accessibilityIdentifier("pendingDeletionSupport")
-                    }
-                } footer: {
-                    Text(social.deletionPending
-                         ? "Your previous deletion has not been confirmed. Contact support to finish it before creating another account."
-                         : "Continue with Apple to create or sign in to your private account. You stay signed in on this device, and can sign out or delete your account and data in Settings.")
-                }
-            }
-            .scrollContentBackground(.hidden)
-            .background(Palette.paper)
-            .navigationTitle("Sign in")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button.haptic("Cancel") { dismiss() }.disabled(working)
-                }
-            }
-            .interactiveDismissDisabled(working)
-            .onAppear { social.errorMessage = nil }
-        }
-    }
-
-    private var appleSignIn: some View {
-        Section {
-            SignInWithAppleButton(.continue) { request in
-                localError = nil
-                social.errorMessage = nil
-                authorizingApple = true
-                do { try apple.prepare(request) }
-                catch {
-                    authorizingApple = false
-                    localError = error.localizedDescription
-                }
-            } onCompletion: { result in
-                do {
-                    let authorization = try apple.complete(result)
-                    Task {
-                        await social.signInWithApple(identityToken: authorization.identityToken,
-                                                     nonce: authorization.nonce, name: authorization.name,
-                                                     appleUserID: authorization.userID)
-                        authorizingApple = false
-                        if social.isSignedIn && !social.needsProfileSetup { dismiss() }
-                    }
-                } catch {
-                    authorizingApple = false
-                    if !AppleSignInCoordinator.isCancellation(error) {
-                        localError = "Apple sign-in couldn’t be completed. Please try again."
-                    }
-                }
-            }
-            .signInWithAppleButtonStyle(colorScheme == .dark ? .white : .black)
-            .frame(height: 52)
-            .clipShape(RoundedRectangle(cornerRadius: 12))
-            .disabled(working || !social.isAppleSignInAvailable || social.deletionPending)
-            .accessibilityIdentifier("signInWithApple")
-            .listRowInsets(EdgeInsets())
-            .listRowBackground(Color.clear)
-        } footer: {
-            if social.isConfigured && !social.isAppleSignInAvailable {
-                Text("Apple sign-in is temporarily unavailable. Please try again later. You can keep exploring without an account.")
-                    .accessibilityIdentifier("appleSignInNotConfigured")
             }
         }
     }
@@ -919,10 +770,10 @@ private struct ProfileFriendView: View {
                         Label("Their exploration is private.", systemImage: "lock")
                             .font(.subheadline).foregroundStyle(Palette.muted)
                     } else if countries.isEmpty {
-                        Text("A whole world is waiting. Their shared discoveries will appear here.")
+                        Text("Their completed country readings will appear here.")
                             .font(.subheadline).foregroundStyle(Palette.muted)
                     } else {
-                        Text("\(countries.count) countries explored in WorldNiche")
+                        Text("\(countries.count) country readings completed")
                             .font(.subheadline).foregroundStyle(Palette.muted)
                         LazyVStack(spacing: 0) {
                             ForEach(countries) { country in
@@ -932,8 +783,6 @@ private struct ProfileFriendView: View {
                             }
                         }
                     }
-                    Text("Exploration reflects curiosity in the app, not travel or physical location.")
-                        .font(.footnote).foregroundStyle(Palette.muted)
                     if let message = social.errorMessage { ProfileStatusMessage(message: message) }
                 }
                 .padding(24).frame(maxWidth: 720).frame(maxWidth: .infinity)
@@ -999,7 +848,7 @@ private struct ProfileReportView: View {
                     }
                     .pickerStyle(.inline)
                 } header: { Text("Report \(friend.displayName)") } footer: {
-                    Text("Your report includes this profile’s account identifier, the reason you choose and any details you add. The other person won’t see who reported them. You can also block them from their profile.")
+                    Text("We receive this profile’s ID, your reason and any details. The other person won’t see who reported them. You can block them from their profile.")
                 }
                 Section {
                     TextField("Anything else we should know?", text: $details, axis: .vertical)
@@ -1031,47 +880,69 @@ private struct ProfileReportView: View {
             .alert("Report sent", isPresented: $submitted) {
                 Button("Done") { dismiss() }
             } message: {
-                Text("Your report is saved for our team to review. The other person will not be notified. You can block them from their profile at any time.")
+                Text("Our team will review your report. The other person won’t be notified.")
             }
             .interactiveDismissDisabled(social.isBusy)
         }
     }
 }
 
-private struct ProfilePrivacyView: View {
+private struct AppLicenseLink: View {
+    @Environment(SocialStore.self) private var social
+
+    var body: some View {
+        Link("App License", destination: social.appLicenseURL)
+            .accessibilityHint("Apple’s standard app license")
+    }
+}
+
+struct ProfilePrivacyView: View {
     @Environment(SocialStore.self) private var social
 
     var body: some View {
         List {
-            Section("On this device") {
-                Text("Your journal works offline. Guest journals stay on this device. WorldNiche doesn’t request your contacts.")
-                Text("Optional post-visit reminders use approximate location to suggest a country you just left, excluding the home country you choose. Choose Always for background checks. The country may appear on your Lock Screen. WorldNiche never saves or sends coordinates.")
-                Text("Home, current country and up to six recent suggestions stay on this device. Suggestions expire after seven days and are cleared at the next check. Turning reminders off or switching accounts clears this information. Only visits you save go into your Journal.")
-                Text("You can skip Find visits in Photos, limit access to selected photos or allow full access. Change access anytime in iOS Settings.")
-                Text("The search uses photo locations and dates to suggest countries and years on this device. It never opens, uploads or attaches images. Scan results aren’t saved. Only the countries and optional years you confirm become private visits.")
-                Text("Adding a profile or journal photo is separate. Apple’s photo picker shares only the photos you choose and works without library access.")
+            Section {
+                Label("Your Journal and Passport are private.", systemImage: "lock")
+                Text("Visits, rankings, photos, notes, bookmarks and reading dates sync to your account. Changes made offline need to sync before they’re available on another device.")
+                DisclosureGroup("Importing an older Journal") {
+                    Text("Only import your own entries. Visits, rankings and visit photos queue for private sync. The backup, imported notes, bookmarks and reading history stay on this device. Saving a new edit syncs the change.")
+                }
             }
-            Section("When you connect") {
-                Text("An optional account uses Sign in with Apple. Apple can keep your personal email hidden. Your chosen name, optional photo, friends, invitations and sharing preference are stored online. With your permission, submitted names and photos are sent to OpenAI for safety checks; otherwise our team reviews them. You can change this choice in Settings. Only approved updates appear to friends. Profile photos are saved without their original camera or location metadata. Your email isn’t shown to friends.")
-                Text("Quiz participation maintains your streak. Friends who share exploration can compare weekly correct-answer counts. New accounts start with exploration sharing on, with a switch during profile setup and in Settings. After signing in, saved countries, private notes and first and recent exploration dates sync to your account, even with sharing off. Friends can only see explored countries while sharing is on. Existing accounts keep their saved preference. Guest exploration isn’t imported. Visits, rankings and journal photos sync privately to your account. Your Passport, journal photos and notes stay private. You can share a country postcard with a selected friend or publish a separate review. Review tips are checked by a human before publication.")
-                Text("The account service also stores invitation links, blocks and reports used to protect the community. A first name or nickname is enough; you don’t need to share your real name.")
+            Section {
+                DisclosureGroup("Profile and friends") {
+                    Text("Sign in with Apple protects your account. Friends never see your email. WorldNiche doesn’t request contacts.")
+                    Text("Use a nickname and optional photo for friends. Only approved updates appear to them. Profile photos lose their original camera and location metadata.")
+                    Text("With your permission, OpenAI checks profile names and photos. Otherwise our team reviews them. Change future checks in Settings.")
+                    Text("WorldNiche stores your profile, sharing choice, friendships, invitations, blocks and reports online. Open a friend’s profile to remove, report or block them.")
+                }
+                DisclosureGroup("What others can see") {
+                    Text("Sharing starts off for new profiles. Change it during setup or in Settings. Friends can see completed country readings and compare weekly quiz scores when sharing is on.")
+                    Text("You choose which postcards to send to a friend. Turning sharing off revokes sent cards. Reviews are published separately without your name or photo. A human checks tips before publication.")
+                }
+                DisclosureGroup("Photos") {
+                    Text("Find visits in Photos checks dates and locations on this device. Choose selected photos or your library. Change access in iOS Settings.")
+                    Text("The scan never opens, uploads or attaches images. Results aren’t saved. Only confirmed countries and optional years become private visits.")
+                    Text("To add a profile or Journal photo, use Apple’s picker. It shares only what you choose and needs no library access.")
+                }
+                DisclosureGroup("Post-visit reminders") {
+                    Text("Optional reminders use approximate location to suggest countries you’ve left, excluding home. Coordinates are never saved or sent. Always access enables background checks. The country may appear on your Lock Screen.")
+                    Text("Home, current country and up to six suggestions stay on this device. Suggestions expire after seven days and clear at the next check. Turning reminders off or switching accounts clears this information. Only you can add a visit.")
+                }
+                DisclosureGroup("Readings, music and Ask Niche") {
+                    Text("Overviews and population figures are bundled. The full facts catalog downloads together. Reading position stays on this device.")
+                    Text("Music charts tell Apple or Tuneping which country you requested. Opening a link connects to its publisher. Ask Niche uses Apple Intelligence on supported devices. Your chat stays on this device.")
+                    Text("WorldNiche has no ads, tracking or analytics SDK.")
+                }
+                DisclosureGroup("Export or delete data") {
+                    Text("Use Settings to export your data, clear this account’s data on this device or delete your account online. Clearing or deleting removes unsynced changes and imported backups. Deletion requires internet access.")
+                }
             }
-            Section("Content and conversations") {
-                Text("Country overviews and population figures are stored in the app. WorldNiche downloads the full catalog of reviewed facts so the request is the same whichever country you read. Your place in each country’s facts stays in your local journal. Loading a music chart sends a request for that country to Apple or Tuneping. Opening a source or song link connects to its publisher. Ask Niche uses Apple Intelligence on supported devices; the app doesn’t send that conversation to a remote AI service.")
-                Text("WorldNiche doesn’t include advertising, tracking or an analytics SDK.")
-            }
-            Section("Your choices") {
-                Text("Change sharing, revoke invitation links, export your data or delete it from Settings. You can remove, block or report a friend from their profile.")
-                Text("Clear device data removes local information and signs you out. To remove an online account and its data, use Delete account and all data while connected to the internet. We show a deletion error if it hasn’t completed.")
-            }
-            if let url = social.privacyPolicyURL {
-                Section { Link("Read the privacy policy", destination: url) }
-            }
-            if let url = social.supportURL {
-                Section { Link("Contact support", destination: url) }
+            Section {
+                if let url = social.privacyPolicyURL { Link("Read the privacy policy", destination: url) }
+                AppLicenseLink()
+                if let url = social.supportURL { Link("Contact support", destination: url) }
             }
         }
-        .font(.subheadline)
         .scrollContentBackground(.hidden)
         .background(Palette.paper)
         .navigationTitle("Privacy & your data")

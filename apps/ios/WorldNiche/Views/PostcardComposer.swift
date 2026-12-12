@@ -37,7 +37,7 @@ private struct PostcardArtwork: View {
             HStack {
                 VStack(alignment: .leading, spacing: 4) {
                     Text("A LITTLE OF").font(.system(size: 11, weight: .semibold, design: .monospaced)).tracking(2)
-                        .foregroundStyle(Palette.clay)
+                        .foregroundStyle(Color(red: 0.655, green: 0.30, blue: 0.175))
                     Text(country.name).font(.system(size: 36, design: .serif)).tracking(-1)
                 }
                 Spacer()
@@ -45,7 +45,7 @@ private struct PostcardArtwork: View {
                     Text(country.flag).font(.system(size: 28))
                     Text(country.id).font(.system(size: 12, design: .monospaced)).tracking(2)
                 }.frame(width: 65, height: 65)
-                    .overlay(Circle().stroke(Palette.clay, style: StrokeStyle(lineWidth: 1.5, dash: [3, 2])))
+                    .overlay(Circle().stroke(Color(red: 0.655, green: 0.30, blue: 0.175), style: StrokeStyle(lineWidth: 1.5, dash: [3, 2])))
                     .rotationEffect(.degrees(12))
             }
             if !greeting.isEmpty {
@@ -54,7 +54,7 @@ private struct PostcardArtwork: View {
             }
         }.foregroundStyle(ink).padding(18).frame(width: 400).background(paper)
             .overlay(alignment: .bottom) {
-                Rectangle().fill(Palette.clay).frame(height: 5)
+                Rectangle().fill(Color(red: 0.655, green: 0.30, blue: 0.175)).frame(height: 5)
             }
             .environment(\.colorScheme, .light)
     }
@@ -89,7 +89,7 @@ struct PostcardComposer: View {
                             .accessibilityIdentifier("postcardPreview")
                             .clipShape(RoundedRectangle(cornerRadius: 12))
                             .shadow(color: .black.opacity(0.12), radius: 8, y: 4)
-                        Text("Only this image will be shared.").font(.footnote).foregroundStyle(Palette.muted)
+                        Text("Only this image is shared. You can’t revoke copies sent outside WorldNiche.").font(.footnote).foregroundStyle(Palette.muted)
                     } else if renderFailed {
                         Text("Couldn’t prepare the postcard. Check the selected photos.").foregroundStyle(Palette.clay)
                     } else { ProgressView() }

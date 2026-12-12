@@ -8,7 +8,9 @@ final class QuizNotifications {
     private let defaults: UserDefaults
     private let center = UNUserNotificationCenter.current()
     private var preference: Bool?
-    var enabled: Bool { preference == true }
+    private static let ownerKey = "niche.reminder.owner"
+    private var preferenceOwner: UUID?
+    var enabled: Bool { preference == true && preferenceOwner != nil && preferenceOwner == social?.activeOwner }
     private var offers: ReminderOfferPolicy {
         ReminderOfferPolicy(key: "niche.reminder.quizOffer", defaults: defaults)
     }
@@ -39,15 +41,29 @@ final class QuizNotifications {
         preference = defaults.object(forKey: "niche.reminder.enabled") as? Bool
     }
 
+    // Capture the previous app's workspace before restoration can select a
+    // different account. Guest opt-ins never become account permissions.
+    func prepareForLaunch(_ social: SocialStore) {
+        self.social = social
+        guard preference == true else { return }
+        if let saved = defaults.string(forKey: Self.ownerKey) {
+            preferenceOwner = UUID(uuidString: saved)
+        } else {
+            preferenceOwner = social.quiz.owner
+            defaults.set(preferenceOwner?.uuidString ?? "guest", forKey: Self.ownerKey)
+        }
+    }
+
     func refresh(_ social: SocialStore) async {
         self.social = social
-        guard social.api != nil, !working else { return }
+        guard let owner = social.activeOwner, social.api != nil, !working else { return }
+        if preference == true && preferenceOwner != owner { clearPreference(); return }
         if preference == nil {
             await synchronize()
             return
         }
         let settings = await center.notificationSettings()
-        guard !Task.isCancelled, !working else { return }
+        guard !Task.isCancelled, !working, social.activeOwner == owner else { return }
         blocked = settings.authorizationStatus == .denied
         if blocked || (enabled && settings.authorizationStatus == .notDetermined) {
             setPreference(false)
@@ -87,13 +103,13 @@ final class QuizNotifications {
             clearPreference()
             return
         }
-        guard !working, social.api != nil, !social.deletionPending else { return }
+        guard !working, social.api != nil, let owner = social.activeOwner else { return }
         let request = UUID()
         permissionRequest = request
         defer { if permissionRequest == request { permissionRequest = nil } }
         do {
             let granted = try await center.requestAuthorization(options: [.alert, .sound])
-            guard permissionRequest == request, !social.deletionPending else { return }
+            guard permissionRequest == request, social.activeOwner == owner else { return }
             blocked = !granted
             setPreference(granted)
             if granted { UIApplication.shared.registerForRemoteNotifications() }
@@ -105,11 +121,20 @@ final class QuizNotifications {
     }
 
     private func setPreference(_ value: Bool) {
-        guard preference != value else { return }
+        let owner = value ? social?.activeOwner : nil
+        guard !value || owner != nil, preference != value || preferenceOwner != owner else { return }
         revision += 1
-        if enabled != value { defaults.set(true, forKey: "niche.reminder.needsSync") }
+        if preference == true || value { defaults.set(true, forKey: "niche.reminder.needsSync") }
         preference = value
+        preferenceOwner = owner
         defaults.set(value, forKey: "niche.reminder.enabled")
+        defaults.set(owner?.uuidString, forKey: Self.ownerKey)
+    }
+
+    func endSession() {
+        openQuiz = nil
+        permissionRequest = nil
+        if preference == true || defaults.bool(forKey: "niche.reminder.needsSync") { clearPreference() }
     }
 
     func clearPreference() {
@@ -143,7 +168,8 @@ final class QuizNotifications {
         defer { syncing = false }
         while let social, let api = social.api {
             let version = revision
-            let wantsPush = enabled && !social.deletionPending
+            guard preference != true || enabled else { return }
+            let wantsPush = enabled
             guard wantsPush || defaults.bool(forKey: "niche.reminder.needsSync") else { return }
             guard !wantsPush || token != nil else { return }
             #if DEBUG
@@ -153,8 +179,8 @@ final class QuizNotifications {
             #endif
             do {
                 try await api.setQuizReminder(installation: installation, token: token, sandbox: sandbox,
-                    zone: TimeZone.current.identifier, enabled: wantsPush, completed: social.quiz.today?.day,
-                    owner: wantsPush ? social.quiz.owner : nil)
+                    zone: TimeZone.current.identifier, enabled: wantsPush, completed: wantsPush ? social.quiz.today?.day : nil,
+                    owner: wantsPush ? preferenceOwner : nil)
                 if revision == version {
                     defaults.set(false, forKey: "niche.reminder.needsSync")
                     message = nil
@@ -182,6 +208,7 @@ final class QuizAppDelegate: NSObject, UIApplicationDelegate, UNUserNotification
 
     func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
         UNUserNotificationCenter.current().delegate = self
+        if let social { QuizNotifications.shared.prepareForLaunch(social) }
         let reminders = PostVisitReminders.shared
         reminders.launch()
         // A significant-change wake may have neither a launch option nor a scene.
@@ -218,6 +245,10 @@ final class QuizAppDelegate: NSObject, UIApplicationDelegate, UNUserNotification
         let identifier = response.notification.request.identifier
         let opensQuiz = response.notification.request.content.userInfo["quizDay"] != nil
         Task { @MainActor in
+            guard self.social?.activeOwner != nil || self.social?.resolvingSession == true else {
+                completionHandler()
+                return
+            }
             if PostVisitReminders.isPostVisit(identifier) { PostVisitReminders.shared.open(identifier) }
             else if opensQuiz { QuizNotifications.shared.openQuiz = UUID() }
             // UIKit updates its scene snapshot from this completion handler.

@@ -111,26 +111,17 @@ struct CompanionView: View {
                 .scaledFont(size: 34, weight: .regular, design: .serif)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityAddTraits(.isHeader)
-            Text(introductionDetail)
-                .font(.subheadline)
-                .foregroundStyle(pine.opacity(0.7))
-                .lineSpacing(4)
+            if !companion.availability.isAvailable {
+                Text(companion.availability.detail)
+                    .font(.subheadline)
+                    .foregroundStyle(Palette.muted)
+                    .lineSpacing(4)
+            }
         }
-    }
-
-    private var introductionDetail: String {
-        if companion.availability.isAvailable, let fact {
-            return "Ask about “\(fact.title)” or the music chart for \(country.name)."
-        }
-        return companion.availability.detail
     }
 
     private var suggestions: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("FOLLOW YOUR CURIOSITY")
-                .font(.caption2.weight(.semibold))
-                .tracking(1.5)
-                .foregroundStyle(pine.opacity(0.55))
             ForEach(suggestedQuestions, id: \.self) { suggestion in
                 Button.haptic {
                     send(suggestion)
@@ -187,7 +178,7 @@ struct CompanionView: View {
                         if !message.isUser {
                             Image(systemName: "sparkles").foregroundStyle(clay)
                         }
-                        Text(message.isUser ? "YOU" : "COMPANION · ON DEVICE")
+                        Text(message.isUser ? "YOU" : "NICHE")
                             .tracking(1.3)
                     }
                     .font(.caption2.weight(.semibold))
@@ -271,7 +262,7 @@ struct CompanionView: View {
 
     private var sources: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text("GO TO THE SOURCE")
+            Text("SOURCES")
                 .font(.caption2.weight(.semibold))
                 .tracking(1.5)
                 .foregroundStyle(pine.opacity(0.55))

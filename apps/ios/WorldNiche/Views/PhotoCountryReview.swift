@@ -122,16 +122,16 @@ struct PhotoCountryReview: View {
         default: break
         }
         switch session.stage {
-        case .unavailable: return "Finish syncing your visits first so we can skip countries you’ve already logged."
-        case .interrupted: return "Access changed or the scan stopped. Check your photos again to review a fresh list."
+        case .unavailable: return "Finish syncing so we can skip countries already in your Journal."
+        case .interrupted: return "Access changed or the scan stopped. Check again for a fresh list."
         case .scanning: return "Checking photo locations on this device."
         case .authorizing, .managing: return "Only photos you allow will be checked."
         case .review:
             if session.total == 0 { return "Choose photos with saved locations or log a visit by hand." }
-            if session.located == 0 { return "None of the accessible photos had a saved location. You can still log a visit." }
-            return "We skipped countries already in your Journal. Some locations are outside the map or too close to a border."
+            if session.located == 0 { return "These photos have no saved locations. You can still log a visit." }
+            return "We skip logged countries, unmapped places and locations near borders."
         case .welcome:
-            return "Look for places using the locations and dates saved with photos. Choose a few photos or allow your library. You decide which visits to add."
+            return "Choose photos or allow your library. WorldNiche checks dates and locations on this device."
         }
     }
 
@@ -144,12 +144,10 @@ struct PhotoCountryReview: View {
             } else { ProgressView() }
         } else {
             if session.stage == .welcome && session.access != .denied && session.access != .restricted {
-                Label("Checked on this device. No photos are attached. Only confirmed countries and optional years are saved.",
+                Label("Only confirmed countries and optional years sync privately. Photos aren’t attached or uploaded.",
                       systemImage: "lock.fill")
                     .font(.footnote).foregroundStyle(Palette.muted)
                     .multilineTextAlignment(.leading)
-                Text(travel.owner == nil ? "Guest visits stay on this device." : "Confirmed visits sync privately to your account.")
-                    .font(.footnote.weight(.medium)).foregroundStyle(Palette.pine)
             }
             if session.access == .denied {
                 if let settings = URL(string: UIApplication.openSettingsURLString) {
@@ -192,11 +190,11 @@ struct PhotoCountryReview: View {
 
     private func review(wide: Bool) -> some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("Countries you might have visited")
+            Text("Which places did you visit?")
                 .scaledFont(size: 30, design: .serif).tracking(-0.6).accessibilityAddTraits(.isHeader)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityIdentifier("photoReviewHeading")
-            Text("Pick the places you remember. Photos can include stopovers or saved images. Leave the date unknown or choose a year.")
+            Text("Skip stopovers and saved images. Visit years are optional.")
                 .font(.subheadline).foregroundStyle(Palette.muted)
             if session.access == .limited { manage }
             let column = GridItem(.flexible(), spacing: 14, alignment: .top)

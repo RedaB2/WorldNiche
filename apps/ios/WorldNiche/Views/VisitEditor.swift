@@ -3,6 +3,7 @@ import SwiftUI
 struct VisitEditor: View {
     @Environment(SocialStore.self) private var social
     @Environment(\.dismiss) private var dismiss
+    @State private var workspaceID: UUID?
     @State private var draft: TravelVisit
     @State private var days: String
     @State private var date: Date
@@ -96,7 +97,7 @@ struct VisitEditor: View {
                     Label("Private visit", systemImage: "lock")
                 } footer: {
                     if alreadyLogged {
-                        Text("You recently logged this country. Use Log visit in Journal to add another trip.")
+                        Text("Already logged. Use Log visit in Journal for another trip.")
                     }
                     if draft.city.unicodeScalars.count > 120 { Text("Shorten the place name to 120 characters.").foregroundStyle(.red) }
                 }
@@ -125,7 +126,7 @@ struct VisitEditor: View {
                         }
                     }
                 }
-                Section("How was it?") {
+                Section("Rating and cost") {
                     HStack(spacing: 4) {
                         ForEach(1...5, id: \.self) { value in
                             Button {
@@ -196,6 +197,9 @@ struct VisitEditor: View {
                 DiscoveryLibrary(picking: true) { draft.countryId = $0.id }
             }
             .interactiveDismissDisabled(candidate != initial || importing || !pendingPhotos.isEmpty)
+            .onAppear {
+                if workspaceID == nil { workspaceID = social.travel.workspaceID }
+            }
             .onChange(of: social.travel.workspaceID) { dismiss() }
             .onChange(of: social.deletionPending) { if social.deletionPending { dismiss() } }
             .alert("Delete this visit?", isPresented: $confirmDelete) {
@@ -242,7 +246,8 @@ struct VisitEditor: View {
     }
 
     private func commit(deleting: Bool) {
-        guard !saving, !alreadyLogged else { return }
+        guard !saving, !alreadyLogged, workspaceID == social.travel.workspaceID,
+              let owner = social.activeOwner, owner == social.travel.owner else { return }
         saving = true
         defer { saving = false }
         if deleting {

@@ -8,7 +8,7 @@ struct CountryReadingHeader: View {
     var body: some View {
         VStack(spacing: 8) {
             HStack {
-                Text(explored ? "A new perspective" : "Your discovery")
+                Text("Reading progress")
                 Spacer()
                 if explored {
                     Label("Explored", systemImage: "checkmark")
@@ -72,7 +72,7 @@ struct CountryExplorationFinish: View {
                     }
                     .frame(width: 64, height: 64)
                     .scaleEffect(holding && !reduceMotion ? 1.06 : 1)
-                    Text(explored ? "\(country.name), explored." : holding ? "Stay a little longer…" : "Hold to mark explored")
+                    Text(explored ? "\(country.name), explored." : holding ? "Keep holding…" : "Hold to mark explored")
                         .scaledFont(size: 23, design: .serif)
                         .foregroundStyle(Palette.pine)
                         .multilineTextAlignment(.center)
@@ -95,7 +95,7 @@ struct CountryExplorationFinish: View {
                 Text("Keep scrolling.")
                     .scaledFont(size: 23, design: .serif).foregroundStyle(Palette.pine)
                     .multilineTextAlignment(.center)
-                Text("Your progress is saved as you go.")
+                Text("Progress saves as you read.")
                     .scaledFont(size: 13).foregroundStyle(Palette.muted)
                     .multilineTextAlignment(.center).lineSpacing(3)
             }

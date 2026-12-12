@@ -128,7 +128,7 @@ Extend the calendar with new capital clues, such as a country’s former capital
 
 For an authorized backend rollout:
 
-1. Apply the daily_country_quiz and quiz_reminders migrations using the backend deployment process above. Verify today_quiz returns the expected UTC day. Both guests and accounts can read it.
+1. Apply the daily_country_quiz and quiz_reminders migrations using the backend deployment process above. Verify today_quiz returns the expected UTC day. The RPC also supports anonymous reads by older clients. The new native gate requires an account.
 2. Enable Push Notifications for the existing app identifier in Apple Developer and regenerate the app’s signing profiles for the push entitlement. Debug builds target the sandbox and release builds target production. Check the signed archive’s aps-environment before uploading.
 3. Set APNS_TOPIC to the bundle identifier for this environment. Configure the Edge secrets APNS_TEAM_ID, APNS_KEY_ID, APNS_PRIVATE_KEY and QUIZ_WORKER_SECRET. Supply an APNs signing key authorized for the app and intended environment. Use separate sandbox credentials with APNS_SANDBOX_KEY_ID and APNS_SANDBOX_PRIVATE_KEY when the Apple key is environment-scoped. The worker secret must contain at least 32 random characters. Keep the key material in secret storage.
 4. Deploy the quiz-reminders Edge Function. Enable pg_cron, pg_net and Vault. Put its project HTTPS endpoint in Vault as quiz_worker_url and the matching worker secret as quiz_worker_secret. Run backend/supabase/configure_quiz_reminders.sql once for that environment. The named cron job can be updated by rerunning the file. Verify its HTTP responses without logging tokens or credentials.
@@ -138,7 +138,7 @@ The worker claims unfinished quizzes around 7 p.m. in the device’s last report
 
 ## Build and distribute iOS
 
-Open `/Users/rb/dev/WorldNiche/apps/ios/WorldNiche.xcodeproj`, scheme `WorldNiche`, directly from this repo. Editing, signing and release builds use this same checkout. The public configuration intentionally supports guest use without service access.
+Open `/Users/rb/dev/WorldNiche/apps/ios/WorldNiche.xcodeproj`, scheme `WorldNiche`, directly from this repo. Editing, signing and release builds use this same checkout. The checked-in configuration stops at the account screen with public links available. Synthetic simulator fixtures provide isolated test accounts. Before releasing this branch, verify the [ordered backend migrations](travel.md#local-setup) and [review access and disclosures](account-ux-audit.md#before-release).
 
 For a configured build, put the owner's app configuration in ignored `apps/ios/WorldNiche/Resources/SocialConfiguration.local.json` and signing overrides in ignored `apps/ios/Config/Signing.local.xcconfig`. The loader prefers the local JSON. Use the Supabase **publishable/anon client key**, never a service-role key or an OpenAI key. Set the production service URL and `appleSignInEnabled: true`. Use the existing resource JSON as the field template. Keep its tracked service URL and client key blank, with Apple sign-in disabled.
 

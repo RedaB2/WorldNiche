@@ -124,14 +124,22 @@ struct DiscoveryLibrary: View {
             }
             ProgressView(value: Double(journal.visitedIDs.count), total: 195).tint(Palette.clay)
         }
-        if social.isSignedIn && social.journalSyncFailed {
-            Button.haptic("Saved on this device. Retry sync") { Task { await social.synchronizeExploration() } }
+        if social.journalSyncFailed {
+            Button.haptic("Saved here. Retry sync") { Task { await social.synchronizeExploration() } }
                 .font(.footnote).accessibilityIdentifier("retryJournalSync")
-        } else {
-            Label(social.isSignedIn ? (social.isSyncingJournal || journal.hasPendingChanges
-                ? "Changes saved here, waiting to sync" : "Synced · Notes are private") : "Saved on this device",
-                systemImage: "lock").font(.footnote).foregroundStyle(Palette.muted)
+        } else if social.isSyncingJournal || journal.hasPendingChanges {
+            Label("Saved here · Waiting to sync", systemImage: "lock")
+                .font(.footnote).foregroundStyle(Palette.muted)
                 .accessibilityIdentifier("journalSyncStatus")
+        } else if !journal.hasLocalImport {
+            Label("Private notes and bookmarks", systemImage: "lock")
+                .font(.footnote).foregroundStyle(Palette.muted)
+                .accessibilityIdentifier("journalSyncStatus")
+        }
+        if journal.hasLocalImport {
+            Label("Imported notes, bookmarks and reading history stay on this device.", systemImage: "iphone")
+                .font(.footnote).foregroundStyle(Palette.muted)
+                .accessibilityIdentifier("localImportStatus")
         }
     }
 
@@ -141,7 +149,7 @@ struct DiscoveryLibrary: View {
         } else {
             switch collection {
             case .notes: ContentUnavailableView("Your private notes", systemImage: "square.and.pencil",
-                description: Text("Tap Note on a country to keep a song, a question or a local tradition here."))
+                description: Text("Tap Note on a country to save a thought."))
             case .saved: ContentUnavailableView("Save a place for later", systemImage: "bookmark",
                 description: Text("Tap the bookmark on any country."))
             default: ContentUnavailableView("Read around the world", systemImage: "book.pages",
@@ -191,14 +199,13 @@ struct JournalNoteView: View {
     @Environment(DiscoveryJournal.self) private var journal
     @Environment(\.dismiss) private var dismiss
     @State private var draft = ""
-    @State private var loaded = false
+    @Environment(SocialStore.self) private var social
+    @State private var workspaceID: UUID?
     @FocusState private var focused: Bool
 
     var body: some View {
         NavigationStack {
             VStack(alignment: .leading, spacing: 16) {
-                Text("A detail to remember. A question for next time.")
-                    .font(.subheadline).foregroundStyle(Palette.muted)
                 TextEditor(text: $draft)
                     .font(.body).scrollContentBackground(.hidden)
                     .padding(12).background(Palette.card, in: RoundedRectangle(cornerRadius: 18))
@@ -209,7 +216,9 @@ struct JournalNoteView: View {
                         if value.unicodeScalars.count > DiscoveryJournal.noteLimit { draft = String(String.UnicodeScalarView(value.unicodeScalars.prefix(DiscoveryJournal.noteLimit))) }
                     }
                 VStack(alignment: .leading, spacing: 8) {
-                    Label("Only you can see this", systemImage: "lock")
+                    Label(journal.snapshot.localImport?.contains("\(country.id).note") == true
+                          ? "This note is on this device. Saved edits sync privately."
+                          : "Only you can see this", systemImage: "lock")
                         .font(.caption).foregroundStyle(Palette.muted)
                     HStack {
                         Button.haptic("Clear note", role: .destructive) { draft = ""; focused = false }
@@ -227,16 +236,21 @@ struct JournalNoteView: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button.haptic("Cancel") { dismiss() }.accessibilityIdentifier("cancelJournalNote") }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button.haptic("Save") { journal.saveNote(draft, for: country); dismiss() }
-                        .accessibilityIdentifier("saveJournalNote")
+                    Button.haptic("Save") {
+                        guard workspaceID == social.travel.workspaceID, let owner = social.activeOwner,
+                              owner == journal.owner else { return }
+                        journal.saveNote(draft, for: country)
+                        dismiss()
+                    }.accessibilityIdentifier("saveJournalNote")
                 }
                 ToolbarItemGroup(placement: .keyboard) { Spacer(); Button.haptic("Done") { focused = false } }
             }
             .onAppear {
-                guard !loaded else { return }
+                guard workspaceID == nil, social.activeOwner != nil else { return }
+                workspaceID = social.travel.workspaceID
                 draft = journal.note(for: country.id)
-                loaded = true
             }
+            .onChange(of: social.travel.workspaceID) { draft = ""; dismiss() }
             .interactiveDismissDisabled(draft != journal.note(for: country.id))
         }
     }
@@ -252,18 +266,19 @@ struct AboutView: View {
                         .frame(width: 180, height: 180)
                         .padding(.leading, -25)
                         .accessibilityLabel("WorldNiche")
-                    Text("A little more local.").scaledFont(size: 21, design: .serif).italic()
-                    Text("Small discoveries that make the world feel closer. Find a song, learn a local ritual, and have a better question to ask the next person you meet.")
-                    Divider()
-                    Text("A world of perspectives").scaledFont(size: 24, design: .serif)
+                    Text("A little more local.").scaledFont(size: 24, design: .serif).italic()
                     Text("WorldNiche includes 193 UN member states plus Palestine and the Holy See. Borders follow Natural Earth’s cartographic dataset and aren’t a statement of political recognition.")
-                    Text("Built for curiosity, with privacy").scaledFont(size: 24, design: .serif)
-                    Text("Guest journals stay on this device. Signed-in visits, bookmarks, notes and reading history sync privately. Guest visits stay separate. You choose which reviews to publish and which postcards to share. Friends can see completed country readings when sharing is enabled. Sharing starts on for new accounts and can be turned off in Settings. Ask Niche uses Apple Intelligence on supported devices. Apple and Tuneping receive requests for country music charts. No analytics SDK or location permission. Profile settings include privacy details, export and deletion controls.")
+                    NavigationLink {
+                        ProfilePrivacyView()
+                    } label: {
+                        Label("Privacy & your data", systemImage: "lock")
+                            .frame(minHeight: 44)
+                    }
                     Text("Sources & credits").scaledFont(size: 24, design: .serif)
                     Link("Natural Earth · public-domain map data", destination: URL(string: "https://www.naturalearthdata.com/about/terms-of-use/")!)
                     Link("Country data · mledoze/countries · ODbL", destination: URL(string: "https://github.com/mledoze/countries")!)
                     Link("Open Database License", destination: URL(string: "https://opendatacommons.org/licenses/odbl/1-0/")!)
-                    Text("Each country opens with a short history and a dated population figure. Its fact changes the next day you visit. Tap Next fact to read another sourced story. Apple Music charts reflect local streams. Where a country has no Apple chart, Tuneping may have a chart of songs played by monitored local radio stations.")
+                    Text("Each country links to its history and population sources. Apple Music charts reflect local streams. Where unavailable, Tuneping charts reflect plays on monitored local radio stations.")
                     Link("Radio chart data by Tuneping", destination: URL(string: "https://tuneping.com/")!)
                     if let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String {
                         Text("WorldNiche · \(version)")
