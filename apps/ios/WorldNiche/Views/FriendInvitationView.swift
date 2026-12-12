@@ -13,7 +13,7 @@ struct FriendInvitationView: View {
                     ProfilePhotoAvatar(symbol: preview.avatar, displayName: preview.displayName, size: 80)
                     Text("You’re friends with \(ProfileIdentity.displayName(for: preview.displayName))")
                         .scaledFont(size: 32, design: .serif).multilineTextAlignment(.center)
-                    Text("Change what you share in Settings.")
+                    Text("Open Friends in Profile to share a visit.")
                         .font(.body).foregroundStyle(Palette.muted).multilineTextAlignment(.center)
                     Button.haptic("Done") { social.dismissInvitation() }
                         .buttonStyle(.glassProminent).tint(Palette.forest)
@@ -71,36 +71,38 @@ struct FriendInvitationView: View {
 struct CountryFriendsView: View {
     let country: Country
     @Environment(SocialStore.self) private var social
-    @State private var showProfile = false
+    @State private var directory = FriendPassports()
+    @State private var selected: ExplorerFriend?
 
-    private var explorers: [ExplorerFriend] { social.friendsWhoExplored(country.id) }
+    private var travelers: [ExplorerFriend] {
+        social.friends.filter { friend in
+            directory.passport(friend.id, in: social)?.received.contains { $0.countryId == country.id } == true
+        }
+    }
 
     var body: some View {
-        if social.isSignedIn {
-            VStack(alignment: .leading, spacing: 12) {
-                HStack {
-                    Text("Explored together").scaledFont(size: 22, design: .serif)
-                    Spacer()
-                    Button.haptic("Friends") {
-                        Telemetry.shared.record(.profileOpened)
-                        showProfile = true
-                    }.font(.footnote).frame(minHeight: 44)
-                }
-                if explorers.isEmpty {
-                    Text("No shared explorations here yet.").font(.footnote).foregroundStyle(Palette.muted)
-                } else {
-                    HStack(spacing: 10) {
-                        ForEach(explorers.prefix(4)) { friend in
-                            ProfilePhotoAvatar(symbol: friend.avatar, displayName: friend.displayName, path: friend.avatarPath, size: 34).accessibilityLabel(friend.displayName)
-                        }
-                        Text(explorers.prefix(3).map { ProfileIdentity.displayName(for: $0.displayName) }.joined(separator: ", ") + (explorers.count > 3 ? " and \(explorers.count - 3) more" : ""))
-                            .font(.subheadline).lineLimit(2)
+        Group {
+            if !travelers.isEmpty {
+                VStack(alignment: .leading, spacing: 10) {
+                    Text("Friends who visited").scaledFont(size: 22, design: .serif)
+                    ForEach(travelers) { friend in
+                        Button.haptic { selected = friend } label: {
+                            HStack(spacing: 12) {
+                                ProfilePhotoAvatar(symbol: friend.avatar, displayName: friend.displayName,
+                                                   path: friend.avatarPath, size: 38)
+                                Text(ProfileIdentity.displayName(for: friend.displayName))
+                                Spacer()
+                                Image(systemName: "chevron.right").font(.caption)
+                            }.frame(minHeight: 46).contentShape(Rectangle())
+                        }.buttonStyle(.plain).accessibilityIdentifier("countryFriend-\(friend.id.uuidString)")
                     }
                 }
-            }.foregroundStyle(Palette.pine).editorialCard()
-                .accessibilityIdentifier("countryFriends")
-                .task { await social.refresh() }
-                .sheet(isPresented: $showProfile) { ProfileView() }
+                .foregroundStyle(Palette.pine).editorialCard()
+            } else { Color.clear.frame(height: 0) }
+        }
+        .watchPassports(directory, enabled: selected == nil)
+        .fullScreenCover(item: $selected) { friend in
+            if let owner = social.passportOwner { ProfileFriendView(owner: owner, friendID: friend.id) }
         }
     }
 }

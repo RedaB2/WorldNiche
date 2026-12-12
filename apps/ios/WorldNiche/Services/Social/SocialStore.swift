@@ -273,6 +273,20 @@ final class SocialStore {
               name.unicodeScalars.allSatisfy({ !CharacterSet.controlCharacters.contains($0) }),
               Self.avatars.contains(avatar) else { record(SocialError.invalidName); return }
         if let photoData, !AvatarPhotoReference.isValidJPEG(photoData) { record(SocialError.invalidPhoto); return }
+        // Older servers bind this switch to publicizing reading history to
+        // friends. Check compatibility before changing any profile or consent.
+        if sharing == true {
+            do {
+                guard try await api.supportsPrivateReading() else { throw PassportError.unsupported }
+                guard current == generation, activeOwner != nil, !Task.isCancelled else { return }
+            } catch {
+                guard current == generation, activeOwner != nil, !Task.isCancelled else { return }
+                if case PassportError.unsupported = error {
+                    errorMessage = "Quiz and postcard sharing needs a service update. Turn it off to continue."
+                } else { record(error, operation: .profileSave) }
+                return
+            }
+        }
         do {
             let hadProfile = profile?.id == localOwnerID && profile != nil
             if let automaticChecks, hadProfile {
@@ -679,11 +693,17 @@ final class SocialStore {
             }
             repeat {
                 guard current == generation, !Task.isCancelled, activeOwner == owner else { return }
-                let sent = journal.pendingChanges
+                let pending = journal.pendingChanges
                 do {
-                    let remote = try await api.syncJournal(owner: owner, device: journal.snapshot.deviceId, changes: sent)
+                    let remote = try await api.syncJournal(owner: owner, device: journal.snapshot.deviceId, changes: pending)
                     guard current == generation, !Task.isCancelled, !deletionPending, localOwnerID == owner else { return }
-                    journal.apply(remote, acknowledging: sent)
+                    journal.apply(remote.entries, acknowledging: remote.sent)
+                    // Drain notes and bookmarks edited during the request, but
+                    // leave deferred reading dates for the next explicit sync.
+                    if remote.sent.count < pending.count, journal.pendingChanges.allSatisfy({ $0.field == "explored" }) {
+                        journalSyncFailed = journal.hasPendingChanges
+                        return
+                    }
                     journalSyncFailed = false
                 } catch {
                     guard current == generation, !Task.isCancelled, !deletionPending, localOwnerID == owner else { return }
@@ -1020,7 +1040,17 @@ final class SocialStore {
                 document["pending_profile_photo_jpeg_base64"] = try await api.avatarData(path: path).base64EncodedString()
             }
             let accountData = try await api.exportData()
-            document["account"] = try JSONSerialization.jsonObject(with: accountData)
+            guard var account = try JSONSerialization.jsonObject(with: accountData) as? [String: Any] else {
+                throw SocialError.invalidResponse
+            }
+            if let friends = account["friends"] {
+                guard let rows = friends as? [[String: Any]] else { throw SocialError.invalidResponse }
+                // Older exports include each friend's reading history. Keep
+                // only connection details, without touching the owner's data.
+                let keys: Set<String> = ["id", "display_name", "avatar", "avatar_path", "connected_at"]
+                account["friends"] = rows.map { $0.filter { keys.contains($0.key) } }
+            }
+            document["account"] = account
             guard generation == current, !deletionPending, !Task.isCancelled else { return nil }
             let data = try JSONSerialization.data(withJSONObject: document, options: [.prettyPrinted, .sortedKeys])
             let directory = exportDirectory
@@ -1029,10 +1059,6 @@ final class SocialStore {
             try data.write(to: url, options: [.atomic, .completeFileProtectionUnlessOpen])
             return url
         } catch { record(error); return nil }
-    }
-
-    func friendsWhoExplored(_ countryID: String) -> [ExplorerFriend] {
-        friends.filter { $0.sharesExploration && $0.exploredCountryIDs.contains(countryID) }
     }
 
     private func beginMutation() -> Bool {

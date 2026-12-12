@@ -67,7 +67,7 @@ def request(*changes, order=None, since=0, user=owner):
     return f"public.sync_travel_visits('{user}',{since},'{json.dumps(changes)}',{ranking})"
 
 
-def race(first, second):
+def race(first, second, *, expect_conflict=False):
     # Check the actual PostgreSQL lock wait before committing. This guarantees
     # overlap even on a slow runner and avoids relying on a sleep to win a race.
     with subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True) as left, \
@@ -77,7 +77,14 @@ def race(first, second):
         left.stdin.flush()
         holder = int(left.stdout.readline())
         winner = json.loads(left.stdout.readline())
-        right.stdin.write("set lock_timeout='10s';\n" + duo + f"select pg_backend_pid(); select {second};\n")
+        statement = f"select {second};"
+        if expect_conflict:
+            statement = f"""do $$ begin
+                perform {second};
+                raise exception 'A stale grant was accepted';
+            exception when sqlstate 'PT409' then null; end $$;
+            select 'null'::jsonb;"""
+        right.stdin.write("set lock_timeout='10s';\n" + duo + f"select pg_backend_pid(); {statement}\n")
         right.stdin.close()
         waiter = int(right.stdout.readline())
         try:
@@ -185,6 +192,25 @@ def check_ranking_sync():
     return visits["US"], final
 
 
+def check_passport_races(visit):
+    def grant():
+        version = call(duo, f"public.friend_passports('{owner}')")["passports"][0]["version"]
+        return f"public.share_passport_visit('{owner}','{friend}','{version}','{visit}','US')"
+
+    call(phone, grant())
+    stamp = call(phone, f"public.friend_passports('{owner}')")["passports"][0]["sent"][0]["id"]
+    # A send from a second device that waits behind a revoke must not
+    # republish the trip, even with the version from just before the revoke.
+    race(f"public.revoke_passport_visit('{owner}','{stamp}')", grant(), expect_conflict=True)
+    assert call(other, f"public.friend_passports('{friend}')")["passports"][0]["received"] == []
+    old = grant()
+    race(old, f"public.remove_friend('{friend}')")
+    assert call(other, f"public.friend_passports('{friend}')")["passports"] == []
+    run(f"insert into public.wn_friendships(user_low,user_high) values ('{low}','{high}');")
+    denied(duo, old, "PT409")
+    assert call(other, f"public.friend_passports('{friend}')")["passports"][0]["received"] == []
+
+
 def check_isolation(shared_visit_id, final):
     # Same visit UUID on two accounts, even between friends, must never join
     # either the ranking or its underlying visit to the other account.
@@ -218,8 +244,11 @@ try:
     low, high = sorted([owner, friend])
     run(f"insert into public.wn_friendships(user_low,user_high) values ('{low}','{high}');")
     check_visit_races()
-    check_isolation(*check_ranking_sync())
+    visit_id, final_order = check_ranking_sync()
+    check_passport_races(visit_id)
+    check_isolation(visit_id, final_order)
 finally:
     run(f"delete from auth.users where id in ('{owner}','{friend}');")
 print("PASS: simultaneous visit retries converge, stale edits preserve the winning revision and ranking, deletion wins.")
+print("PASS: concurrent passport revocation, stale sends, removal and reconnection never reopen a grant.")
 print("PASS: independent phone and Duo sessions, rank-only refresh, offline retries, both delete races, repeat visits, private restore and revocation.")

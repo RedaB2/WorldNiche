@@ -242,7 +242,7 @@ struct IntroView: View {
 
     private var friendsIntroduction: some View {
         introduction(title: "Curiosity is better\ntogether.",
-                     detail: "Choose a display name to connect with friends. Your notes stay private.", index: 2)
+                     detail: "See a friend’s Passport and share a favorite visit. You choose what they see.", index: 2)
     }
 
     private var invitationPreview: some View {

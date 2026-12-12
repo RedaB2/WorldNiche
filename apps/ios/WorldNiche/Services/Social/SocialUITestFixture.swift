@@ -88,6 +88,17 @@ enum SocialUITestFixture {
             journal.toggleSaved(country)
         }
         if mode == "marketing" { seedMarketingJournal(journal) }
+        if mode.hasPrefix("passports") {
+            let seed = TravelStore(defaults: defaults)
+            seed.activate(owner)
+            _ = seed.save(TravelVisit(countryId: "JP", year: 2026, month: 5, day: 8, styles: ["Food", "Art"],
+                memory: "We took the first train to Kyoto. The baker drew a map to her favorite garden on our paper bag. I kept it.",
+                city: "Kyoto"))
+            _ = seed.save(TravelVisit(countryId: "MA", year: 2025, month: 2, styles: ["Music"],
+                                      memory: "An evening of Gnawa by the harbor.", city: "Essaouira"))
+            _ = seed.save(TravelVisit(countryId: "JP", year: 2024, styles: ["Cities"], city: "Osaka"))
+            _ = seed.save(TravelVisit(countryId: "GR"))
+        }
         if ["travel", "gate-guest", "gate-offline", "gate-expired", "gate-revoked"].contains(mode) {
             let seed = TravelStore(defaults: defaults)
             seed.activate(signedOut ? nil : owner)
@@ -209,6 +220,8 @@ private final class SocialUIResponses: @unchecked Sendable {
     private var automaticApprovalAt = Date.distantFuture
     private var consent: Bool?
     private var reviews = ReviewUIFixture()
+    private var passports = PassportUIFixture()
+    private var friendPhoto = Data()
     private var postcards = [[String: Any]]()
     private var travelRows = [String: [String: Any]]()
     private var travelPhotos = [String: [String: Any]]()
@@ -228,6 +241,7 @@ private final class SocialUIResponses: @unchecked Sendable {
         lock.lock(); defer { lock.unlock() }
         self.mode = mode
         reviews = ReviewUIFixture()
+        passports = PassportUIFixture(demo: mode.hasPrefix("passports"))
         postcards = []
         travelRows = [:]
         travelPhotos = [:]
@@ -246,20 +260,26 @@ private final class SocialUIResponses: @unchecked Sendable {
             UIColor.red.setFill()
             context.fill(CGRect(x: 0, y: 0, width: 44, height: 44))
         }.jpegData(compressionQuality: 0.9) ?? Data()
-        if mode == "marketing" {
+        if mode == "marketing" || mode.hasPrefix("passports") {
             ownerPhotoPath = "\(currentOwner.uuidString.lowercased())/88888888-8888-4888-8888-888888888888.jpg"
-            sharing = true
-            let avatar = UIImage(named: "IntroAvatarB")!
-            let format = UIGraphicsImageRendererFormat()
-            format.scale = 1
-            format.opaque = true
-            photo = UIGraphicsImageRenderer(size: CGSize(width: 512, height: 512), format: format).image { context in
-                UIColor(red: 0.86, green: 0.90, blue: 0.82, alpha: 1).setFill()
-                context.fill(CGRect(x: 0, y: 0, width: 512, height: 512))
-                avatar.draw(in: CGRect(x: 0, y: 0, width: 512, height: 512))
-            }.jpegData(compressionQuality: 0.9)!
-            precondition(AvatarPhotoReference.isValidJPEG(photo))
+            sharing = mode == "marketing"
+            photo = Self.portrait("IntroAvatarB")
+            if mode.hasPrefix("passports") { friendPhoto = Self.portrait("IntroAvatarA") }
         }
+    }
+
+    private static func portrait(_ name: String) -> Data {
+        let avatar = UIImage(named: name)!
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        format.opaque = true
+        let photo = UIGraphicsImageRenderer(size: CGSize(width: 512, height: 512), format: format).image { context in
+            UIColor(red: 0.86, green: 0.90, blue: 0.82, alpha: 1).setFill()
+            context.fill(CGRect(x: 0, y: 0, width: 512, height: 512))
+            avatar.draw(in: CGRect(x: 0, y: 0, width: 512, height: 512))
+        }.jpegData(compressionQuality: 0.9)!
+        precondition(AvatarPhotoReference.isValidJPEG(photo))
+        return photo
     }
 
     func response(_ request: URLRequest) -> (Int, Data, TimeInterval) {
@@ -285,6 +305,12 @@ private final class SocialUIResponses: @unchecked Sendable {
         case "/rest/v1/rpc/country_reviews", "/rest/v1/rpc/review_signals",
              "/rest/v1/rpc/publish_country_review", "/rest/v1/rpc/review_action":
             value = reviews.respond(to: request.url?.lastPathComponent ?? "", body: body)
+        case "/rest/v1/rpc/friend_passports", "/rest/v1/rpc/share_passport_visit",
+             "/rest/v1/rpc/revoke_passport_visit", "/rest/v1/rpc/supports_private_reading":
+            if mode == "passports-old" { return (404, Data(), 0) }
+            if mode == "passports-offline" { return (503, Data(), 0) }
+            if request.url?.lastPathComponent == "supports_private_reading" { value = true }
+            else { value = passports.respond(to: request.url?.lastPathComponent ?? "", body: body) }
         case "/rest/v1/rpc/send_postcard":
             var card: [String: Any] = ["id": UUID().uuidString, "name": "Jun", "sent": true,
                                        "shared_at": Date().timeIntervalSince1970]
@@ -321,6 +347,10 @@ private final class SocialUIResponses: @unchecked Sendable {
                 ["id": "33333333-3333-3333-3333-333333333333", "name": "Jun", "score": 1]]
             value = ["attempts": mode == "quiz" ? attempts : [], "board": mode == "quiz" ? board : []]
         case "/rest/v1/rpc/list_friends":
+            if mode.hasPrefix("passports") {
+                value = PassportUIFixture.profiles(photo: photoPath)
+                break
+            }
             let updated = mode == "friend" && Date() >= friendUpdateAt
             var friend: [String: Any] = ["id": "33333333-3333-4333-8333-333333333333", "display_name": updated ? "Jun Updated" : "Jun",
                                          "avatar": updated ? "leaf" : "wave", "share_exploration": mode == "quiz", "country_ids": [], "explored_count": 0]
@@ -332,6 +362,7 @@ private final class SocialUIResponses: @unchecked Sendable {
             }
             value = mode.hasPrefix("signup") ? [] : [friend]
         case "/storage/v1/object/authenticated/profile-photos/\(photoPath)":
+            if mode.hasPrefix("passports") { return (200, friendPhoto, 0) }
             photoReadCount += 1
             return photoReadCount <= 2 ? (503, Data("{}".utf8), 0) : (200, photo, 0)
         case "/rest/v1/rpc/update_my_profile":

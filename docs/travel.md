@@ -1,6 +1,6 @@
 # Travel journal and Passport
 
-This branch includes Passport’s four database migrations and the private account migration. The submitted app and hosted services remain unchanged. See [deployment](deployment.md) for the existing release process.
+Friend Passports add one forward migration after the private account migration. The new sharing experience requires a separate backend rollout. See [deployment](deployment.md) for the existing release process.
 
 ## Local setup
 
@@ -15,6 +15,7 @@ The local PostgreSQL harness applies the existing ten migrations through `202611
 | `20261211000300_travel_photos.sql` | Private photo storage, transfer and deletion |
 | `20261211000400_friend_postcards.sql` | Individual, revocable postcards between friends |
 | `20261212000100_private_account.sql` | Private account storage before optional friend profile setup |
+| `20261212000200_friend_passports.sql` | One visit per friend grant, private reading history and scoped revocation |
 
 Run these checks from the repository root. The backend suite creates a disposable local database. Never run its bootstrap or fixtures against a hosted project.
 
@@ -26,7 +27,7 @@ bash scripts/check.sh backend
 
 ## What counts
 
-Reading, bookmarks, country notes and shared exploration keep their existing meaning. Travel comes from **Log visit** or countries you explicitly confirm in **Find visits in Photos**. Use **Log visit** for each return trip. Passport groups visits into country stamps and counts only dated entries in each year. A duration contributes only when entered. Changing the country of a saved visit requires logging a new visit and removing the old one.
+Reading, bookmarks and country notes are private and never count as travel. Travel comes from **Log visit** or countries you explicitly confirm in **Find visits in Photos**. Use **Log visit** for each return trip. Passport groups visits into country stamps and counts only dated entries in each year. A duration contributes only when entered. Changing the country of a saved visit requires logging a new visit and removing the old one.
 
 **Find visits in Photos** skips countries already in the active journal. Confirmation rechecks the account and current visits, then saves at most one visit per new country in a single local write. Signed-in users need a complete journal before confirming. A completed sync, even of an empty journal, stays valid offline across launches. A partial restore must finish first.
 
@@ -38,18 +39,26 @@ The existing `sync_travel_visits` RPC reads and writes one private `wn_private.t
 
 Concurrent edits retain a private draft under **Journal → Compare edits**. A deleted visit leaves a marker without the country or trip details. A stale edit cannot bring it back. If another device deletes a visit while this device has pending photo additions, those photos stay in the private conflict until you recover or discard them. Only an explicit **Save as new visit** creates a replacement. Deleting a visit also removes its linked review, photos and friend postcards when the deletion syncs. Signing out retains the local workspace for the same account. Clearing device data or completing account deletion removes this account’s workspace and any backup it claimed.
 
+## Friend Passports
+
+Open **Profile → Friends**, choose a person and tap **Share a visit**. Each stamp starts with only the country of a synced visit. Preview an optional year, month with year or selected highlights before sharing. Choose **What they see** to inspect or stop sharing a stamp. The map and counts include only stamps shared with that friend. Return visits count separately. Visits without a shared year appear below dated trips.
+
+Stamps are snapshots. Editing the private visit does not expand the grant. Stop sharing and choose the visit again to change the selection. Deleting a visit removes its stamps when the deletion syncs. Removing a friend, blocking, account deletion or a restriction revokes access in both directions. Reconnecting does not restore stamps. A stale send cannot reopen access. Revocation takes effect on the server immediately. An open screen updates on refresh. A screenshot or other saved copy cannot be recalled.
+
+**Journal excerpt** previews one passage from a visit memory on device. The iOS share sheet receives only that text. Pick the recipient there. The excerpt is never attached to the friend grant, published as a review or sent to a reviewer. External copies cannot be revoked.
+
 ## Privacy and sharing
 
 - **Find visits in Photos** is available during onboarding, in Journal and beside **Log visit** on Passport, including filtered years. Opening the screen never requests permission. Allow limited or full library access, or skip it. The search matches existing photo coordinates to bundled country shapes and suggests years from available photo dates on the device. It never requests the device’s location or image contents. Scan results stay in memory. The app saves only the countries and optional years you confirm as ordinary private visits. It never attaches or uploads images from a scan.
 - **Photos** supports eight private images per visit. The profile and journal photo pickers work independently of library permission. The app re-encodes selected journal images without source metadata, up to 1,600 pixels and 768 KiB per JPEG. The originals stay in Photos. Photo transfer has a separate progress state. Account JSON exports exclude album image bytes.
 - **Share totals** previews the period and counts. **Make a postcard** renders a single image with the selected country, up to three chosen photos, an optional date and a new greeting. Sharing outside the app creates copies the app cannot revoke.
 - **Send to a friend** requires the sender’s sharing preference and a selected friend. The recipient sees the country and any explicitly selected year or highlights. Revoke from **Journal → Postcards → Sent**. Opting out, blocking, ending the friendship or a community restriction revokes access. Restoring the friendship or account does not restore previous postcards.
-- **Reviews** are self-reported. One synced visit supports one review per account and country. Publishing is a separate action, independent of exploration sharing. Signed-in readers see the selected trip details without a profile name or photo. Free text requires human approval on each revision. See [moderation](moderation.md#travel-reviews-on-the-travel-branch).
+- **Reviews** are self-reported. One synced visit supports one review per account and country. Publishing is a separate action, independent of Friends. Signed-in readers see the selected trip details without a profile name or photo. Free text requires human approval on each revision. See [moderation](moderation.md#travel-reviews-on-the-travel-branch).
 - **Where next?** starts with rotating ideas. Opting in uses device-local preferences, private rankings, trip highlights, ratings and feedback. Budget signals require at least three recent cost reports and a two-thirds majority to influence order. They describe traveler impressions. On supported devices Apple Intelligence can choose a sourced story from the shortlist. The local list works offline. Notes, cities, exact dates and photos stay out of recommendation inputs.
 
 ## QA and rollout limits
 
-Run `WorldNicheUITests/TravelUITests` with the existing regression suites on a phone and an unfolded Duo. Inspect signed-out access, the empty account log, the upgrade from a guest journal, repeat visits, rankings, photo and share previews, yearly Passport, recommendations and review controls. Synthetic Swift tests exercise lost acknowledgements, offline changes, account expiry, account switching and reinstall. Database tests independently check grants, moderation, privacy, pagination and deletion cascades.
+Run `WorldNicheUITests/FriendPassportUITests` and `WorldNicheUITests/TravelUITests` with the existing regression suites on a phone and an unfolded Duo. Inspect signed-out access, the empty account log, the upgrade from a guest journal, repeat visits, rankings, photo and share previews, yearly Passport, recommendations and review controls. Synthetic Swift tests exercise lost acknowledgements, offline changes, account expiry, account switching and reinstall. Database tests independently check grants, moderation, privacy, pagination and deletion cascades.
 
 The disposable PostgreSQL race test uses separate sessions for two clients and another account. The Swift travel checks cover pending writes, concurrent reorders, lost acknowledgements and account changes. `RankingSyncUITests` separately verifies the native UI against intercepted transport, including a slow refresh and a clean workspace.
 

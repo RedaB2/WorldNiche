@@ -12,7 +12,7 @@ New visits and their photos queue for private sync. An earlier ranking joins the
 
 `wn_private.journal_clocks` stores only device identifiers and field sequence numbers. It prevents a repeated request, such as a retry after a lost response, from overwriting newer content. Notes are limited to 4,000 Unicode scalars. Each request is bounded and account-limited; journal synchronization makes no AI requests.
 
-Only explored country IDs are projected into `wn_explorations` when friend sharing is enabled. Turning sharing off removes that shared projection and preserves the private journal. Account deletion cascades both journal tables; the account export includes journal content.
+After the [Friend Passports migration](travel.md#friend-passports), the legacy `wn_explorations` projection is owner-only. The compatibility fields in `list_friends` return an empty list and zero. New clients hold reading dates locally if the server cannot confirm this protection. Notes and bookmarks continue syncing. Account deletion cascades both journal tables; the account export includes journal content.
 
 ## Offline edits and multiple devices
 
