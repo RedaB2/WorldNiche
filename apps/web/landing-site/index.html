@@ -4,58 +4,175 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="referrer" content="no-referrer">
-  <meta name="description" content="A little more world, every day. Discover local culture, music, and stories across 195 countries with WorldNiche for iPhone.">
-  <meta name="theme-color" content="#f5f3ed">
-  <meta property="og:type" content="website">
-  <meta property="og:title" content="WorldNiche · A little more world, every day.">
-  <meta property="og:description" content="Follow your curiosity. Discover the small things that make a place feel like home.">
-  <meta property="og:url" content="https://worldniche.app/">
-  <meta property="og:image" content="https://worldniche.app/landing/assets/app-icon.png?v=niche-20261020">
-  <title>WorldNiche · A little more world, every day.</title>
-  <link rel="apple-touch-icon" href="/landing/assets/apple-touch-icon.png?v=niche-20261020">
+  <title>WorldNiche for iPhone · The world, up close.</title>
+  <meta name="description" content="Spin the globe and explore 195 countries through music, culture and a daily capitals quiz. Get WorldNiche for iPhone and preview the new travel journal.">
+  <meta name="theme-color" content="#f8eedc">
   <link rel="canonical" href="https://worldniche.app/">
-  <link rel="icon" href="/landing/assets/favicon.png?v=niche-20261020" type="image/png">
-  <link rel="stylesheet" href="/landing/style.css?v=app-store-20261031">
-  <link rel="stylesheet" href="/landing/care.css?v=20261018">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="WorldNiche">
+  <meta property="og:title" content="WorldNiche · The world, up close.">
+  <meta property="og:description" content="Discover 195 countries through music, culture and a daily capitals quiz. Free on iPhone.">
+  <meta property="og:url" content="https://worldniche.app/">
+  <meta property="og:image" content="https://worldniche.app/landing/assets/worldniche.jpg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="The WorldNiche globe on iPhone against an illustrated Moroccan coast.">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="apple-touch-icon" href="/landing/assets/apple-touch-icon.png">
+  <link rel="icon" href="/landing/assets/favicon.png" type="image/png">
+  <link rel="stylesheet" href="/landing/style.css?v=20261212">
 </head>
 <body>
   <a class="skip-link" href="#main">Skip to content</a>
-  <header class="site-header">
-    <a class="brand" href="/" aria-label="WorldNiche home">
-      <span class="brand-mark" aria-hidden="true"></span>
-    </a>
+  <header class="site-header section-width">
+    <a class="brand" href="/" aria-label="WorldNiche home"><img src="/landing/assets/apple-touch-icon.png" width="42" height="42" alt="">WorldNiche</a>
     <nav aria-label="Main navigation">
-      <a class="nav-story" href="#discover">The little things</a>
-      <a class="nav-friends" href="#together">Better together</a>
-      <a class="nav-preview" href="#preview">Meet the app</a>
+      <a href="#discover">Daily quiz</a>
+      <a href="#travel">Travel preview</a>
+      <a href="#duo">iPhone Duo</a>
+      <a href="/support">Support</a>
     </nav>
   </header>
 
   <main id="main">
-    <section class="hero section-width" aria-labelledby="hero-title">
-      <div class="hero-copy">
-        <p class="eyebrow"><span class="tiny-orbit" aria-hidden="true"></span> MADE FOR THE CURIOUS</p>
-        <h1 id="hero-title">A little more<br>world, <em>every day.</em></h1>
-        <p class="hero-intro">The song on repeat. The ritual around the corner. The small things that make a place feel like home.</p>
-        <p class="hero-invitation">Get to know the world a little better.</p>
-        <a class="primary-link" href="#preview"><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M4.5 2.5v11L13 8z" fill="currentColor"/></svg>Take a look inside</a>
-        <p class="availability"><svg width="14" height="18" viewBox="0 0 14 18" aria-hidden="true"><rect x="2.5" y="1" width="9" height="16" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M6 14.5h2" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></svg>Made for iPhone. Ready for iPhone Duo.</p>
-        <a class="app-store-link" href="https://apps.apple.com/app/id6824807927"><img src="/landing/assets/download-on-the-app-store.svg" width="144" height="48" alt="Download on the App Store"></a>
+    <section class="hero" aria-labelledby="hero-title">
+      <picture>
+        <source media="(max-width: 780px)" srcset="/landing/assets/essaouira-portrait.webp">
+        <img class="coast" src="/landing/assets/essaouira.webp" alt="" width="1774" height="887" fetchpriority="high">
+      </picture>
+      <div class="section-width cover">
+        <div class="intro">
+          <h1 id="hero-title">The world,<br><em>up close.</em></h1>
+          <p>Spin the globe and explore 195 countries through local music, stories and a daily quiz.</p>
+          <div class="store-row">
+            <a class="store" href="https://apps.apple.com/app/id6824807927"><img src="/landing/assets/download-on-the-app-store.svg" width="144" height="48" alt="Download on the App Store"></a>
+            <p><strong>Free for iPhone</strong><br>1.1.1 · iOS 26+</p>
+          </div>
+        </div>
+        <div class="device">
+          <img src="/landing/assets/discover.webp" width="900" height="1957" fetchpriority="high" alt="WorldNiche on iPhone with the globe turned to Morocco and options to play today’s quiz or visit a surprise country.">
+        </div>
       </div>
+    </section>
 
+    <section class="quiz section-width" id="discover" aria-labelledby="question">
+      <div>
+        <p class="eyebrow">Daily quiz · Try a clue</p>
+        <h2 id="question">Which country has <em>Rabat</em> as its capital?</h2>
+      </div>
+      <div>
+        <div class="answers" role="group" aria-labelledby="question" hidden>
+          <button type="button" data-answer><span aria-hidden="true">A</span>Morocco</button>
+          <button type="button"><span aria-hidden="true">B</span>Libya</button>
+          <button type="button"><span aria-hidden="true">C</span>Bahamas</button>
+          <button type="button"><span aria-hidden="true">D</span>Tunisia</button>
+        </div>
+        <p class="result" role="status">In the app, the globe turns to the answer. A new clue awaits each day.</p>
+        <button type="button" class="read" aria-haspopup="dialog" hidden>Explore Morocco <span aria-hidden="true">↗</span></button>
+        <noscript><details><summary>Reveal the answer</summary>Rabat is the capital of Morocco.</details></noscript>
+      </div>
+    </section>
+
+    <dialog aria-labelledby="story-title">
+      <button class="dismiss" type="button" aria-label="Close Morocco preview" autofocus>
+        <svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true"><path d="M4 4 16 16M4 16 16 4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+      </button>
+      <div class="reading">
+        <div>
+          <p class="eyebrow">Morocco · Design preview</p>
+          <h2 id="story-title">A village built of <em>earth.</em></h2>
+          <p>In Ait-Ben-Haddou, a single earthen wall sheltered a whole village. Follow the story to the UNESCO World Heritage Centre in the app.</p>
+          <p>For a taste of Morocco today, see what’s on the local Apple Music chart. Where a country has no Apple Music chart, look for radio airplay from Tuneping.</p>
+        </div>
+        <div class="device"><img src="/landing/assets/country.webp" width="806" height="1751" loading="lazy" alt="Morocco’s country guide with history from the U.S. Peace Corps, a UN population projection and a sourced story about Ait-Ben-Haddou."></div>
+      </div>
+    </dialog>
+
+    <section id="travel" class="travel" aria-labelledby="travel-title">
+      <div class="spread section-width">
+        <header>
+          <p class="eyebrow">Travel preview · In development</p>
+          <h2 id="travel-title">A trip to <em>keep.</em></h2>
+        </header>
+        <div class="tabs" role="tablist" aria-label="Travel preview" hidden>
+          <button id="tab-journal" type="button" role="tab" aria-controls="journal">Journal</button>
+          <button id="tab-passport" type="button" role="tab" aria-controls="passport">Passport</button>
+          <button id="tab-ranking" type="button" role="tab" aria-controls="ranking">Rankings</button>
+          <button id="tab-postcard" type="button" role="tab" aria-controls="postcard">Postcards</button>
+        </div>
+        <div class="chapters">
+          <section id="journal" class="chapter">
+            <h3>A camel, two dogs and the whole beach.</h3>
+            <p>Save photos and a private note from Essaouira. Optional post-visit reminders prompt you to log the trip after you leave.</p>
+            <div class="device"><img src="/landing/assets/journal.webp" width="806" height="1751" loading="lazy" alt="The private Journal timeline, with a camel and two dogs by the water in Essaouira and a temple in Kyoto."></div>
+          </section>
+          <section id="passport" class="chapter">
+            <h3>Paris in March. Lyon in November.</h3>
+            <p>Two visits, one stamp for France. Browse by year or find past trips in Photos and choose which ones to add.</p>
+            <div class="device"><img src="/landing/assets/passport.webp" width="806" height="1751" loading="lazy" alt="Passport shows seven visits to six countries on a world map, with a dated stamp for each country."></div>
+          </section>
+          <section id="ranking" class="chapter">
+            <h3>Kyoto at sunrise or Essaouira at dusk?</h3>
+            <p>Drag your favorite countries into order. Even after a dozen trips, each gets one spot. Only you can see the list.</p>
+            <div class="device"><img src="/landing/assets/ranking.webp" width="806" height="1751" loading="lazy" alt="A private ranking with Morocco first, followed by Japan and France."></div>
+          </section>
+          <section id="postcard" class="chapter">
+            <h3>Send a little of Morocco home.</h3>
+            <p>Make a photo postcard or send a friend selected highlights. Choose separately whether to publish a review. Notes stay private.</p>
+            <div class="device"><img src="/landing/assets/postcard.webp" width="806" height="1751" loading="lazy" alt="A postcard made from the Essaouira beach photo, with a Moroccan stamp and the greeting ‘We saved you a spot on the beach.’"></div>
+          </section>
+        </div>
+        <p class="notice">This update will require Sign in with Apple.</p>
+      </div>
+    </section>
+
+    <section id="duo" class="duo section-width" aria-labelledby="duo-title">
+      <p class="eyebrow">iPhone Duo · Design preview</p>
+      <h2 id="duo-title">Unfold the <em>globe.</em></h2>
+      <p class="deck">Search beside the globe. Follow a story to its source, discover local culture or find a song to bring home.</p>
+      <div class="switch" role="group" aria-label="iPhone Duo screens" hidden>
+        <button type="button" aria-pressed="true" aria-controls="duo-explore">Explore</button>
+        <button type="button" aria-pressed="false" aria-controls="duo-journal">Journal</button>
+        <button type="button" aria-pressed="false" aria-controls="duo-passport">Passport</button>
+      </div>
+      <div class="comparison">
+        <div id="duo-explore" class="device wide">
+          <img src="/landing/assets/duo.webp" width="1860" height="1308" loading="lazy" alt="WorldNiche on an unfolded iPhone Duo. Search, bookmarks and the daily quiz sit beside a globe centered on Morocco.">
+        </div>
+        <div id="duo-journal" class="device wide">
+          <img src="/landing/assets/duo-journal.webp" width="1860" height="1308" loading="lazy" alt="Journal on iPhone Duo shows the beach in Essaouira beside Kyoto’s Golden Pavilion.">
+        </div>
+        <div id="duo-passport" class="device wide">
+          <img src="/landing/assets/duo-passport.webp" width="1860" height="1308" loading="lazy" alt="Passport on iPhone Duo, with a travel map and the six country stamps side by side.">
+        </div>
+      </div>
+    </section>
+
+    <section id="together" class="closing" aria-labelledby="closing-title">
+      <div class="section-width">
+        <img src="/landing/assets/apple-touch-icon.png" width="74" height="74" alt="">
+        <p class="eyebrow">On the App Store · 1.1.1</p>
+        <h2 id="closing-title">Where to <em>today?</em></h2>
+        <p class="deck">Explore as a guest, save countries and keep private notes. Sign in to compare quiz scores with friends and choose whether to share the places you explore.</p>
+        <a class="store" href="https://apps.apple.com/app/id6824807927"><img src="/landing/assets/download-on-the-app-store.svg" width="144" height="48" alt="Download on the App Store"></a>
+      </div>
+    </section>
+  </main>
+
+  <details class="archive section-width">
+    <summary>Original demos &amp; credits</summary>
+    <p>Watch the original WorldNiche recordings on iPhone and iPhone Duo.</p>
+    <div class="reel">
       <div class="device-selector" id="device-selector" role="group" aria-label="Preview device" hidden>
         <button id="device-iphone" type="button" aria-pressed="true" aria-controls="preview-iphone">iPhone</button>
         <button id="device-duo" type="button" aria-pressed="false" aria-controls="preview-duo">iPhone Duo</button>
       </div>
       <figure class="app-stage" id="preview" aria-labelledby="preview-caption">
-        <div class="orbit orbit-one" aria-hidden="true"></div>
-        <div class="orbit orbit-two" aria-hidden="true"></div>
-        <span class="stage-coordinate" aria-hidden="true">35° N &nbsp; 6° W</span>
         <div class="handheld" id="handheld">
           <div class="device-preview" id="preview-iphone">
-            <img class="hand-frame" src="/landing/assets/hand-phone.png" width="1024" height="1536" alt="" fetchpriority="high">
+            <img class="hand-frame" src="/landing/assets/hand-phone.png" width="1024" height="1536" alt="" loading="lazy">
             <div class="phone">
-              <video id="app-video" class="app-video" controls muted playsinline loop preload="metadata" poster="/landing/assets/app-poster.jpg?v=niche-build2-20261020" aria-label="WorldNiche on iPhone: explore the globe, discover a country, and browse local culture">
+              <video id="app-video" class="app-video" controls muted playsinline loop preload="none" poster="/landing/assets/app-poster.jpg?v=niche-build2-20261020" aria-label="WorldNiche on iPhone: explore the globe, discover a country, and browse local culture">
                 <source src="/landing/assets/app-demo.mp4?v=niche-build2-20261020" type="video/mp4">
                 Your browser cannot play this video. <a href="/landing/assets/app-demo.mp4?v=niche-build2-20261020">Download the iPhone demonstration.</a>
               </video>
@@ -76,83 +193,19 @@
         <p class="video-fallback" id="video-fallback" hidden>The preview couldn’t load. <a id="video-download" href="/landing/assets/app-demo.mp4?v=niche-build2-20261020">Open the iPhone video</a></p>
       </figure>
       <noscript><p class="preview-no-script">The iPhone preview has native video controls. You can also <a href="/landing/assets/duo-demo.mp4?v=duo-20261025">watch the iPhone Duo preview</a>.</p></noscript>
-    </section>
-
-    <section class="discovery section-width" id="discover" aria-labelledby="discovery-title">
-      <div class="section-intro">
-        <p class="eyebrow">FOLLOW THE LITTLE THINGS</p>
-        <h2 id="discovery-title">There’s a world<br>between <em>the landmarks.</em></h2>
-        <p>You know where a place is.<br>Discover what makes it, <em>it.</em></p>
-      </div>
-      <div class="discovery-list">
-        <article class="discovery-row">
-          <span class="row-number" aria-hidden="true">01</span>
-          <div><h3>Let curiosity choose.</h3><p>Spin the globe and land somewhere unexpected. Or find the place you’ve always wanted to understand.</p></div>
-          <svg class="row-icon globe-icon" viewBox="0 0 40 40" aria-hidden="true"><circle cx="20" cy="20" r="15"/><ellipse cx="20" cy="20" rx="6.5" ry="15"/><path d="M5 20h30M8 11h24M8 29h24"/></svg>
-        </article>
-        <article class="discovery-row">
-          <span class="row-number" aria-hidden="true">02</span>
-          <div><h3>Go a little more local.</h3><p>Get to know a country through its history and music. Follow the sources when something catches your eye.</p></div>
-          <svg class="row-icon" viewBox="0 0 40 40" aria-hidden="true"><path d="M16 29V10l17-4v19M16 15l17-4"/><ellipse cx="11" cy="29" rx="5" ry="4"/><ellipse cx="28" cy="25" rx="5" ry="4"/></svg>
-        </article>
-        <article class="discovery-row">
-          <span class="row-number" aria-hidden="true">03</span>
-          <div><h3>Keep a little of it.</h3><p>Save the places that stay with you. Build a collection of discoveries worth coming back to.</p></div>
-          <svg class="row-icon" viewBox="0 0 40 40" aria-hidden="true"><path d="M11 6h18a2 2 0 0 1 2 2v27l-11-7-11 7V8a2 2 0 0 1 2-2Z"/></svg>
-        </article>
-      </div>
-    </section>
-
-    <section class="together" id="together" aria-labelledby="together-title">
-      <div class="together-inner section-width">
-        <div class="connection-art" id="friend-invite" data-state="connected">
-          <div class="connection-scene" role="img" aria-label="An invitation connects Ari and Sam, two friends exploring the world together.">
-            <span class="connection-world"><span class="brand-mark" aria-hidden="true"></span></span>
-            <div class="connection-friends" aria-hidden="true">
-              <div class="connection-person">
-                <span class="connection-portrait"><span class="portrait-crop"><img src="/landing/assets/friend-ari.png" alt="" width="1254" height="1254" loading="lazy" decoding="async"></span><span class="connection-check">✓</span></span>
-                <span>Ari</span>
-              </div>
-              <div class="connection-track"><span class="connection-envelope"><svg viewBox="0 0 24 24" fill="none"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="m4 7 8 6 8-6"/></svg></span></div>
-              <div class="connection-person">
-                <span class="connection-portrait"><span class="portrait-crop"><img src="/landing/assets/friend-sam.png" alt="" width="1254" height="1254" loading="lazy" decoding="async"></span><span class="connection-check">✓</span></span>
-                <span>Sam</span>
-              </div>
-            </div>
-            <p class="connection-status" aria-hidden="true">You’re connected</p>
-          </div>
-          <button class="connection-replay" type="button" hidden aria-label="Replay the friend invitation animation">Replay invite <span aria-hidden="true">↻</span></button>
-          <p class="connection-caption">Same world. New connections.</p>
-        </div>
-        <div class="together-copy">
-          <p class="eyebrow">BETTER WITH YOUR PEOPLE</p>
-          <h2 id="together-title">A little common<br><em>ground.</em></h2>
-          <p>Send a friend your invite link. Come together over the places you discover, and see where curiosity takes you both.</p>
-          <p class="privacy-note">Your profile is yours. Sharing the countries you explore is always your choice.</p>
-        </div>
-      </div>
-    </section>
-
-    <section class="closing section-width" aria-labelledby="closing-title">
-      <p class="eyebrow">195 COUNTRIES. A DIFFERENT PERSPECTIVE.</p>
-      <h2 id="closing-title">The world is full<br>of <em>little wonders.</em></h2>
-      <p>Leave a little room for discovery.</p>
-      <a class="primary-link" href="#preview">Meet WorldNiche</a>
-    </section>
-  </main>
-
-  <footer class="site-footer care-footer section-width">
+    </div>
+    <p>Music charts in the app reflect Apple Music listeners or local radio airplay from Tuneping, where available.</p>
+    <p>Travel preview photos from Wikimedia Commons: <a href="https://commons.wikimedia.org/wiki/File:Essaouira_coast,_Morocco.jpg">Essaouira by Mustang Joe</a> and <a href="https://commons.wikimedia.org/wiki/File:Kinkaku_in_Kyoto.jpg">Kyoto by Marco Almbauer</a>. Both are <a href="https://creativecommons.org/publicdomain/zero/1.0/">CC0</a>.</p>
+    <p>The original demos are recordings of WorldNiche. Their hand and phone frames are original generated illustrations.</p>
+    <p>Cultural excerpts: Wikipedia contributors, <a href="https://en.wikipedia.org/wiki/Medfouna">Medfouna</a>, <a href="https://creativecommons.org/licenses/by-sa/4.0/">CC BY-SA 4.0</a>. Text is shortened for display.</p>
+    <p>Duo preview cultural text: Wikipedia contributors, <a href="https://en.wikipedia.org/w/index.php?title=Mawazine&amp;oldid=1380753484">Mawazine</a>, <a href="https://creativecommons.org/licenses/by-sa/4.0/">CC BY-SA 4.0</a>. Shortened and rephrased for the app.</p>
+  </details>
+  <footer class="site-footer section-width">
     <p>WorldNiche <span class="footer-dot" aria-hidden="true">·</span> Stay curious.</p>
     <nav aria-label="Privacy and support"><a href="/privacy">Privacy</a><a href="/security">Security</a><a href="/support">Support</a><a href="/community">Community</a><a href="/delete-account">Delete your account</a></nav>
     <p>Made for iPhone <span class="footer-dot" aria-hidden="true">·</span> © <span id="year">2026</span> WorldNiche</p>
   </footer>
-  <details class="preview-credits section-width">
-    <summary>Preview credits</summary>
-    <p>The previews are recordings of WorldNiche. Their hand and phone frames are original generated illustrations.</p>
-    <p>Cultural excerpts: Wikipedia contributors, <a href="https://en.wikipedia.org/wiki/Medfouna">Medfouna</a>, <a href="https://creativecommons.org/licenses/by-sa/4.0/">CC BY-SA 4.0</a>. Text is shortened for display.</p>
-    <p>Duo preview cultural text: Wikipedia contributors, <a href="https://en.wikipedia.org/w/index.php?title=Mawazine&amp;oldid=1380753484">Mawazine</a>, <a href="https://creativecommons.org/licenses/by-sa/4.0/">CC BY-SA 4.0</a>. Shortened and rephrased for the app.</p>
-  </details>
-  <script src="/landing/landing.js?v=duo-20261025" defer></script>
-  <script src="/landing/friends.js?v=1" defer></script>
+  <script src="/landing/landing.js?v=20261212" defer></script>
+  <script src="/landing/tour.js?v=20261212" defer></script>
 </body>
 </html>

@@ -1,4 +1,4 @@
-import { cp, mkdir, readdir, rm } from "node:fs/promises";
+import { cp, readFile, writeFile, mkdir, readdir, rm } from "node:fs/promises";
 import { resolve, dirname, extname } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -22,4 +22,15 @@ for (const [kind, source] of [["landing", args[1]], ["invite", args[3]]]) {
   await rm(target, { recursive: true, force: true });
   await copyTree(resolve(source), target);
 }
-console.log("Copied landing and invitation sources into this standalone hosting repository.");
+
+// Fill the shared invitation template for worldniche.app. Standalone exports
+// supply their own install action when they import the original template.
+const { apple } = JSON.parse(await readFile(new URL("../../../../ops/production.json", import.meta.url)));
+if (!/^\d+$/.test(apple.appID)) throw new Error("Missing public App Store ID");
+const invite = resolve(root, "content/invite/index.html");
+const template = await readFile(invite, "utf8");
+if (!template.includes("__INSTALL_ACTION__")) throw new Error("Missing invitation install action");
+const install = `<p class="install"><a href="https://apps.apple.com/app/id${apple.appID}">Get WorldNiche on the App Store</a></p>
+    <p class="install-note">After installing, return to this invitation and tap Open in WorldNiche.</p>`;
+await writeFile(invite, template.replace("__INSTALL_ACTION__", install));
+console.log("Imported landing and invitation sources with the public App Store link.");

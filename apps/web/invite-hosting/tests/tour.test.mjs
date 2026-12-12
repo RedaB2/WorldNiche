@@ -1,0 +1,163 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFile, stat } from 'node:fs/promises';
+import vm from 'node:vm';
+
+const landing = new URL('../../landing-site/', import.meta.url);
+const html = await readFile(new URL('index.html', landing), 'utf8');
+const script = await readFile(new URL('tour.js', landing), 'utf8');
+const { apple, website } = JSON.parse(await readFile(new URL('../../../../ops/production.json', import.meta.url)));
+
+test('the released app has its own store links, separate from the travel and Duo previews', () => {
+  const store = `https://apps.apple.com/app/id${apple.appID}`;
+  assert.match(html, /<script\b[^>]*src="\/landing\/tour\.js[?"]/);
+  for (const name of ['hero', 'closing']) {
+    const section = html.split(`class="${name}"`)[1].split('</section>')[0];
+    assert.ok(section.includes(`href="${store}"`));
+    assert.match(section.replace(/<[^>]*>/g, ' '), /\b1\.1\.1\b/);
+  }
+  const previews = html.slice(html.indexOf('id="travel"'), html.indexOf('id="together"'));
+  assert.doesNotMatch(previews, /apps\.apple\.com/);
+  for (const id of ['travel', 'duo']) {
+    const heading = previews.split(`id="${id}"`)[1].split('</h2>')[0];
+    assert.match(heading.replace(/<[^>]*>/g, ' '), /\bpreview\b/i);
+  }
+});
+
+test('the social image and every responsive image source resolve to local assets', async () => {
+  const social = new URL(html.match(/property="og:image"[^>]*content="([^"]+)"/)[1]);
+  assert.equal(social.origin, website.url);
+  const paths = new Set([social.pathname]);
+  for (const [tag] of html.matchAll(/<(?:img|source)\b[^>]*>/g)) {
+    if (tag.includes('type="video/')) continue;
+    for (const [, value] of tag.matchAll(/\s(?:src|srcset)="([^"]+)"/g)) {
+      for (const candidate of value.split(',')) paths.add(candidate.trim().split(/\s/)[0]);
+    }
+  }
+  for (const path of paths) {
+    assert.match(path, /^\/landing\/assets\//);
+    const file = await stat(new URL(path.slice('/landing/'.length), landing));
+    assert.ok(file.isFile() && file.size > 0, path);
+  }
+});
+
+function setup() {
+  const panels = new Map();
+  const document = { getElementById: id => panels.get(id) };
+  function element(tag = '') {
+    const attrs = {};
+    for (const [, name, value] of tag.matchAll(/([\w-]+)="([^"]*)"/g)) attrs[name] = value;
+    const listeners = {};
+    return {
+      id: attrs.id, hidden: true, classList: new Set(),
+      addEventListener(name, handler) { listeners[name] = handler; },
+      emit(name, event) { listeners[name](event); },
+      focus() { document.activeElement = this; },
+      getAttribute(key) { return attrs[key]; },
+      setAttribute(key, value) { attrs[key] = value; },
+    };
+  }
+  // Keep the real button order, answer and panel references from the page.
+  function group(name) {
+    const markup = html.split(`class="${name}"`)[1].split('</div>')[0];
+    const children = [...markup.matchAll(/<button\b[^>]*>/g)].map(([tag]) => {
+      const button = element(tag);
+      const id = button.getAttribute('aria-controls');
+      if (id && html.includes(`id="${id}"`)) panels.set(id, { ...element(), hidden: false });
+      if (tag.includes('data-answer')) button.correct = true;
+      return button;
+    });
+    return { ...element(), children, firstElementChild: children[0] };
+  }
+  const answers = group('answers'), tabs = group('tabs'), layouts = group('switch');
+  const result = element(), read = element(), dismiss = element(), chapters = element();
+  const story = {
+    showModal() { this.open = true; }, close() { this.open = false; },
+    querySelector: selector => selector === '.dismiss' && dismiss,
+  };
+  answers.querySelector = selector => selector === '[data-answer]' && answers.children.find(b => b.correct);
+  document.querySelector = selector => ({
+    '.answers': answers, '.result': result, '.read': read, dialog: story,
+    '.tabs': tabs, '.chapters': chapters, '.switch': layouts,
+  })[selector];
+  vm.runInNewContext(script, { document });
+  return { answers, result, read, story, dismiss, tabs, chapters, layouts, panels, document };
+}
+
+test('either quiz outcome reveals the answer and opens the country story on request', () => {
+  const { answers, result, read, story, dismiss } = setup();
+  assert.equal(answers.hidden, false);
+  assert.equal(read.hidden, true);
+  const correct = answers.children.find(b => b.correct);
+  const wrong = answers.children.find(b => !b.correct);
+  wrong.emit('click');
+  const feedback = result.textContent;
+  assert.match(feedback, /Morocco/);
+  assert.ok(correct.classList.has('correct'));
+  assert.equal(read.hidden, false);
+  correct.emit('click');
+  assert.notEqual(result.textContent, feedback);
+  assert.match(result.textContent, /Morocco/);
+  assert.equal(wrong.getAttribute('aria-pressed'), 'false');
+  assert.equal(correct.getAttribute('aria-pressed'), 'true');
+  read.emit('click');
+  assert.equal(story.open, true);
+  dismiss.emit('click');
+  assert.equal(story.open, false);
+});
+
+test('travel tabs synchronize keyboard focus, selection and the visible chapter', () => {
+  const { tabs, panels, document } = setup();
+  assert.equal(tabs.hidden, false);
+  function selected(index) {
+    tabs.children.forEach((tab, i) => {
+      const panel = panels.get(tab.getAttribute('aria-controls'));
+      assert.equal(panel.getAttribute('aria-labelledby'), tab.id);
+      assert.equal(panel.getAttribute('role'), 'tabpanel');
+      assert.equal(panel.hidden, i !== index);
+      assert.equal(tab.tabIndex, i === index ? 0 : -1);
+      assert.equal(tab.getAttribute('aria-selected'), String(i === index));
+    });
+  }
+  selected(0);
+  tabs.children[1].emit('click');
+  selected(1);
+  const last = tabs.children.length - 1;
+  for (const [key, index] of [['End', last], ['ArrowRight', 0], ['ArrowLeft', last], ['Home', 0]]) {
+    let prevented = false;
+    tabs.emit('keydown', { key, preventDefault() { prevented = true; } });
+    assert.ok(prevented);
+    assert.equal(document.activeElement, tabs.children[index]);
+    selected(index);
+  }
+  tabs.emit('keydown', { key: 'ArrowRight', altKey: true });
+  selected(0);
+});
+
+test('a horizontal swipe changes chapters while a vertical scroll keeps the current one', () => {
+  const { chapters, tabs } = setup();
+  const swipe = (clientX, clientY) => {
+    chapters.emit('touchstart', { touches: [{ clientX: 150, clientY: 200 }] });
+    chapters.emit('touchend', { changedTouches: [{ clientX, clientY }] });
+  };
+  swipe(40, 215);
+  assert.equal(tabs.children[1].tabIndex, 0);
+  swipe(70, 400);
+  assert.equal(tabs.children[1].tabIndex, 0);
+  swipe(270, 200);
+  assert.equal(tabs.children[0].tabIndex, 0);
+});
+
+test('the Duo switch shows only the pressed screen', () => {
+  const { layouts, panels } = setup();
+  assert.equal(layouts.hidden, false);
+  const [explore, journal, passport] = layouts.children;
+  for (const button of [null, journal, passport, explore]) {
+    button?.emit('click');
+    for (const option of layouts.children) {
+      const current = option === (button ?? explore);
+      assert.equal(panels.get(option.getAttribute('aria-controls')).hidden, !current);
+      assert.equal(option.getAttribute('aria-pressed'), String(current));
+    }
+  }
+});
