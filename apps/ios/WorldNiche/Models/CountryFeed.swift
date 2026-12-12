@@ -26,4 +26,10 @@ struct FeedSnapshot<Item: Sendable>: Sendable {
     let items: [Item]
     let fetchedAt: Date
     let unavailable: String?
+    /// A successful chart can be empty. Only actual load failures suppress caching.
+    var failure: FeedFailure?
+}
+
+enum FeedFailure: Sendable {
+    case cancelled, network, invalidResponse, unavailable
 }

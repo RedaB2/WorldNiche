@@ -54,8 +54,14 @@ struct DailyQuizView: View {
                                 if let country = CountryRepository.country(id: code) {
                                     Button.haptic {
                                         Task {
+                                            guard quiz.question?.id == q.id, quiz.today == nil, !quiz.submitting else { return }
+                                            let owner = quiz.owner
+                                            Telemetry.shared.record(.quizSubmitted)
                                             if await quiz.answer(code, question: q, api: social.api) != nil {
+                                                Telemetry.shared.record(.quizCompleted)
                                                 reveal = CountryRepository.country(id: q.answer)
+                                            } else if quiz.owner == owner, quiz.day == q.day, quiz.message != nil, !Task.isCancelled {
+                                                Telemetry.shared.failure(.quizSubmit, kind: .unavailable)
                                             }
                                         }
                                     } label: {
@@ -80,7 +86,11 @@ struct DailyQuizView: View {
                         }
                     } else {
                         Text("Today’s question is unavailable.").font(.headline)
-                        Button.haptic("Try again") { Task { await quiz.refresh(api: social.api) } }
+                        Button.haptic("Try again") {
+                            Telemetry.shared.record(.quizRetried)
+                            Task { await quiz.refresh(api: social.api) }
+                        }
+                        .onAppear { Telemetry.shared.failure(.quizLoad, kind: .unavailable) }
                     }
                 }.padding(24).frame(maxWidth: 560).frame(maxWidth: .infinity)
             }
@@ -126,6 +136,7 @@ struct QuizStreakView: View {
                         Text("Your score is private. Eligible friends appear when exploration sharing is on in Settings.")
                     } else if quiz.standingsUnavailable {
                         Button.haptic("Couldn’t load scores. Try again") { Task { await quiz.refresh(api: social.api) } }
+                            .onAppear { Telemetry.shared.failure(.quizStandings, kind: .unavailable) }
                     } else {
                         ForEach(quiz.board) { row in
                             HStack {

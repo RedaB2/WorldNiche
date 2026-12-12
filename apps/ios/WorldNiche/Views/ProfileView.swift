@@ -122,6 +122,9 @@ struct ProfileView: View {
             .sheet(isPresented: $showEditor) { ProfileEditorView() }
             .sheet(isPresented: $showSettings) { ProfileSettingsView() }
             .sheet(isPresented: $showSignIn) { ProfileSignInView() }
+            .onChange(of: showSignIn) { _, open in
+                if open { Telemetry.shared.record(.signInOpened) }
+            }
             .sheet(item: $selectedFriend) { friend in ProfileFriendView(friend: friend) }
             .sheet(item: $sharedItem) { item in ProfileShareSheet(url: item.url, invitationTitle: item.invitationTitle) }
             .refreshable { await social.refresh() }
@@ -244,7 +247,10 @@ struct ProfileView: View {
                 } else {
                     LazyVStack(spacing: 0) {
                         ForEach(social.friends, id: \.id) { friend in
-                            Button.haptic { selectedFriend = friend } label: {
+                            Button.haptic {
+                                Telemetry.shared.record(.friendOpened)
+                                selectedFriend = friend
+                            } label: {
                                 HStack(spacing: 13) {
                                     ProfilePhotoAvatar(symbol: friend.avatar, displayName: friend.displayName, path: friend.avatarPath, size: 44)
                                     VStack(alignment: .leading, spacing: 4) {
@@ -606,6 +612,10 @@ struct ProfileSettingsView: View {
                     }
                 }
                 Section {
+                    if Telemetry.shared.available {
+                        NavigationLink("Usage & diagnostics") { AnalyticsPreferences() }
+                            .accessibilityIdentifier("settingsAnalytics")
+                    }
                     NavigationLink("Privacy & your data") { ProfilePrivacyView() }
                     if let url = social.privacyPolicyURL {
                         Link("Privacy policy", destination: url)
@@ -1046,7 +1056,7 @@ private struct ProfilePrivacyView: View {
             }
             Section("Content and conversations") {
                 Text("Country overviews and population figures are stored in the app. WorldNiche downloads the full catalog of reviewed facts so the request is the same whichever country you read. Your place in each country’s facts stays in your local journal. Loading a music chart sends a request for that country to Apple or Tuneping. Opening a source or song link connects to its publisher. Ask Niche uses Apple Intelligence on supported devices; the app doesn’t send that conversation to a remote AI service.")
-                Text("WorldNiche doesn’t include advertising, tracking or an analytics SDK.")
+                Text("WorldNiche doesn’t include advertising or track you across apps. Where available, sharing usage and crash reports with PostHog is optional and off by default. You can change this in Settings.")
             }
             Section("Your choices") {
                 Text("Change sharing, revoke invitation links, export your data or delete it from Settings. You can remove, block or report a friend from their profile.")

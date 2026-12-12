@@ -11,6 +11,7 @@ struct WorldNicheApp: App {
     @Environment(\.scenePhase) private var scenePhase
 
     init() {
+        Telemetry.shared.launch(account: UserDefaults.standard.string(forKey: "niche.localOwnerID") != nil)
         #if DEBUG && targetEnvironment(simulator)
         if let fixture = SocialUITestFixture.make() {
             _journal = State(initialValue: fixture.journal)
@@ -54,6 +55,7 @@ struct WorldNicheApp: App {
                     if !Task.isCancelled { await social.synchronizeExploration() }
                 }
                 .onChange(of: scenePhase) { _, phase in
+                    if phase != .inactive { Telemetry.shared.setForeground(phase == .active) }
                     if phase == .active { Task {
                         await restoreSession()
                         await social.quiz.refresh(api: social.api)

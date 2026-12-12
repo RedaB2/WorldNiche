@@ -6,6 +6,10 @@ case "${1:-all}" in
     python3 scripts/check_private_files.py
     python3 -m unittest discover -s scripts/tests -p 'test_*.py'
     ;;
+  analytics)
+    python3 -m unittest discover -s tools/analytics -p 'test_*.py'
+    node --test tools/analytics/*.test.mjs
+    ;;
   web)
     npm --prefix apps/web test
     npm --prefix apps/web run build
@@ -18,13 +22,13 @@ case "${1:-all}" in
     npm --prefix backend run test:database
     ;;
   swift)
-    for suite in globe intro journal avatars readings feeds social; do
+    for suite in analytics globe intro journal avatars readings feeds social; do
       bash "apps/ios/Scripts/test_${suite}.sh"
     done
     ;;
   assets) python3 scripts/check_assets.py ;;
   all)
-    for suite in private assets web backend swift; do bash scripts/check.sh "$suite"; done
+    for suite in private analytics assets web backend swift; do bash scripts/check.sh "$suite"; done
     ;;
-  *) echo "Usage: bash scripts/check.sh [private|assets|web|backend|swift|all]" >&2; exit 2 ;;
+  *) echo "Usage: bash scripts/check.sh [private|analytics|assets|web|backend|swift|all]" >&2; exit 2 ;;
 esac

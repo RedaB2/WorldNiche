@@ -30,9 +30,10 @@ actor DiscoveryFeedService {
         let requestID = UUID()
         musicRequests[country.id] = requestID
         let result = await Self.loadMusic(for: country, session: session)
-        let snapshot = FeedSnapshot(items: result.items, fetchedAt: Date(), unavailable: result.message)
+        let snapshot = FeedSnapshot(items: result.items, fetchedAt: Date(), unavailable: result.message,
+                                    failure: result.failure)
         // Actor methods can overlap across awaits. Only the latest request may cache.
-        if !Task.isCancelled && result.canCache && musicRequests[country.id] == requestID {
+        if !Task.isCancelled && result.failure == nil && musicRequests[country.id] == requestID {
             musicCache[country.id] = snapshot
         }
         return snapshot
@@ -47,7 +48,7 @@ actor DiscoveryFeedService {
     private struct FeedResult: Sendable {
         let items: [MusicTrack]
         let message: String?
-        var canCache = true
+        var failure: FeedFailure?
     }
 
     private enum FeedError: Error {
@@ -55,6 +56,16 @@ actor DiscoveryFeedService {
         case invalidResponse
         case invalidPayload
         case tooLarge
+    }
+
+    private static func failureKind(_ error: any Error) -> FeedFailure {
+        switch error {
+        case is CancellationError: .cancelled
+        case let error as URLError: error.code == .cancelled ? .cancelled : .network
+        case FeedError.http: .unavailable
+        case is FeedError, is DecodingError: .invalidResponse
+        default: .unavailable
+        }
     }
 
     private static func data(from url: URL, session: URLSession,
@@ -139,7 +150,7 @@ actor DiscoveryFeedService {
             default:
                 message = "Apple Music isn’t responding right now. Please try again shortly."
             }
-            return FeedResult(items: [], message: message, canCache: false)
+            return FeedResult(items: [], message: message, failure: failureKind(error))
         }
     }
 
@@ -171,7 +182,7 @@ actor DiscoveryFeedService {
         } catch {
             let cancelled = error is CancellationError || (error as? URLError)?.code == .cancelled
             let message = cancelled ? "Chart loading was cancelled." : "The local radio chart could not load. Please try again shortly."
-            return FeedResult(items: [], message: message, canCache: false)
+            return FeedResult(items: [], message: message, failure: failureKind(error))
         }
     }
 
