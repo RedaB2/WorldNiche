@@ -14,7 +14,7 @@ test('the released app has its own store links, separate from the travel and Duo
   for (const name of ['hero', 'closing']) {
     const section = html.split(`class="${name}"`)[1].split('</section>')[0];
     assert.ok(section.includes(`href="${store}"`));
-    assert.match(section.replace(/<[^>]*>/g, ' '), /\b1\.1\.1\b/);
+    assert.match(section, /alt="Download on the App Store"/);
   }
   const previews = html.slice(html.indexOf('id="travel"'), html.indexOf('id="together"'));
   assert.doesNotMatch(previews, /apps\.apple\.com/);
@@ -22,6 +22,15 @@ test('the released app has its own store links, separate from the travel and Duo
     const heading = previews.split(`id="${id}"`)[1].split('</h2>')[0];
     assert.match(heading.replace(/<[^>]*>/g, ' '), /\bpreview\b/i);
   }
+});
+
+test('download copy and social previews omit release numbers and pricing', () => {
+  const copy = html.split('</main>')[0].replace(/<[^>]*>/g, ' ');
+  const labels = Array.from(html.matchAll(/\b(?:alt|aria-label|content)="([^"]*)"/g), match => match[1]);
+  for (const text of [copy, ...labels]) {
+    assert.doesNotMatch(text, /\bv?\d+\.\d+\b|\b(?:free|gratis|no cost)\b|\$\d/i);
+  }
+  assert.doesNotMatch(html, /"(?:isAccessibleForFree|price|priceCurrency|offers|softwareVersion)"/i);
 });
 
 test('the social image and every responsive image source resolve to local assets', async () => {

@@ -11,7 +11,7 @@
 
 **WorldNiche** lets you explore 195 countries through stories, music and a daily capitals quiz on iPhone and iPhone Duo (iOS 26+).
 
-[App Store version 1.1.1](https://github.com/RedaB2/WorldNiche/tree/v1.1.1) supports guest exploration. **These screens preview the unreleased app on `main`.** It requires Sign in with Apple and adds a travel journal, Passport and postcards.
+**World Niche 2.0** is on `main` for private testing through TestFlight. It requires Sign in with Apple and adds a private travel journal, Passport stamps and photo postcards. The App Store still offers the earlier release.
 
 ## A postcard from Essaouira
 
