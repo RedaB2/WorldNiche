@@ -221,7 +221,7 @@ struct VisitEditor: View {
             ForEach(Precision.allCases, id: \.self) { Text($0.rawValue).tag($0) }
         }.accessibilityIdentifier("visitPrecision")
         if precision == .day {
-            DatePicker("Arrived", selection: $date, in: ...Date.now, displayedComponents: .date)
+            DatePicker("Visit date", selection: $date, in: ...max(date, Date.now), displayedComponents: .date)
                 .environment(\.calendar, calendar)
         } else if precision != .unknown {
             let currentYear = calendar.component(.year, from: Date.now)

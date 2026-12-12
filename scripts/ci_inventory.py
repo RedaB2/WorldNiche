@@ -89,6 +89,7 @@ def inventory(root: Path) -> dict[str, set[str]]:
             "testJournalReviewAndSelectedFriendPostcard")
         add("PhotoImportUITests", "full photo", "testConfirmOnlySelectedVisitsAndRescan")
         add("PhotoImportUITests", "photo",
+            "testPassportRepairsUndatedVisitAfterRelaunch",
             "testLimitedRemovalsAndEmptyResult",
             "testDeniedAndRestrictedKeepManualEntry")
         add("PhotoImportUITests", "local",

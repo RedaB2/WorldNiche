@@ -39,7 +39,7 @@ struct PassportView: View {
             .toolbar(.hidden, for: .navigationBar)
             .sheet(isPresented: $log) { VisitEditor() }
             .fullScreenCover(isPresented: $findingVisits) {
-                PhotoCountryReview { findingVisits = false }
+                PhotoCountryReview { year = nil; findingVisits = false }
             }
             .sheet(item: $selected) { country in
                 PassportCountryView(country: country, year: summary.year)

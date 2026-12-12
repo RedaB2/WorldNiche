@@ -7,7 +7,7 @@ struct PhotoCountryScanChecks {
     typealias Sample = PhotoCountryScan.Sample
 
     private static func date(_ year: Int) -> Date {
-        Calendar(identifier: .gregorian).date(from: DateComponents(year: year, month: 6, day: 1))!
+        try! Date("\(year)-06-01T12:00:00Z", strategy: .iso8601)
     }
 
     private static func checkAggregation() throws {
@@ -28,21 +28,45 @@ struct PhotoCountryScanChecks {
             access: { .limited }, progress: { _, _ in }, sample: { samples[$0] })
         precondition(report.total == 9 && report.located == 8)
         precondition(report.hints == [
-            PhotoCountryHint(id: "FR", count: 4, years: [2024, 2019]),
-            PhotoCountryHint(id: "JP", count: 1, years: []),
-            PhotoCountryHint(id: "MA", count: 1, years: [])
+            PhotoCountryHint(id: "FR", count: 4, dates: [2024, 2019].map { DateComponents(year: $0, month: 6, day: 1) }),
+            PhotoCountryHint(id: "JP", count: 1, dates: []),
+            PhotoCountryHint(id: "MA", count: 1, dates: [])
         ])
         // The return boundary must not grow to include assets, identifiers,
-        // exact dates, coordinates, image data or the set of excluded visits.
+        // timestamps, coordinates, image data or the set of excluded visits.
         precondition(Set(Mirror(reflecting: report).children.compactMap(\.label)) == ["hints", "total", "located"])
         for hint in report.hints {
-            precondition(Set(Mirror(reflecting: hint).children.compactMap(\.label)) == ["id", "count", "years"])
+            precondition(Set(Mirror(reflecting: hint).children.compactMap(\.label)) == ["id", "count", "dates"])
         }
         let empty = try PhotoCountryScan.collect(
             total: 0, excluding: [], permission: .full, access: { .full },
             progress: { current, total in precondition(current == 0 && total == 0) },
             sample: { _ in preconditionFailure("Empty library accessed") })
         precondition(empty.hints.isEmpty && empty.located == 0)
+    }
+
+    private static func checkTravelDays() throws {
+        let calendar = try PhotoCalendar()
+        let newYear = try Date("2022-12-31T15:30:00Z", strategy: .iso8601)
+        let second = try Date("2023-01-01T13:25:00Z", strategy: .iso8601)
+        let leap = try Date("2024-02-29T09:15:00Z", strategy: .iso8601)
+        let ambiguous = try Date("2024-05-12T06:30:00Z", strategy: .iso8601)
+        let boundary = try Date("2024-01-01T06:30:00Z", strategy: .iso8601)
+        let dst = try Date("2024-07-01T22:30:00Z", strategy: .iso8601)
+        precondition(calendar.date(dst, in: "DE") == DateComponents(year: 2024, month: 7, day: 2))
+        precondition(calendar.date(ambiguous, in: "US") == DateComponents(year: 2024, month: 5))
+        precondition(calendar.date(boundary, in: "US") == nil)
+        let samples = [leap, second, newYear, nil, Date(timeIntervalSince1970: .nan), date(2028)]
+        for permission in [PhotoCountryAccess.limited, .full] {
+            let report = try PhotoCountryScan.collect(
+                total: samples.count, excluding: [], permission: permission, now: date(2026),
+                access: { permission }, progress: { _, _ in },
+                sample: { Sample(country: "JP", creationDate: samples[$0]) })
+            let latest = DateComponents(year: 2024, month: 2, day: 29)
+            let earlier = DateComponents(year: 2023, month: 1, day: 1)
+            precondition(report.hints == [PhotoCountryHint(id: "JP", count: 6, dates: [latest, earlier])])
+            precondition(report.hints.first?.suggestedDate == latest)
+        }
     }
 
     private static func checkAccess() throws {
@@ -105,11 +129,12 @@ struct PhotoCountryScanChecks {
             },
             sample: { _ in sample })
         precondition(result.total == size && result.located == size && last == size && (2...102).contains(updates))
-        precondition(result.hints == [PhotoCountryHint(id: "MA", count: size, years: [2020])])
+        precondition(result.hints == [PhotoCountryHint(id: "MA", count: size, dates: [DateComponents(year: 2020, month: 6, day: 1)])])
     }
 
     static func main() async throws {
         try checkAggregation()
+        try checkTravelDays()
         try checkAccess()
         try await checkCancellation()
         try checkLargeLibrary()
