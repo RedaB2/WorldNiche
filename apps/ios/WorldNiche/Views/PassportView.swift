@@ -45,12 +45,18 @@ struct PassportView: View {
                 PassportCountryView(country: country, year: summary.year)
             }
             .sheet(isPresented: $preview) {
-                VStack(spacing: 22) {
-                    Text("Share totals").font(.headline)
-                    Text(summary.shareText).multilineTextAlignment(.center).padding().editorialCard()
-                    ShareLink(item: summary.shareText) { Label("Share these numbers", systemImage: "square.and.arrow.up") }
-                        .buttonStyle(.borderedProminent).tint(Palette.forest).foregroundStyle(.white)
-                }.padding().presentationDetents([.medium, .large])
+                NavigationStack {
+                    ScrollView {
+                        VStack(spacing: 22) {
+                            Text(summary.shareText).multilineTextAlignment(.center).padding().editorialCard()
+                            ShareLink(item: summary.shareText) { Label("Share totals", systemImage: "square.and.arrow.up") }
+                                .buttonStyle(.borderedProminent).tint(Palette.forest).foregroundStyle(.white)
+                        }.padding().frame(maxWidth: 540).frame(maxWidth: .infinity)
+                    }
+                    .background(Palette.paper)
+                    .navigationTitle("Preview").navigationBarTitleDisplayMode(.inline)
+                    .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { preview = false } } }
+                }.presentationDetents([.medium, .large])
             }
             .sheet(isPresented: $map) {
                 PassportMapDetail(summary: summary)
@@ -106,7 +112,7 @@ struct PassportView: View {
             }.buttonStyle(.plain).accessibilityLabel("View visited countries on map")
                 .accessibilityIdentifier("passportMap")
             HStack {
-                Text(social.profile?.ownerDisplayName ?? "World traveler")
+                Text(social.needsProfileSetup ? "World traveler" : social.profile?.ownerDisplayName ?? "World traveler")
                     .scaledFont(size: 24, design: .serif).foregroundStyle(.white)
                     .multilineTextAlignment(.leading)
                 Spacer()
@@ -168,9 +174,9 @@ struct PassportView: View {
         VStack(alignment: .leading, spacing: 16) {
             if summary.stamps.isEmpty {
                 VStack(spacing: 14) {
-                    Text("Your first stamp").scaledFont(size: 26, design: .serif)
-                    Text("Add a place you’ve visited to put it on your map.")
-                        .multilineTextAlignment(.center).foregroundStyle(Palette.muted)
+                    Text("Log a visit for your first stamp.")
+                        .scaledFont(size: 23, design: .serif)
+                        .multilineTextAlignment(.center).accessibilityAddTraits(.isHeader)
                     visitActions
                     PostVisitOffer()
                 }.frame(maxWidth: .infinity).padding(.vertical, 16)

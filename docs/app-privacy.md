@@ -27,6 +27,8 @@ Sources used for the classification: [Apple's App Privacy definitions](https://d
 
 ## Travel branch review
 
+The table above records the previous release. The account branch requires Apple sign-in for access and separates private sync from optional friend profiles. Review account fields, migration, private photos, sharing defaults and the [release copy checklist](account-ux-audit.md#before-release) before submission.
+
 Optional photo matching uses only permitted Photos metadata while the review is open. Source photo identifiers, coordinates, raw capture dates and unconfirmed suggestions stay on device.
 
 Post-visit reminders require a chosen home country and explicit opt-in before requesting or using approximate location while the app is open. Background checks require a separate opt-in and Always access. On-device matching can suggest the country just left, excluding home. A Lock Screen preview may name the country. No visit is logged automatically.

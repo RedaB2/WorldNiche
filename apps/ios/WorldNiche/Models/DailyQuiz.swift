@@ -68,6 +68,7 @@ final class DailyQuizStore {
     private let clock: () -> Date
     private let defaults: UserDefaults
     private(set) var owner: UUID?
+    private var suspended = false
     private(set) var question: QuizQuestion?
     private(set) var attempts: [String: QuizAttempt] = [:]
     private(set) var board: [QuizRank] = []
@@ -88,7 +89,14 @@ final class DailyQuizStore {
         activate(defaults.string(forKey: "niche.localOwnerID").flatMap(UUID.init(uuidString:)))
     }
 
+    func suspend() {
+        activate(nil)
+        attempts = [:]
+        suspended = true
+    }
+
     func activate(_ owner: UUID?) {
+        suspended = false
         self.owner = owner
         generation = UUID()
         standingsRequest = UUID()
@@ -109,6 +117,7 @@ final class DailyQuizStore {
     }
 
     func refresh(api: SocialAPI?) async {
+        guard !suspended else { return }
         tick()
         let current = generation, requestedDay = day
         if question == nil, let api, let remote = try? await api.publishedQuiz(),
@@ -134,7 +143,7 @@ final class DailyQuizStore {
 
     func answer(_ choice: String, question q: QuizQuestion, api: SocialAPI?) async -> QuizAttempt? {
         tick()
-        guard q.day == day, question?.id == q.id, q.options.contains(choice),
+        guard !suspended, q.day == day, question?.id == q.id, q.options.contains(choice),
               today == nil, !submitting else { return nil }
         let current = generation
         submitting = true

@@ -4,21 +4,21 @@ final class IntroUITests: XCTestCase {
     override func setUpWithError() throws { continueAfterFailure = false }
 
     @MainActor
-    func testSkipIntroExploresWithoutAnAccountAndStaysDismissed() {
+    func testSkipIntroAfterSignInStaysDismissed() {
         let app = launchIntro()
         XCTAssertTrue(app.staticTexts["introTitle0"].waitForExistence(timeout: 8))
         XCTAssertTrue(app.buttons["introSkip"].isHittable)
         app.buttons["introSkip"].tap()
         assertDiscovery(app)
         app.terminate()
-        app.launchArguments = ["-worldniche-intro-fixture", "resume"]
+        app.launchArguments = ["-worldniche-social-fixture", "signup", "-worldniche-intro-fixture", "resume"]
         app.launch()
         assertDiscovery(app)
         XCTAssertFalse(app.buttons["introSkip"].exists)
     }
 
     @MainActor
-    func testIntroExplainsDiscoveryAndAllowsGuestCompletion() {
+    func testIntroExplainsDiscoveryWithoutRequiringAProfile() {
         let app = launchIntro()
         XCTAssertTrue(app.buttons["introContinue"].waitForExistence(timeout: 8))
         app.buttons["introContinue"].tap()
@@ -36,25 +36,23 @@ final class IntroUITests: XCTestCase {
     }
 
     @MainActor
-    func testIntroSignupOpensNativeSignInAndCancellationKeepsAppAvailable() {
+    func testIntroOpensOptionalProfileWithoutReauthentication() {
         let app = launchIntro()
         XCTAssertTrue(app.buttons["introContinue"].waitForExistence(timeout: 8))
         app.buttons["introContinue"].tap()
         app.buttons["introContinue"].tap()
         XCTAssertTrue(app.buttons["introAccountEntry"].waitForExistence(timeout: 5))
-        XCTAssertEqual(app.buttons["introAccountEntry"].label, "Continue with Apple")
+        XCTAssertEqual(app.buttons["introAccountEntry"].label, "Set up profile")
         app.buttons["introAccountEntry"].tap()
-        XCTAssertTrue(app.buttons["signInWithApple"].waitForExistence(timeout: 8))
-        XCTAssertFalse(app.textFields["signInEmailField"].exists)
-        app.navigationBars["Sign in"].buttons["Cancel"].tap()
-        XCTAssertTrue(app.navigationBars["Profile"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.textFields["profileNameField"].waitForExistence(timeout: 8))
+        XCTAssertFalse(app.buttons["accountApple"].exists)
         XCTAssertFalse(app.buttons["introSkip"].exists)
         discoveryDestination(app).tap()
         assertDiscovery(app)
     }
 
     @MainActor
-    func testIntroLargeTextKeepsSkipAndGuestActionsReachable() {
+    func testIntroLargeTextKeepsSkipAndExploreReachable() {
         let app = launchIntro(extra: ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXL"])
         XCTAssertTrue(app.buttons["introSkip"].waitForExistence(timeout: 8))
         XCTAssertTrue(app.buttons["introSkip"].isHittable)
@@ -69,7 +67,8 @@ final class IntroUITests: XCTestCase {
     @MainActor
     private func launchIntro(extra: [String] = []) -> XCUIApplication {
         let app = XCUIApplication()
-        app.launchArguments = ["-worldniche-intro-fixture", "fresh"] + extra
+        app.launchArguments = ["-worldniche-social-fixture", "signup", "-worldniche-intro-fixture", "fresh",
+                               "-worldniche-intro-previews-fixture", "ready"] + extra
         app.launch()
         return app
     }
@@ -78,7 +77,7 @@ final class IntroUITests: XCTestCase {
     private func assertDiscovery(_ app: XCUIApplication) {
         XCTAssertTrue(discoveryDestination(app).waitForExistence(timeout: 8))
         XCTAssertTrue(app.staticTexts["discoverHeadline"].exists)
-        XCTAssertFalse(app.buttons["signInWithApple"].exists)
+        XCTAssertFalse(app.buttons["accountApple"].exists)
     }
 
     @MainActor

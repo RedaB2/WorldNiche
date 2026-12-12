@@ -19,7 +19,7 @@ struct ProfilePhotoAvatar: View {
         return social.profile?.referencesPhoto(path) == true || social.friends.contains { $0.avatarPath == path }
     }
     private var accessID: String {
-        "\(social.profile?.id?.uuidString ?? "guest")|\(canReadRemote)|\(path ?? "")|\(retryGeneration)"
+        "\(social.profile?.id?.uuidString ?? "pending")|\(canReadRemote)|\(path ?? "")|\(retryGeneration)"
     }
     private var imageData: Data? {
         if let previewData { return previewData }

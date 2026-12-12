@@ -1,0 +1,12 @@
+#!/bin/bash
+set -euo pipefail
+project_dir="$(cd "$(dirname "$0")/.." && pwd)"
+check_dir="$(mktemp -d "${TMPDIR:-/tmp}/worldniche-import-checks.XXXXXX")"
+trap 'rm -rf "$check_dir"' EXIT
+cp "$project_dir/WorldNiche/Resources/countries.json" "$check_dir/"
+swiftc -swift-version 6 \
+  "$project_dir"/WorldNiche/Models/{Country,CountryReadingProgress,DailyQuiz,DiscoveryJournal,GuestImport,TravelPhotoStore,TravelStore,TravelVisit}.swift \
+  "$project_dir/WorldNiche/Models/Social/SocialModels.swift" \
+  "$project_dir/WorldNiche/Services/Social/SocialAPI.swift" \
+  "$project_dir/Tests/GuestImportChecks.swift" -o "$check_dir/import-checks"
+TMPDIR="$check_dir/" "$check_dir/import-checks"

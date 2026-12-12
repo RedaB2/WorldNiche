@@ -111,6 +111,28 @@ actor SocialAPI {
         return URLSession(configuration: configuration)
     }
 
+    var storageUnavailable: Bool { storageFailed }
+
+    // A refresh rejection must close the gate before the first private frame.
+    // Temporary transport failures leave the Keychain owner available offline.
+    func validateRestoredSession(owner: UUID) async throws {
+        guard let session, session.user.id == owner, !session.refreshToken.isEmpty,
+              !session.accessToken.isEmpty else { throw SocialError.signInRequired }
+        if session.expiresAt <= Date().timeIntervalSince1970 {
+            do { _ = try await validToken() }
+            catch let error as HTTPFailure where error.status == 429 || error.status >= 500 {
+                throw SocialError.unavailable
+            }
+        }
+        guard self.session?.user.id == owner else { throw CancellationError() }
+    }
+
+    func ensurePrivateAccount(owner: UUID) async throws {
+        guard session?.user.id == owner else { throw CancellationError() }
+        let created: UUID = try await rpc("ensure_private_account", body: [:])
+        guard created == owner else { throw SocialError.invalidResponse }
+    }
+
     func currentUserID() -> UUID? { session?.user.id }
     func currentAppleUserID() -> String? { session?.user.appleUserID }
     func hasAppleIdentity() -> Bool { session?.user.hasAppleIdentity == true }
@@ -158,8 +180,8 @@ actor SocialAPI {
         try await rpc("get_my_profile", body: [:])
     }
 
-    func updateProfile(name: String, avatar: String, sharing: Bool) async throws -> ExplorerProfile {
-        try await rpc("update_my_profile", body: ["p_display_name": name, "p_avatar": avatar, "p_share_exploration": sharing])
+    func updateProfile(name: String, avatar: String, sharing: Bool?) async throws -> ExplorerProfile {
+        try await rpc("update_my_profile", body: ["p_display_name": name, "p_avatar": avatar, "p_share_exploration": (sharing as Any?) ?? NSNull()])
     }
 
     func checkProfileContent() async throws -> ExplorerProfile {
@@ -232,6 +254,7 @@ actor SocialAPI {
 
     struct ExplorationResult: Decodable, Sendable { let countryIds: [String]; let count: Int }
     func syncJournal(owner: UUID, device: UUID, changes: [JournalChange]) async throws -> [JournalEntry] {
+        guard session?.user.id == owner, !Task.isCancelled else { throw CancellationError() }
         let encoder = JSONEncoder()
         encoder.keyEncodingStrategy = .convertToSnakeCase
         let changes = try JSONSerialization.jsonObject(with: encoder.encode(changes))
@@ -310,7 +333,13 @@ actor SocialAPI {
 
     func exportData() async throws -> Data { try await authenticated(path: "rest/v1/rpc/export_my_data", body: [:]) }
 
-    struct DeletionResult: Decodable, Sendable { let deleted: Bool; let appleRevocation: String? }
+    struct DeletionResult: Decodable, Sendable {
+        let deleted: Bool
+        let appleRevocation: String?
+        var credentialCleanupPending = false
+
+        private enum CodingKeys: String, CodingKey { case deleted, appleRevocation }
+    }
     @discardableResult
     func deleteAccount(appleAuthorizationCode: String? = nil, appleNonce: String? = nil, appleManualRevocation: Bool = false) async throws -> DeletionResult {
         guard let session else { throw SocialError.signInRequired }
@@ -337,17 +366,22 @@ actor SocialAPI {
             }
         }
         guard generation == requestGeneration, self.session?.user.id == session.user.id else { throw CancellationError() }
-        let result = try Self.decoder().decode(DeletionResult.self, from: data)
+        var result = try Self.decoder().decode(DeletionResult.self, from: data)
         guard result.deleted else { throw SocialError.rejected }
-        try clearSession()
+        // The server confirmed deletion. A locked Keychain leaves the clear
+        // marker in place, so retry only device cleanup on the next launch.
+        do { try clearSession() }
+        catch { result.credentialCleanupPending = true }
         return result
     }
 
     func signOut() async throws {
-        if session != nil {
-            _ = try await authenticated(path: "auth/v1/logout", query: "scope=local", body: [:])
-        }
+        // Clear local authority first, including when the service is offline.
+        let token = session?.accessToken
         try clearSession()
+        if let token {
+            _ = try? await request(path: "auth/v1/logout", query: "scope=local", body: [:], token: token)
+        }
     }
 
     func forgetSession() throws { try clearSession() }

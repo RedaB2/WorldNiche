@@ -3,36 +3,23 @@ import SwiftUI
 struct CountryReviewsView: View {
     @Environment(SocialStore.self) private var social
     @Environment(\.dismiss) private var dismiss
-    @State private var signIn = false
     let country: Country
     var preferredVisitID: UUID? = nil
 
     var body: some View {
         NavigationStack {
             Group {
-                if let api = social.api, let owner = social.profile?.id, social.isSignedIn,
-                   social.travel.owner == owner, !social.needsProfileSetup, !social.deletionPending {
+                if let api = social.api, let owner = social.activeOwner, social.travel.owner == owner {
                     CountryReviews(country: country, preferredVisitID: preferredVisitID, owner: owner, api: api)
                         .id(owner)
                 } else {
-                    ContentUnavailableView {
-                        Label("Traveler reviews", systemImage: "star.bubble")
-                    } description: {
-                        Text(social.isConfigured
-                            ? "Sign in to read travelers’ impressions of \(country.name) and review your own trips."
-                            : "Traveler reviews need a connection to the WorldNiche account service.")
-                    } actions: {
-                        if social.isConfigured && !social.deletionPending {
-                            Button.haptic(social.needsProfileSetup ? "Finish profile" : "Sign in") { signIn = true }
-                                .buttonStyle(.borderedProminent).tint(Palette.forest)
-                        }
-                    }
+                    ContentUnavailableView("Reviews unavailable", systemImage: "star.bubble",
+                                           description: Text("Check your connection and try again."))
                 }
             }
             .background(Palette.paper)
             .navigationTitle("Traveler reviews").navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button.haptic("Close") { dismiss() } } }
-            .sheet(isPresented: $signIn) { ProfileSignInView() }
         }
     }
 }
@@ -74,7 +61,7 @@ private struct CountryReviews: View {
                 if working { ProgressView("Updating reviews") }
                 if let feed {
                     if restricted {
-                        Text("Community sharing is paused. Contact support from Settings if you need help.")
+                        Text("Sharing is paused. Contact support in Settings.")
                     } else {
                         summary(feed)
                     }
@@ -137,11 +124,11 @@ private struct CountryReviews: View {
                 Label("\(rating.formatted(.number.precision(.fractionLength(1)))) / 5   ·   \(feed.count) \(feed.count == 1 ? "review" : "reviews")",
                       systemImage: "star.fill")
                     .font(.headline)
+                Text("Visits and costs are self-reported.")
+                    .font(.footnote).foregroundStyle(Palette.muted)
             } else {
                 Text("Be the first to review \(country.name).").font(.headline)
             }
-            Text("Travelers log their own visits. Costs reflect their experience.")
-                .font(.footnote).foregroundStyle(Palette.muted)
         }
     }
 
@@ -202,7 +189,7 @@ private struct CountryReviews: View {
     }
 
     private func reload(after confirmation: String? = nil) async {
-        guard !working, !composing || confirmation != nil else { return }
+        guard !working, !composing || confirmation != nil, social.activeOwner == owner else { return }
         working = true
         defer { working = false }
         message = confirmation
@@ -217,7 +204,7 @@ private struct CountryReviews: View {
     }
 
     private func perform(_ action: ReviewAction, review: CountryReview) async {
-        guard !working else { return }
+        guard !working, social.activeOwner == owner else { return }
         working = true
         message = nil
         do {
@@ -298,7 +285,7 @@ private struct ReviewComposer: View {
                 } header: {
                     Text(country.name)
                 } footer: {
-                    Text("Only you see this link to your journal. The details below will appear to signed-in travelers without your name or photo.")
+                    Text("Publishing shares the details below with other travelers, even with friend sharing off. Your name, photo and Journal stay private.")
                 }
                 Section("Your public review") {
                     stars
@@ -329,7 +316,7 @@ private struct ReviewComposer: View {
                         Text("Use up to 500 characters and leave out links and hidden characters.").foregroundStyle(.red)
                     }
                 } header: { Text("Tip • Optional") } footer: {
-                    Text("A human moderator checks tips before publication. Leave out private details.")
+                    Text("Our team reviews tips before publication. Leave out private details.")
                 }
                 Section {
                     Link("Community guidelines", destination: social.communityURL).font(.footnote)
@@ -392,7 +379,8 @@ private struct ReviewComposer: View {
     }
 
     private func publish() async {
-        guard !working, visitSynced, social.profile?.id == owner, social.travel.owner == owner, social.isSignedIn, !social.deletionPending else { return }
+        guard !working, visitSynced, social.activeOwner == owner, social.travel.owner == owner,
+              social.profile?.communityRestricted != true else { return }
         working = true
         defer { working = false }
         do {

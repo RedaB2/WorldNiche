@@ -89,18 +89,16 @@ struct SuggestionsView: View {
 
     private func introduction(_ settings: SuggestionPreferences?) -> some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text(settings == nil ? "Follow your curiosity." : "Ideas for your next trip.")
-                .scaledFont(size: 32, design: .serif).tracking(-0.8).accessibilityAddTraits(.isHeader)
             if let settings {
                 if let budget = settings.budget {
                     let hasCosts = signals.values.contains { $0.costReport(budget: budget) != nil }
                     Text(hasCosts
-                         ? "Cost impressions come from travelers who visited this year or last year."
-                         : "No recent cost reports available. These picks are based on your taste.")
+                         ? "Costs reflect visits this year or last year."
+                         : "No recent costs. Picks use your other preferences.")
                         .font(.footnote).foregroundStyle(Palette.muted)
                 }
             } else {
-                Text("A fresh mix each day. Personalize it with your favorite ways to travel.")
+                Text("New suggestions every day. Choose your travel interests.")
                     .font(.subheadline).foregroundStyle(Palette.muted)
             }
             Button.haptic { editing = true } label: {
@@ -256,7 +254,7 @@ private struct SuggestionSettingsView: View {
         NavigationStack {
             Form {
                 Section {
-                    Text("Rank new places on this device using countries you visited, your rankings, ratings, trip styles and feedback. Notes, cities and photos stay out of recommendations.")
+                    Text("Picks use your visits, rankings, ratings, trip styles and feedback on this device. Notes, cities and photos are excluded.")
                         .font(.subheadline)
                 }
                 Section("Interests") {
@@ -285,7 +283,7 @@ private struct SuggestionSettingsView: View {
                 } header: {
                     Text("Budget")
                 } footer: {
-                    Text("Signed-in picks favor your budget when at least three recent reviewers report costs. Costs reflect traveler impressions.")
+                    Text("Picks favor your budget when at least three recent travelers report costs.")
                 }
                 if enabled {
                     Section {

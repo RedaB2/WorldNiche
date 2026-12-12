@@ -3,7 +3,7 @@ import SwiftUI
 struct FriendInvitationView: View {
     @Environment(SocialStore.self) private var social
     @Environment(\.dismiss) private var dismiss
-    @State private var showSignIn = false
+    @State private var showSetup = false
 
     var body: some View {
         NavigationStack {
@@ -13,23 +13,15 @@ struct FriendInvitationView: View {
                     ProfilePhotoAvatar(symbol: preview.avatar, displayName: preview.displayName, size: 80)
                     Text("You’re friends with \(ProfileIdentity.displayName(for: preview.displayName))")
                         .scaledFont(size: 32, design: .serif).multilineTextAlignment(.center)
-                    Text("Explore the world together. You can change what you share in Settings.")
+                    Text("Change what you share in Settings.")
                         .font(.body).foregroundStyle(Palette.muted).multilineTextAlignment(.center)
                     Button.haptic("Done") { social.dismissInvitation() }
                         .buttonStyle(.glassProminent).tint(Palette.forest)
                         .accessibilityIdentifier("friendInvitationDone")
                 } else if !social.isConfigured {
-                    ContentUnavailableView("Friends are coming", systemImage: "person.2", description: Text("Friend invitations aren’t available in this build yet. You can still explore the world and keep your own journal."))
+                    ContentUnavailableView("Invitations unavailable", systemImage: "person.2", description: Text("Try again later."))
                 } else if social.deletionPending {
-                    ContentUnavailableView("Finish account deletion", systemImage: "person.crop.circle.badge.exclamationmark", description: Text("Finish deleting your account in Settings before connecting with friends."))
-                } else if !social.isSignedIn && social.hasPendingInvitation {
-                    Image(systemName: "person.2.circle").font(.system(size: 66, weight: .ultraLight))
-                    Text("A friend invited you").scaledFont(size: 32, design: .serif)
-                    Text("Sign in, set up your profile, and you’ll be connected automatically. You choose what to share.")
-                        .foregroundStyle(Palette.muted).multilineTextAlignment(.center)
-                    Button.haptic("Sign in to connect") { showSignIn = true }
-                        .buttonStyle(.glassProminent).tint(Palette.forest)
-                        .accessibilityIdentifier("signInForInvitation")
+                    ContentUnavailableView("Deletion in progress", systemImage: "person.crop.circle.badge.exclamationmark", description: Text("Finish deleting your account in Settings."))
                 } else if social.isSignedIn && !social.hasLoadedProfile && social.hasPendingInvitation {
                     if social.isBusy || social.errorMessage == nil {
                         ProgressView("Loading your profile…")
@@ -41,11 +33,11 @@ struct FriendInvitationView: View {
                             .accessibilityIdentifier("retryInvitationProfile")
                     }
                 } else if social.needsProfileSetup && social.hasPendingInvitation {
-                    Text("Let your friend know it’s you.")
+                    Text("A friend invited you")
                         .scaledFont(size: 32, design: .serif).multilineTextAlignment(.center)
-                    Text("Choose your name and an optional photo to connect.")
+                    Text("Finishing your profile accepts this invitation. You can use a nickname.")
                         .foregroundStyle(Palette.muted).multilineTextAlignment(.center)
-                    Button.haptic("Finish your profile") { showSignIn = true }
+                    Button.haptic("Finish your profile") { showSetup = true }
                         .buttonStyle(.glassProminent).tint(Palette.forest)
                         .accessibilityIdentifier("finishProfileForInvitation")
                 } else if social.isConnectingInvitation || (social.hasPendingInvitation && social.invitationMessage == nil) {
@@ -66,7 +58,9 @@ struct FriendInvitationView: View {
                 .background(Palette.paper)
                 .navigationTitle("Friend invitation").navigationBarTitleDisplayMode(.inline)
                 .toolbar { ToolbarItem(placement: .cancellationAction) { Button.haptic("Close") { social.dismissInvitation(); dismiss() } } }
-                .sheet(isPresented: $showSignIn) { ProfileSignInView() }
+                .sheet(isPresented: $showSetup) {
+                    ProfileSetupView(onFinish: { showSetup = false }, onCancel: { showSetup = false })
+                }
         }
     }
 }
