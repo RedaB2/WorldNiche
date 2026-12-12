@@ -10,6 +10,7 @@ from time import monotonic
 
 OUTPUT = Path("outputs/ci/simulator")
 RUNTIME = "com.apple.CoreSimulator.SimRuntime.iOS-27-2"
+RUNTIME_BUILD = "24B8117"
 DEVICE = "com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro-Max"
 PASSED = re.compile(r"^Test Case '-\[WorldNicheUITests\.(\w+) (\w+)\]' passed \((\d+(?:\.\d+)?) seconds\)\.$", re.M)
 
@@ -68,8 +69,8 @@ def capture(command, path, timeout, check=True, env=None):
 
 def validate_runtime(runtimes):
     runtime = next((item for item in runtimes if item["identifier"] == RUNTIME and item.get("isAvailable")), None)
-    if runtime is None:
-        raise RuntimeError(f"Required simulator runtime is unavailable: {RUNTIME}. Update the reviewed CI pin.")
+    if runtime is None or runtime.get("buildversion") != RUNTIME_BUILD:
+        raise RuntimeError(f"Required simulator runtime is unavailable: {RUNTIME} ({RUNTIME_BUILD}). Update the reviewed CI pin.")
     if not any(device["identifier"] == DEVICE for device in runtime.get("supportedDeviceTypes", [])):
         raise RuntimeError(f"The pinned runtime {RUNTIME} does not support {DEVICE}.")
 
@@ -97,6 +98,8 @@ def run_attempt(number, permission, expected):
         capture(["xcrun", "simctl", "bootstatus", device_id, "-b"], directory / "bootstatus.log", 300)
         phase = "UI test execution"
         ready = monotonic()
+        # The former 38-test batch used 41 minutes before analytics and additional UI groups.
+        minutes = 55 if len(expected) > 38 else 45
         code = capture([
             "xcodebuild", "test-without-building",
             "-project", "apps/ios/WorldNiche.xcodeproj", "-scheme", "WorldNiche",
@@ -105,7 +108,7 @@ def run_attempt(number, permission, expected):
             "-parallel-testing-enabled", "NO", "-resultBundlePath", str(bundle),
             *(f"-only-testing:WorldNicheUITests/{test}" for test in expected),
             "CODE_SIGNING_ALLOWED=NO",
-        ], directory / "xcodebuild.log", 45 * 60, check=False,
+        ], directory / "xcodebuild.log", minutes * 60, check=False,
             env={**os.environ, "TEST_RUNNER_WORLDNICHE_REMINDER_PERMISSION": permission})
         finished = monotonic()
         phase = "test result verification"

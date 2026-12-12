@@ -130,6 +130,7 @@ final class QuizReminderUITests: XCTestCase {
 
     @MainActor
     private func launchReminderFixture(_ app: XCUIApplication, choice: String, completed: Bool = true) {
+        app.launchEnvironment["OS_ACTIVITY_DT_MODE"] = "NO"
         app.launchArguments = ["-worldniche-skip-intro", "-worldniche-social-fixture", "quiz",
                                "-worldniche-reading-fixture", "unavailable", "-worldniche-reminder-fixture", choice]
         if completed { app.launchArguments.append("-worldniche-completed-quiz") }
@@ -160,8 +161,9 @@ final class QuizReminderUITests: XCTestCase {
         let settings = app.buttons["profileSettings"]
         XCTAssertTrue(settings.waitForExistence(timeout: 10))
         settings.tap()
-        let reminder = app.switches["Daily quiz reminder"].firstMatch
+        let reminder = app.switches["quizReminderToggle"]
         XCTAssertTrue(reminder.waitForExistence(timeout: 8))
+        XCTAssertEqual(reminder.label, "Daily quiz reminder")
         return reminder
     }
 

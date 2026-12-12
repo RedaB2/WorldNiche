@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import Observation
 
@@ -129,6 +130,7 @@ final class SocialStore {
         self.appleCredentialIsAuthorized = appleCredentialIsAuthorized
         appleRevocationNeedsManualAction = defaults.bool(forKey: "niche.appleRevocationNeedsManualAction")
         deletionPending = defaults.bool(forKey: "niche.deletionPending")
+        if deletionPending { Telemetry.shared.validatedWorkspace(nil) }
         if let data = defaults.data(forKey: "niche.profile") {
             profile = try? JSONDecoder().decode(ExplorerProfile.self, from: data)
         }
@@ -224,6 +226,7 @@ final class SocialStore {
         switchWorkspace(to: userID)
         current = generation
         isSignedIn = true
+        restoreAnalytics()
         resolvingSession = false
         if offline {
             errorMessage = "You’re offline. Changes will sync when you reconnect."
@@ -256,7 +259,7 @@ final class SocialStore {
             resumeProfileCheckIfNeeded()
         } catch {
             guard generation == current, !Task.isCancelled, !deletionPending else { return }
-            record(error)
+            record(error, operation: .profileLoad)
         }
     }
 
@@ -304,7 +307,7 @@ final class SocialStore {
             profileCheckFailed = false
             if isSignedIn && !pendingProfileSetup { await synchronizeExploration() }
             resumeProfileCheckIfNeeded()
-        } catch { record(error) }
+        } catch { record(error, operation: .profileSave) }
     }
 
     /// Setup is unfinished until every selected field and the first privacy
@@ -335,6 +338,7 @@ final class SocialStore {
         guard isSignedIn, localOwnerID == owner, !Task.isCancelled, !deletionPending,
               errorMessage == nil, profile?.profileCheckConsentRecorded == true else { return }
         pendingProfileSetup = false
+        Telemetry.shared.record(.profileSetupCompleted)
         defaults.removeObject(forKey: profileSetupKey(owner))
         defaults.removeObject(forKey: appleNameKey(owner))
         defaults.removeObject(forKey: profileSharingKey(owner))
@@ -518,6 +522,7 @@ final class SocialStore {
             requiresAppleAuthorizationForDeletion = await api.hasAppleIdentity()
         } catch {
             guard generation == current, localOwnerID == owner else { return }
+            Telemetry.shared.failure(.authentication, kind: .unavailable)
             errorMessage = "We couldn’t connect this Apple account. Your existing account is unchanged. Try again, or contact support if Apple is already connected to another WorldNiche account."
         }
     }
@@ -558,6 +563,8 @@ final class SocialStore {
             switchWorkspace(to: userID)
             current = generation
             isSignedIn = true
+            restoreAnalytics()
+            Telemetry.shared.record(.signedIn)
             async let visitSync: Void = syncTravel()
             if defaults.object(forKey: profileSharingKey(userID)) == nil {
                 defaults.set(newProfileSharing, forKey: profileSharingKey(userID))
@@ -587,7 +594,7 @@ final class SocialStore {
             resumeProfileCheckIfNeeded()
         } catch {
             guard generation == current, !Task.isCancelled else { return }
-            record(error)
+            record(error, operation: .authentication)
         }
     }
 
@@ -614,6 +621,7 @@ final class SocialStore {
 
     func invalidateAppleSession(userID: String) async {
         guard !deletionPending, appleUserID == userID, let api else { return }
+        Telemetry.shared.validatedWorkspace(nil)
         isBusy = true
         defer { isBusy = false }
         generation = UUID()
@@ -679,6 +687,10 @@ final class SocialStore {
                     journalSyncFailed = false
                 } catch {
                     guard current == generation, !Task.isCancelled, !deletionPending, localOwnerID == owner else { return }
+                    // Repeated background attempts are one unresolved sync incident.
+                    if !journalSyncFailed, let kind = AnalyticsFailure(social: error) {
+                        Telemetry.shared.failure(.journalSync, kind: kind)
+                    }
                     journalSyncFailed = true
                     return
                 }
@@ -697,6 +709,7 @@ final class SocialStore {
     func createInvitation() async -> URL? {
         guard beginMutation() else { return nil }
         defer { isBusy = false }
+        Telemetry.shared.record(.inviteRequested)
         guard let api, let configuration else { record(SocialError.notConfigured); return nil }
         guard isSignedIn else { record(SocialError.signInRequired); return nil }
         guard hasLoadedProfile else { record(SocialError.unavailable); return nil }
@@ -705,8 +718,9 @@ final class SocialStore {
             let invite = try await api.createInvite()
             guard let url = configuration.invitationURL(token: invite.token) else { throw SocialError.invalidResponse }
             invitationURL = url
+            Telemetry.shared.record(.inviteCreated)
             return url
-        } catch { record(error); return nil }
+        } catch { record(error, operation: .inviteCreate); return nil }
     }
 
     func openInvitation(_ url: URL) async {
@@ -722,6 +736,7 @@ final class SocialStore {
             return
         }
         if token != pendingToken {
+            Telemetry.shared.record(.inviteOpened)
             invitationGeneration = UUID()
             acceptsInvitationOnSignIn = false
             pendingToken = token
@@ -790,6 +805,7 @@ final class SocialStore {
                 pendingToken = nil
                 defaults.removeObject(forKey: Self.pendingInvitationKey)
                 invitationConnected = true
+                if accepted.status == "accepted" { Telemetry.shared.record(.inviteAccepted) }
                 completedInvitationToken = token
                 completedInvitationOwner = owner
                 invitationMessage = accepted.status == "already_friends" ? "You’re already friends." : "You’re now friends."
@@ -801,6 +817,9 @@ final class SocialStore {
                 guard current == generation, owner == localOwnerID, isSignedIn, !deletionPending, !Task.isCancelled else { return }
                 guard token == pendingToken, invitation == invitationGeneration else { continue }
                 invitationMessage = (error as? SocialError)?.localizedDescription ?? SocialError.unavailable.localizedDescription
+                if let kind = AnalyticsFailure(social: error) {
+                    Telemetry.shared.failure(.inviteRedeem, kind: kind)
+                }
                 if case SocialError.signInRequired = error { record(error); invitationNeedsAttempt = true }
                 return
             }
@@ -816,6 +835,7 @@ final class SocialStore {
     }
 
     private func finishUnavailableInvitation(_ message: String) {
+        Telemetry.shared.failure(.inviteRedeem, kind: .unavailable)
         pendingToken = nil
         pendingInvitation = nil
         invitationNeedsAttempt = false
@@ -892,6 +912,7 @@ final class SocialStore {
         isBusy = true
         generation = UUID()
         defer { isBusy = false }
+        Telemetry.shared.validatedWorkspace(nil)
         do { try await api?.forgetSession() }
         catch {
             errorMessage = "You’re signed out. Unlock this device and reopen WorldNiche to finish clearing the saved sign-in."
@@ -925,6 +946,7 @@ final class SocialStore {
             deletionTargetID = userID
             defaults.set(userID.uuidString, forKey: "niche.deletionTargetID")
         }
+        Telemetry.shared.validatedWorkspace(nil)
         deletionPending = true
         travel.suspend()
         defaults.set(true, forKey: "niche.deletionPending")
@@ -943,7 +965,7 @@ final class SocialStore {
             }
             return .complete
         } catch {
-            record(error)
+            record(error, operation: .deletion)
             if case SocialError.appleReauthenticationRequired = error {
                 requiresAppleAuthorizationForDeletion = true
                 return .appleAuthorizationRequired
@@ -1033,7 +1055,15 @@ final class SocialStore {
 
     /// A guest journal and each account have separate local workspaces. Signing
     /// into an already-sharing account never silently publishes guest activity.
+    private func restoreAnalytics() {
+        guard let activeOwner else { return }
+        // Match saved permission locally without passing an Apple or account ID to analytics.
+        let digest = SHA256.hash(data: Data(("WorldNiche.analytics." + activeOwner.uuidString).utf8))
+        Telemetry.shared.validatedWorkspace(Data(digest).base64EncodedString())
+    }
+
     private func switchWorkspace(to owner: UUID?) {
+        if owner == nil || localOwnerID != owner { Telemetry.shared.validatedWorkspace(nil) }
         if let invitationOwner, invitationOwner != owner { dismissInvitation() }
         // A fresh URL can arrive before the existing session finishes opening.
         // An unbound link saved on a previous run is never proof of consent.
@@ -1186,8 +1216,12 @@ final class SocialStore {
         removeExports()
     }
 
-    private func record(_ error: any Error) {
+    private func record(_ error: any Error, operation: AnalyticsOperation? = nil) {
         guard !(error is CancellationError), (error as? URLError)?.code != .cancelled else { return }
+        if case SocialError.signInRequired = error { Telemetry.shared.validatedWorkspace(nil) }
+        if let operation, !Task.isCancelled, let kind = AnalyticsFailure(social: error) {
+            Telemetry.shared.failure(operation, kind: kind)
+        }
         errorMessage = (error as? SocialError)?.localizedDescription ?? SocialError.unavailable.localizedDescription
         if pendingToken != nil, !invitationConnected { invitationMessage = errorMessage }
         if case SocialError.signInRequired = error {
@@ -1196,6 +1230,23 @@ final class SocialStore {
             appleUserID = nil
             friends = []
             if !deletionPending { switchWorkspace(to: nil) }
+        }
+    }
+}
+
+private extension AnalyticsFailure {
+    init?(social error: any Error) {
+        switch error {
+        case is CancellationError, URLError.cancelled: return nil
+        case is URLError: self = .network
+        case is DecodingError, SocialError.invalidResponse: self = .invalidResponse
+        case SocialError.storageFailure: self = .storage
+        case SocialError.rateLimited: self = .rateLimited
+        case SocialError.rejected, SocialError.signInRequired, SocialError.appleSignInFailed: self = .denied
+        case SocialError.unavailable, SocialError.invalidInvitation: self = .unavailable
+        case SocialError.invalidPhoto, SocialError.invalidName, SocialError.notConfigured,
+             SocialError.appleReauthenticationRequired: return nil
+        default: self = .unknown
         }
     }
 }

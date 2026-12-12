@@ -47,7 +47,10 @@ struct FriendInvitationView: View {
                     Text(message).font(.callout).foregroundStyle(Palette.muted).multilineTextAlignment(.center)
                         .accessibilityIdentifier("invitationError")
                     if social.canRetryInvitation {
-                        Button.haptic("Try again") { Task { await social.acceptInvitation() } }
+                        Button.haptic("Try again") {
+                            Telemetry.shared.record(.inviteRetried)
+                            Task { await social.acceptInvitation() }
+                        }
                             .buttonStyle(.glassProminent).tint(Palette.forest)
                             .disabled(social.isBusy)
                             .accessibilityIdentifier("retryFriendInvitation")
@@ -78,7 +81,10 @@ struct CountryFriendsView: View {
                 HStack {
                     Text("Explored together").scaledFont(size: 22, design: .serif)
                     Spacer()
-                    Button.haptic("Friends") { showProfile = true }.font(.footnote).frame(minHeight: 44)
+                    Button.haptic("Friends") {
+                        Telemetry.shared.record(.profileOpened)
+                        showProfile = true
+                    }.font(.footnote).frame(minHeight: 44)
                 }
                 if explorers.isEmpty {
                     Text("No shared explorations here yet.").font(.footnote).foregroundStyle(Palette.muted)

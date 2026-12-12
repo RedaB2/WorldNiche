@@ -65,7 +65,10 @@ struct DiscoveryLibrary: View {
                                 Button.haptic {
                                     searchFocused = false
                                     select(country)
-                                    if picking { dismiss() } else { detail = country }
+                                    if picking { dismiss() } else {
+                                        Telemetry.shared.record(collection == .all ? .atlasSelected : .journalSelected)
+                                        detail = country
+                                    }
                                 } label: { CountryRow(country: country) }
                                 .buttonStyle(.plain).accessibilityIdentifier("countryRow_\(country.id)")
                                 if collection != .all { noteButton(country) }
@@ -89,6 +92,9 @@ struct DiscoveryLibrary: View {
             .searchable(text: $search, placement: .navigationBarDrawer(displayMode: .always),
                         prompt: collection == .notes ? "Notes or countries" : "Country or capital")
             .searchFocused($searchFocused)
+            .onChange(of: search.isEmpty) { _, empty in
+                if !picking && collection == .all && !empty { Telemetry.shared.record(.atlasSearched) }
+            }
             .sheet(item: $detail) { CountryDetailView(country: $0) }
             .sheet(item: $noteCountry) { JournalNoteView(country: $0) }
             .onChange(of: collection) { search = "" }
@@ -104,7 +110,10 @@ struct DiscoveryLibrary: View {
         ScrollView(.horizontal) {
             HStack(spacing: 8) {
                 ForEach(["All"] + Country.travelRegions, id: \.self) { item in
-                    Button.haptic { region = item } label: {
+                    Button.haptic {
+                        if !picking && region != item { Telemetry.shared.record(.atlasFiltered) }
+                        region = item
+                    } label: {
                         Text(item).scaledFont(size: 13, weight: .medium)
                             .padding(.horizontal, 16).padding(.vertical, 10)
                             .frame(minHeight: 44)
@@ -125,7 +134,10 @@ struct DiscoveryLibrary: View {
             ProgressView(value: Double(journal.visitedIDs.count), total: 195).tint(Palette.clay)
         }
         if social.journalSyncFailed {
-            Button.haptic("Saved here. Retry sync") { Task { await social.synchronizeExploration() } }
+            Button.haptic("Saved here. Retry sync") {
+                Telemetry.shared.record(.journalSyncRetried)
+                Task { await social.synchronizeExploration() }
+            }
                 .font(.footnote).accessibilityIdentifier("retryJournalSync")
         } else if social.isSyncingJournal || journal.hasPendingChanges {
             Label("Saved here · Waiting to sync", systemImage: "lock")
@@ -239,7 +251,9 @@ struct JournalNoteView: View {
                     Button.haptic("Save") {
                         guard workspaceID == social.travel.workspaceID, let owner = social.activeOwner,
                               owner == journal.owner else { return }
+                        let previous = journal.note(for: country.id)
                         journal.saveNote(draft, for: country)
+                        if previous != journal.note(for: country.id) { Telemetry.shared.record(.noteSaved) }
                         dismiss()
                     }.accessibilityIdentifier("saveJournalNote")
                 }
@@ -248,6 +262,7 @@ struct JournalNoteView: View {
             .onAppear {
                 guard workspaceID == nil, social.activeOwner != nil else { return }
                 workspaceID = social.travel.workspaceID
+                Telemetry.shared.record(.noteOpened)
                 draft = journal.note(for: country.id)
             }
             .onChange(of: social.travel.workspaceID) { draft = ""; dismiss() }

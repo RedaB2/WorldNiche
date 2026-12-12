@@ -52,6 +52,9 @@ class PlanTests(unittest.TestCase):
                 result = self.select("docs/a.md", APP + f"Views/{view}.swift", UI + "JournalUITests.swift")
                 self.assertTrue(result["build"])
                 expected = self.groups["smoke"] | self.groups["journal"] | self.groups[group]
+                if view in {"IntroView", "ProfileView"}:
+                    expected |= self.groups["analytics"]
+                    self.assertIn("analytics", result["swift"])
                 self.assertLessEqual(expected, set(result["ui"]))
                 self.assertFalse(self.groups["full"] <= set(result["ui"]))
         self.assertTrue(self.select(APP + "Services/QuizNotifications.swift")["deny"])

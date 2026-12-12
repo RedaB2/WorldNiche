@@ -95,7 +95,7 @@ final class PostVisitUITests: XCTestCase {
         selectHome(app)
         XCTAssertTrue(app.buttons["postVisitLocationSettings"].waitForExistence(timeout: 5))
         XCTAssertFalse(app.switches["postVisitReminders"].firstMatch.isEnabled)
-        let quiz = app.switches["Daily quiz reminder"].firstMatch
+        let quiz = app.switches["quizReminderToggle"].firstMatch
         XCTAssertTrue(quiz.isEnabled)
         XCTAssertEqual(quiz.value as? String, "0")
         XCTAssertFalse(app.switches["postVisitBackground"].firstMatch.exists)
@@ -156,13 +156,13 @@ final class PostVisitUITests: XCTestCase {
             XCTAssertTrue(app.buttons["postVisitNotificationSettings"].waitForExistence(timeout: 6))
             XCTAssertEqual(postVisit.value as? String, "0")
             XCTAssertFalse(app.switches["postVisitBackground"].firstMatch.exists)
-            XCTAssertEqual(app.switches["Daily quiz reminder"].firstMatch.value as? String, "0")
+            XCTAssertEqual(app.switches["quizReminderToggle"].firstMatch.value as? String, "0")
             return
         }
         if notifications.waitForExistence(timeout: 6) { notifications.tap() }
         let enabled = expectation(for: NSPredicate(format: "value == '1'"), evaluatedWith: postVisit)
         wait(for: [enabled], timeout: 7)
-        XCTAssertEqual(app.switches["Daily quiz reminder"].firstMatch.value as? String, "0")
+        XCTAssertEqual(app.switches["quizReminderToggle"].firstMatch.value as? String, "0")
         let background = app.switches["postVisitBackground"].firstMatch
         if background.waitForExistence(timeout: 3) {
             toggle(background)

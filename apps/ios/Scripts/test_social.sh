@@ -10,6 +10,8 @@ swiftc -swift-version 6 \
   "$project_dir/WorldNiche/Models/TravelStore.swift" \
   "$project_dir/WorldNiche/Services/Social/TravelPhotoTransport.swift" \
   "$project_dir/WorldNiche/Services/Social/TravelTransport.swift" \
+  "$project_dir/WorldNiche/Models/AnalyticsEvent.swift" \
+  "$project_dir/WorldNiche/Services/Telemetry.swift" \
   "$project_dir/WorldNiche/Models/DailyQuiz.swift" \
   "$project_dir/WorldNiche/Models/Country.swift" \
   "$project_dir/WorldNiche/Models/CountryReadingProgress.swift" \

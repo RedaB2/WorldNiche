@@ -37,7 +37,7 @@ LOGIC_INPUTS = {
 AREAS = {
     "Views/AtlasView.swift": "globe reading",
     "Views/WorldGlobeView.swift": "globe",
-    "Views/IntroView.swift": "onboarding",
+    "Views/IntroView.swift": "onboarding analytics",
     "Models/IntroPreviewStore.swift": "onboarding reading",
     "Views/CountryDetailView.swift": "reading journal",
     "Views/CountryExplorationView.swift": "reading friends",
@@ -52,7 +52,8 @@ AREAS = {
     "Resources/GlobeCountries.geojson": "globe",
     "Views/FriendInvitationView.swift": "friends",
     "Views/ProfilePhotoAvatar.swift": "profile photo",
-    "Views/ProfileView.swift": "profile friends settings",
+    "Views/ProfileView.swift": "profile friends settings analytics",
+    "Views/AnalyticsPreferences.swift": "analytics settings",
     "Services/Social/AvatarPhotoProcessor.swift": "profile photo",
     "Views/DailyQuizView.swift": "quiz permission settings",
     "Models/DailyQuiz.swift": "quiz",

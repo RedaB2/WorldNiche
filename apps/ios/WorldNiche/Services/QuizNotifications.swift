@@ -114,7 +114,10 @@ final class QuizNotifications {
             setPreference(granted)
             if granted { UIApplication.shared.registerForRemoteNotifications() }
         } catch {
-            if permissionRequest == request { message = "Couldn’t request notification permission. Please try again." }
+            if permissionRequest == request {
+                message = "Couldn’t request notification permission. Please try again."
+                if !Task.isCancelled { Telemetry.shared.failure(.quizReminder, kind: .unavailable) }
+            }
             return
         }
         await synchronize()
@@ -157,7 +160,10 @@ final class QuizNotifications {
     }
 
     func registrationFailed() {
-        if enabled { message = "Couldn’t connect to Apple Push Notifications. Reopen the app to retry." }
+        if enabled {
+            if message == nil { Telemetry.shared.failure(.quizReminder, kind: .unavailable) }
+            message = "Couldn’t connect to Apple Push Notifications. Reopen the app to retry."
+        }
     }
 
     // Serialize preference changes so a slow enable request cannot win after an opt-out.
@@ -189,6 +195,7 @@ final class QuizNotifications {
                 }
             } catch {
                 if revision == version {
+                    if message == nil && !Task.isCancelled { Telemetry.shared.failure(.quizReminder, kind: .unavailable) }
                     message = "Reminder settings are waiting to sync."
                     defaults.set(true, forKey: "niche.reminder.needsSync")
                     retryTask?.cancel()

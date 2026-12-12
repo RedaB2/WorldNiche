@@ -25,7 +25,9 @@ The [public privacy policy](https://worldniche.app/privacy) describes account co
 
 Sources used for the classification: [Apple's App Privacy definitions](https://developer.apple.com/app-store/app-privacy-details/), [Supabase log documentation](https://supabase.com/docs/guides/platform/logs), and [Supabase log field reference](https://supabase.com/docs/guides/observability/log-field-reference). Revisit these answers whenever collection, providers or purposes change. Published labels do not replace the remaining release checks in [App Store readiness](app-store-readiness.md).
 
-## Travel branch review
+## Next release review
+
+The integrated project links the PostHog SDK with collection disabled. The draft manifest and [analytics release gate](analytics.md#release-gate) need review alongside public disclosures and App Store answers before any approved build can offer opt-in analytics.
 
 The table above records the previous release. The account branch requires Apple sign-in for access and separates private sync from optional friend profiles. Review account fields, migration, private photos, sharing defaults and the [release copy checklist](account-ux-audit.md#before-release) before submission.
 

@@ -33,6 +33,14 @@ struct RootView: View {
                 }
                 .tabBarMinimizeBehavior(.onScrollDown)
                 .id(notificationNavigationID)
+                .onChange(of: selectedTab, initial: true) { _, tab in
+                    switch tab {
+                    case .discover: Telemetry.shared.record(.discoverOpened)
+                    case .passport: break
+                    case .journal: Telemetry.shared.record(.journalOpened)
+                    case .profile: Telemetry.shared.record(.profileOpened)
+                    }
+                }
             }
         }
         .task(id: scenePhase) {
@@ -40,11 +48,12 @@ struct RootView: View {
             if scenePhase != .background { await notifications.refresh(social) }
         }
         .onChange(of: notifications.openQuiz, initial: true) { _, request in
-            if request != nil {
+            if request != nil, social.activeOwner != nil {
                 finishIntro()
                 notificationNavigationID += 1
                 selectedTab = .discover
                 notificationQuiz = true
+                Telemetry.shared.record(.reminderOpened)
                 notifications.openQuiz = nil
             }
         }
@@ -161,6 +170,7 @@ struct ExploreView: View {
 
                         Button {
                             guard !isSpinning else { return }
+                            Telemetry.shared.record(.globeSpun)
                             isSpinning = true
                             selected = CountryRepository.random(excluding: selected.id)
                             spinToken += 1
@@ -199,6 +209,9 @@ struct ExploreView: View {
             .background(Palette.paper)
             .toolbar(.hidden, for: .navigationBar)
             .sheet(item: $detail) { CountryDetailView(country: $0) }
+            .onChange(of: showQuiz, initial: true) { _, open in
+                if open { Telemetry.shared.record(.quizOpened) }
+            }
             .sheet(isPresented: $showQuiz, onDismiss: {
                 if let country = nextCountry { selected = country; detail = country; nextCountry = nil }
                 // The answer first takes you to its country. Offer a reminder
@@ -235,7 +248,10 @@ struct ExploreView: View {
 
     private var searchControls: some View {
         HStack(spacing: 10) {
-            Button.haptic { library = .all } label: {
+            Button.haptic {
+                Telemetry.shared.record(.atlasOpened)
+                library = .all
+            } label: {
                 HStack(spacing: 10) {
                     Image(systemName: "magnifyingglass")
                     Text("Country or capital")
@@ -265,7 +281,10 @@ struct ExploreView: View {
             ? AnyLayout(VStackLayout(spacing: 4)) : AnyLayout(HStackLayout(spacing: 12))
         return layout {
             if social.quiz.today == nil {
-                Button.haptic { showQuiz = true } label: {
+                Button.haptic {
+                    Telemetry.shared.record(.quizRequested)
+                    showQuiz = true
+                } label: {
                     Label("Daily quiz", systemImage: "questionmark.circle")
                         .frame(minHeight: 44)
                 }
@@ -289,7 +308,10 @@ struct ExploreView: View {
                 .frame(width: 52, height: 52)
                 .accessibilityLabel("WorldNiche")
             HStack {
-                Button.haptic { showStreak = true } label: {
+                Button.haptic {
+                    Telemetry.shared.record(.streakOpened)
+                    showStreak = true
+                } label: {
                     Label("\(social.quiz.streak)", systemImage: "flame.fill")
                         .font(.headline.monospacedDigit()).foregroundStyle(Palette.clay)
                         .padding(.horizontal, 10).frame(minHeight: 44)
@@ -317,13 +339,17 @@ struct ExploreView: View {
             WorldGlobeView(countries: CountryRepository.countries, selectedCountry: selected,
                            spinToken: spinToken, resetToken: globeResetToken,
                            onInteraction: { hasTouchedGlobe = true }) { country in
+                Telemetry.shared.record(.globeSelected)
                 selected = country
             }
             .accessibilityLabel("Interactive world globe")
             .accessibilityIdentifier("interactiveGlobe")
             .frame(minHeight: 160, idealHeight: preferredHeight, maxHeight: preferredHeight)
 
-            Button.haptic { detail = selected } label: {
+            Button.haptic {
+                Telemetry.shared.record(.globeCardTapped)
+                detail = selected
+            } label: {
                 HStack(spacing: 12) {
                     Text(selected.flag).scaledFont(size: 26)
                     VStack(alignment: .leading, spacing: 3) {

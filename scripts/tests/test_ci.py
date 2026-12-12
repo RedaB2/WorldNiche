@@ -300,10 +300,10 @@ class SimulatorVerdictTests(unittest.TestCase):
         self.assertEqual([command[2] for command in commands[-2:]], ["shutdown", "delete"])
 
     def test_runtime_must_be_available_and_support_the_selected_phone(self):
-        valid = {"identifier": SIMULATOR.RUNTIME, "isAvailable": True,
+        valid = {"identifier": SIMULATOR.RUNTIME, "isAvailable": True, "buildversion": "24B8117",
                  "supportedDeviceTypes": [{"identifier": SIMULATOR.DEVICE}]}
         SIMULATOR.validate_runtime([valid])
-        for runtimes in [[], [{**valid, "isAvailable": False}],
+        for runtimes in [[], [{**valid, "isAvailable": False}], [{**valid, "buildversion": "24B91016s"}],
                          [{**valid, "supportedDeviceTypes": [{"identifier": "iPhone-Duo"}]}]]:
             with self.subTest(runtimes=runtimes), self.assertRaises(RuntimeError):
                 SIMULATOR.validate_runtime(runtimes)

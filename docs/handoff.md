@@ -65,3 +65,7 @@ Private archives, IPAs and signing diagnostics are under `/Users/rb/dev/WorldNic
 ## Brief for another agent
 
 > Work in /Users/rb/dev/WorldNiche, the RedaB2/WorldNiche repository. Read AGENTS.md, docs/handoff.md and docs/deployment.md. Preserve the submitted v1.0.0 release. Make the requested change on a branch or worktree, run the private-file check, relevant suites and simulator tests, and show the diff and deployment target. Use this same source for App Store builds. Website merges to main publish automatically through Vercel; verify the live commit afterward. Use the service IDs in ops/production.json. Keep secrets and reviewer invitations private. Report separately what is committed, what passed CI and what is actually deployed.
+
+## Private iOS analytics
+
+[Open the synthetic preview, configure owner access and review the release gate](analytics.md). Collection is disabled by default. No PostHog deployment is part of the website or backend pipeline.

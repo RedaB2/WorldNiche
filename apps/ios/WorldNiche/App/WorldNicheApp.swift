@@ -61,8 +61,9 @@ struct WorldNicheApp: App {
                     #endif
                     await restoreSession()
                 }
-                .onChange(of: scenePhase) { _, phase in
-                    if phase == .active { Task { await restoreSession() } }
+                .onChange(of: scenePhase, initial: true) { previous, phase in
+                    if phase != .inactive { Telemetry.shared.setForeground(phase == .active) }
+                    if phase == .active && previous != phase { Task { await restoreSession() } }
                 }
                 .onChange(of: social.activeOwner) { previous, current in
                     if previous != nil && previous != current {

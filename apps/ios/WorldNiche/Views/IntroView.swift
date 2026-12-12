@@ -9,6 +9,8 @@ struct IntroView: View {
     @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var page = 0
+    @State private var showAnalytics = false
+    @State private var hasAppeared = false
     @State private var previews = IntroPreviewStore()
     @Environment(DiscoveryJournal.self) private var journal
     @EnvironmentObject private var factCatalog: HistoricalFactCatalog
@@ -31,8 +33,17 @@ struct IntroView: View {
                 } else {
                     Color.clear.frame(width: 44, height: 44).accessibilityHidden(true)
                 }
+                if page == 0 && Telemetry.shared.available {
+                    Button.haptic("Usage & diagnostics") { showAnalytics = true }
+                        .font(.footnote)
+                        .frame(minHeight: 44)
+                        .accessibilityIdentifier("introAnalytics")
+                }
                 Spacer()
-                Button.haptic("Skip", action: explore)
+                Button.haptic("Skip") {
+                    Telemetry.shared.record(.onboardingSkipped)
+                    explore()
+                }
                     .font(.subheadline.weight(.medium))
                     .frame(minWidth: 44, minHeight: 44)
                     .accessibilityIdentifier("introSkip")
@@ -60,6 +71,25 @@ struct IntroView: View {
         .fullScreenCover(isPresented: $findingVisits) {
             PhotoCountryReview(completed: viewPassport)
         }
+        .onAppear {
+            guard !hasAppeared else { return }
+            hasAppeared = true
+            Telemetry.shared.record(.onboardingStarted)
+        }
+        .onChange(of: page) { _, index in
+            if index == 1 { Telemetry.shared.record(.onboardingDiscoveries) }
+            if index == 2 { Telemetry.shared.record(.onboardingFriends) }
+        }
+        .sheet(isPresented: $showAnalytics) {
+            NavigationStack {
+                AnalyticsPreferences(onboarding: true)
+                    .toolbar {
+                        ToolbarItem(placement: .confirmationAction) {
+                            Button("Done") { showAnalytics = false }
+                        }
+                    }
+            }
+        }
         .onDisappear { previews.cancelLoading() }
     }
 
@@ -76,11 +106,17 @@ struct IntroView: View {
             .accessibilityIdentifier("introProgress")
 
             if page == 2 {
-                Button.haptic("Set up profile", action: createProfile)
+                Button.haptic("Set up profile") {
+                    Telemetry.shared.record(.onboardingCompleted)
+                    createProfile()
+                }
                     .buttonStyle(.glassProminent).tint(Palette.forest)
                     .controlSize(.large)
                     .accessibilityIdentifier("introAccountEntry")
-                Button.haptic("Explore on my own", action: explore)
+                Button.haptic("Explore on my own") {
+                    Telemetry.shared.record(.onboardingCompleted)
+                    explore()
+                }
                     .font(.subheadline)
                     .frame(minHeight: 44)
                     .accessibilityIdentifier("introContinueExploring")

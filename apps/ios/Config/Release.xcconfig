@@ -6,3 +6,6 @@
 // No additional release-specific overrides needed
 // All release settings use Xcode project defaults
 WORLDNICHE_PUSH_ENVIRONMENT = production
+
+// Optional public ingestion settings. Never put personal keys in build configuration.
+#include? "Analytics.local.xcconfig"

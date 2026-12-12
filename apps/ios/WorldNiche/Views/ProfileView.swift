@@ -201,7 +201,10 @@ struct ProfileView: View {
                 if !social.friends.isEmpty {
                     LazyVStack(spacing: 0) {
                         ForEach(social.friends, id: \.id) { friend in
-                            Button.haptic { selectedFriend = friend } label: {
+                            Button.haptic {
+                                Telemetry.shared.record(.friendOpened)
+                                selectedFriend = friend
+                            } label: {
                                 HStack(spacing: 13) {
                                     ProfilePhotoAvatar(symbol: friend.avatar, displayName: friend.displayName, path: friend.avatarPath, size: 44)
                                     VStack(alignment: .leading, spacing: 4) {
@@ -667,6 +670,10 @@ struct ProfileSettingsView: View {
         }
         Section {
             GuestImportLink()
+            if Telemetry.shared.available {
+                NavigationLink("Usage & diagnostics") { AnalyticsPreferences() }
+                    .accessibilityIdentifier("settingsAnalytics")
+            }
             NavigationLink("Privacy & your data") { ProfilePrivacyView() }
                 .accessibilityIdentifier("profilePrivacyDetails")
             if let url = social.privacyPolicyURL {
@@ -931,7 +938,7 @@ struct ProfilePrivacyView: View {
                 DisclosureGroup("Readings, music and Ask Niche") {
                     Text("Overviews and population figures are bundled. The full facts catalog downloads together. Reading position stays on this device.")
                     Text("Music charts tell Apple or Tuneping which country you requested. Opening a link connects to its publisher. Ask Niche uses Apple Intelligence on supported devices. Your chat stays on this device.")
-                    Text("WorldNiche has no ads, tracking or analytics SDK.")
+                    Text("WorldNiche has no ads or cross-app tracking. Where available, sharing usage and crash reports with PostHog is optional and off by default. You can change this in Settings.")
                 }
                 DisclosureGroup("Export or delete data") {
                     Text("Use Settings to export your data, clear this account’s data on this device or delete your account online. Clearing or deleting removes unsynced changes and imported backups. Deletion requires internet access.")

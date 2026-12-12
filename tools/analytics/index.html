@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <title>WorldNiche · iOS analytics</title>
+  <link rel="stylesheet" href="/dashboard.css">
+  <script type="module" src="/dashboard.js"></script>
+</head>
+<body>
+  <header>
+    <div class="wrap topline">
+      <div class="brand">
+        <svg width="35" height="35" viewBox="0 0 40 40" fill="none" stroke="currentColor" stroke-width="1.25" aria-hidden="true">
+          <g transform="rotate(-27 20 20)">
+            <circle cx="20" cy="20" r="15"/>
+            <ellipse cx="20" cy="20" rx="7.5" ry="15"/>
+            <ellipse cx="20" cy="20" rx="19" ry="5.5"/>
+            <path d="M7 12Q20 18 33 12M7 28Q20 22 33 28"/>
+          </g>
+        </svg>
+        WorldNiche
+      </div>
+      <nav aria-label="Reports">
+        <button data-view="overview" aria-current="page">Overview</button>
+        <button data-view="journeys">Journeys</button>
+        <button data-view="reliability">Reliability</button>
+        <button data-view="activity">Activity</button>
+      </nav>
+      <div class="source">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true">
+          <rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/>
+        </svg>
+        Private <span id="mode">iOS</span>
+      </div>
+    </div>
+  </header>
+  <main class="wrap">
+    <div class="toolbar">
+      <div>
+        <h1 id="heading">Product overview</h1>
+        <p id="asof">iOS analytics</p>
+      </div>
+      <div class="filters">
+        <select id="days" aria-label="Date range">
+          <option value="7">Last 7 days</option>
+          <option value="14">Last 14 days</option>
+          <option value="30" selected>Last 30 days</option>
+          <option value="60">Last 60 days</option>
+        </select>
+        <select id="build" aria-label="Release"><option value="">All builds</option></select>
+        <select id="audience" aria-label="Audience">
+          <option value="">All users</option>
+          <option value="guest">Guests</option>
+          <option value="account">Signed in</option>
+        </select>
+        <select id="os" aria-label="System version"><option value="">All iOS</option></select>
+        <select id="device" aria-label="Device"><option value="">All devices</option></select>
+        <button id="refresh" aria-label="Refresh" title="Refresh">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+            <path d="M21 10a9 9 0 1 0-2 8M21 4v6h-6"/>
+          </svg>
+        </button>
+        <button id="help" aria-label="Metric guide" title="Metric guide">?</button>
+      </div>
+    </div>
+    <div id="report" aria-live="polite"><section>Loading iOS activity…</section></div>
+    <footer>
+      <span>WorldNiche · iOS analytics</span>
+      <button data-guide>How these metrics work ↗</button>
+    </footer>
+  </main>
+  <dialog aria-labelledby="guide-title">
+    <form method="dialog"><button aria-label="Close guide">×</button></form>
+    <h2 id="guide-title">How these metrics work</h2>
+    <h3>Active users</h3>
+    <p>Count each distinct pseudonym once for a meaningful interaction, such as spinning the globe, opening a country, starting a quiz, editing a note or requesting an invitation. Launches, onboarding, automatic screens and diagnostics do not count. Changes of identity or device can create another pseudonym.</p>
+    <h3>Time and filters</h3>
+    <p>DAU covers one UTC day. WAU and MAU include that day and the previous 6 or 29 days. Today is incomplete. Filters apply to events before calculation. Results cover observed events only. Delays, offline activity and consent choices can affect the totals.</p>
+    <h3>Retention</h3>
+    <p>For each horizon, count users active again exactly that many days after their first observed active day in up to 90 days of filtered history. Include a user only if their return day falls within the selected range and has ended. This measures observed returns, not install cohorts.</p>
+    <h3>Sessions and journeys</h3>
+    <p>Count each distinct user and session pair with an event in the window. A session spanning midnight can appear on both daily points. Funnels count a session once per ordered step, allowing intervening events. Paths show consecutive actions or screens within a session, skipping session starts and diagnostics.</p>
+    <h3>Reliability</h3>
+    <p>Rates use the fraction of observed sessions with at least one reported error or crash. A user can have both. Native crashes may arrive after a relaunch. Crash groups use the reported signal and available location. Compare offsets within one build and inspect symbols in PostHog.</p>
+  </dialog>
+</body>
+</html>
