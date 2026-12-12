@@ -9,7 +9,9 @@ final class QuizNotifications {
     private let center = UNUserNotificationCenter.current()
     private var preference: Bool?
     var enabled: Bool { preference == true }
-    var presentsReminderOffer = false
+    private var offers: ReminderOfferPolicy {
+        ReminderOfferPolicy(key: "niche.reminder.quizOffer", defaults: defaults)
+    }
     private(set) var blocked = false
     private var permissionRequest: UUID?
     var working: Bool { permissionRequest != nil }
@@ -41,21 +43,41 @@ final class QuizNotifications {
         self.social = social
         guard social.api != nil, !working else { return }
         if preference == nil {
-            // The in-app offer needs only the saved choice. Ask iOS when the user opts in.
-            presentsReminderOffer = !social.deletionPending
             await synchronize()
             return
         }
         let settings = await center.notificationSettings()
         guard !Task.isCancelled, !working else { return }
         blocked = settings.authorizationStatus == .denied
-        if blocked {
+        if blocked || (enabled && settings.authorizationStatus == .notDetermined) {
             setPreference(false)
         } else if enabled && !social.deletionPending && [.authorized, .provisional, .ephemeral].contains(settings.authorizationStatus) {
             UIApplication.shared.registerForRemoteNotifications()
         }
-        presentsReminderOffer = !social.deletionPending && enabled && settings.authorizationStatus == .notDetermined
         await synchronize()
+    }
+
+    func canSuggest(_ social: SocialStore) -> Bool {
+        preference == nil && !working && !blocked && social.api != nil && social.quiz.today != nil
+            && !social.deletionPending && !social.presentsInvitation
+    }
+
+    /// Called only by a visible quiz result or streak. Inspect the shared iOS
+    /// permission without asking for access. Only the button may request it.
+    func beginOffer(_ social: SocialStore) async -> Bool {
+        guard canSuggest(social), offers.canOffer() else { return false }
+        let owner = social.quiz.owner
+        let day = social.quiz.day
+        let settings = await center.notificationSettings()
+        guard !Task.isCancelled, owner == social.quiz.owner, day == social.quiz.day,
+              canSuggest(social), offers.canOffer() else { return false }
+        if settings.authorizationStatus == .denied {
+            blocked = true
+            setPreference(false)
+            return false
+        }
+        offers.snooze()
+        return true
     }
 
     func setEnabled(_ value: Bool, social: SocialStore) async {
@@ -66,7 +88,6 @@ final class QuizNotifications {
             return
         }
         guard !working, social.api != nil, !social.deletionPending else { return }
-        presentsReminderOffer = false
         let request = UUID()
         permissionRequest = request
         defer { if permissionRequest == request { permissionRequest = nil } }
@@ -93,7 +114,6 @@ final class QuizNotifications {
 
     func clearPreference() {
         permissionRequest = nil
-        presentsReminderOffer = false
         setPreference(false)
         if defaults.bool(forKey: "niche.reminder.needsSync") {
             Task {
@@ -162,7 +182,7 @@ final class QuizAppDelegate: NSObject, UIApplicationDelegate, UNUserNotification
 
     func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
         UNUserNotificationCenter.current().delegate = self
-        let reminders = ArrivalReminders.shared
+        let reminders = PostVisitReminders.shared
         reminders.launch()
         // A significant-change wake may have neither a launch option nor a scene.
         // Resolve the existing local workspace without initiating a network sync.
@@ -184,7 +204,7 @@ final class QuizAppDelegate: NSObject, UIApplicationDelegate, UNUserNotification
                                             withCompletionHandler completionHandler: @escaping @Sendable (UNNotificationPresentationOptions) -> Void) {
         let identifier = notification.request.identifier
         Task { @MainActor in
-            guard ArrivalReminders.isArrival(identifier), ArrivalReminders.shared.shouldPresent(identifier) else {
+            guard PostVisitReminders.isPostVisit(identifier), PostVisitReminders.shared.shouldPresent(identifier) else {
                 completionHandler([])
                 return
             }
@@ -198,7 +218,7 @@ final class QuizAppDelegate: NSObject, UIApplicationDelegate, UNUserNotification
         let identifier = response.notification.request.identifier
         let opensQuiz = response.notification.request.content.userInfo["quizDay"] != nil
         Task { @MainActor in
-            if ArrivalReminders.isArrival(identifier) { ArrivalReminders.shared.open(identifier) }
+            if PostVisitReminders.isPostVisit(identifier) { PostVisitReminders.shared.open(identifier) }
             else if opensQuiz { QuizNotifications.shared.openQuiz = UUID() }
             // UIKit updates its scene snapshot from this completion handler.
             completionHandler()

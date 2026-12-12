@@ -305,15 +305,15 @@ final class TravelStore {
 
     /// Read the last complete journal for a background wake without activating
     /// a workspace or weakening protection on the journal while locked.
-    func arrivalCountries(owner: UUID?) -> Set<String>? {
-        if isAvailable, self.owner == owner, canAddSelectedCountries { return Set(visits.map(\.countryId)) }
+    func reminderEntries(owner: UUID?) -> [String: Date]? {
+        if isAvailable, self.owner == owner, canAddSelectedCountries { return TravelVisit.latestEntryTimes(visits) }
         let url = directory.appending(path: "\(owner?.uuidString ?? "guest").json")
         do {
             let saved = try JSONDecoder().decode(TravelLog.self, from: Data(contentsOf: url))
             guard saved.owner == owner, saved.isConsistent, owner == nil || saved.moreToPull == false else { return nil }
-            return Set(saved.records.values.compactMap { $0.payload?.countryId })
+            return TravelVisit.latestEntryTimes(saved.records.values.compactMap(\.payload))
         } catch CocoaError.fileReadNoSuchFile where owner == nil {
-            return []
+            return [:]
         } catch { return nil }
     }
 

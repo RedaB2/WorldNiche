@@ -10,9 +10,9 @@
     <string>WorldNiche uses the saved locations and dates of photos you allow to suggest countries on this device. Only visits you confirm are saved.</string>
     <key>PHPhotoLibraryPreventAutomaticLimitedAccessAlert</key><true/>
     <key>NSLocationWhenInUseUsageDescription</key>
-    <string>Use your approximate location to suggest logging a visit when your country changes. WorldNiche checks on this device without saving coordinates.</string>
+    <string>WorldNiche uses your approximate location on this device to remind you about the country you just left. It skips your chosen home country and never saves coordinates.</string>
     <key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
-    <string>To remind you about new countries while WorldNiche is closed, check significant location changes on this device. Only visits you save go into Journal.</string>
+    <string>With Always access, WorldNiche can check significant location changes while closed to remind you about a country you left. Only you can save a visit.</string>
     <key>NSLocationDefaultAccuracyReduced</key><true/>
     <key>ITSAppUsesNonExemptEncryption</key><false/>
 </dict></plist>

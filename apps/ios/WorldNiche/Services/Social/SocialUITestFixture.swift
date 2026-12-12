@@ -14,7 +14,9 @@ enum SocialUITestFixture {
             guard let defaults = UserDefaults(suiteName: suite) else { return nil }
             switch arguments[index + 1] {
             case "fresh": defaults.removePersistentDomain(forName: suite)
-            case "off": defaults.set(false, forKey: "niche.reminder.enabled")
+            case "off":
+                defaults.removePersistentDomain(forName: suite)
+                defaults.set(false, forKey: "niche.reminder.enabled")
             case "resume": break
             default: preconditionFailure("Unknown reminder fixture")
             }
@@ -189,7 +191,7 @@ private final class SocialUIResponses: @unchecked Sendable {
         ranking = nil
         firstRankingPull = true
         revision = 0
-        quizGuess = nil
+        quizGuess = mode == "quiz" && ProcessInfo.processInfo.arguments.contains("-worldniche-completed-quiz") ? "AT" : nil
         hasProfile = !mode.hasPrefix("signup")
         name = hasProfile ? "Mira" : "Explorer"
         pendingName = nil; consent = hasProfile ? (mode != "manual" && mode != "existing-private") : nil

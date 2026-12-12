@@ -36,6 +36,11 @@ struct TravelVisit: Codable, Identifiable, Hashable, Sendable {
         return calendar.compare(date, to: now, toGranularity: .day) != .orderedDescending
     }
 
+    static func latestEntryTimes(_ visits: [Self]) -> [String: Date] {
+        Dictionary(visits.map { ($0.countryId, Date(timeIntervalSince1970: $0.createdAt)) },
+                   uniquingKeysWith: max)
+    }
+
     static func newestFirst(_ lhs: Self, _ rhs: Self) -> Bool {
         let left = (lhs.year ?? 0, lhs.month ?? 0, lhs.day ?? 0, lhs.createdAt)
         let right = (rhs.year ?? 0, rhs.month ?? 0, rhs.day ?? 0, rhs.createdAt)

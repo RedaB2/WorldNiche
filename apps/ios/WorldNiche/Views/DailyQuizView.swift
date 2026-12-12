@@ -118,6 +118,9 @@ struct QuizStreakView: View {
                         }
                         Text("A new quiz opens at midnight UTC.").font(.footnote).foregroundStyle(Palette.muted)
                     }.editorialCard()
+                    if QuizNotifications.shared.canSuggest(social) {
+                        QuizReminderOffer().id(quiz.owner)
+                    }
                     Text("Friends leaderboard").font(.title2.bold()).accessibilityAddTraits(.isHeader)
                     Text("Correct answers this week · Monday to Sunday").font(.footnote).foregroundStyle(Palette.muted)
                     if quiz.owner == nil {
@@ -149,42 +152,47 @@ struct QuizStreakView: View {
 }
 
 struct QuizReminderOffer: View {
-    let enable: () -> Void
-    let decline: () -> Void
-    @AccessibilityFocusState private var titleFocused: Bool
+    @Environment(SocialStore.self) private var social
+    @State private var visible = false
+    private let notifications = QuizNotifications.shared
 
     var body: some View {
-        ZStack {
-            Color.black.opacity(0.35).ignoresSafeArea()
-            ViewThatFits(in: .vertical) {
-                card
-                ScrollView { card }
+        VStack(spacing: 0) {
+            if visible {
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack(spacing: 8) {
+                        Image(systemName: "bell").accessibilityHidden(true)
+                        Text("Daily quiz reminder?").accessibilityAddTraits(.isHeader)
+                    }.font(.headline)
+                    Text("Get a nudge around 7 p.m. on days you haven’t played. You can change this in Profile settings.")
+                        .font(.subheadline).foregroundStyle(Palette.muted)
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 14) { choices }.fixedSize(horizontal: true, vertical: false)
+                        VStack(alignment: .leading, spacing: 4) { choices }
+                    }
+                    .font(.subheadline.weight(.medium))
+                }
+                .foregroundStyle(Palette.pine)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .editorialCard()
+                .padding(.vertical, 4)
             }
-            .padding()
         }
-        .accessibilityElement(children: .contain)
-        .accessibilityAddTraits(.isModal)
-        .accessibilityAction(.escape, decline)
-        .onAppear { titleFocused = true }
+        .task(id: social.quiz.day) { visible = await notifications.beginOffer(social) }
+        .onDisappear { visible = false }
     }
 
-    private var card: some View {
-        VStack(spacing: 16) {
-            Text("Daily quiz reminder?")
-                .font(.headline)
-                .accessibilityAddTraits(.isHeader)
-                .accessibilityFocused($titleFocused)
-            Text("Get a notification around 7 p.m. on days you haven’t answered the quiz. You can turn this off in Profile settings.")
-                .font(.subheadline)
-            Button.haptic("Remind me", action: enable)
-                .buttonStyle(.borderedProminent)
-            Button.haptic("No thanks", role: .cancel, action: decline)
-                .buttonStyle(.bordered)
+    @ViewBuilder private var choices: some View {
+        Button.haptic("Remind me") {
+            Task { await notifications.setEnabled(true, social: social) }
         }
-        .multilineTextAlignment(.center)
-        .fixedSize(horizontal: false, vertical: true)
-        .editorialCard()
-        .frame(maxWidth: 360)
+        .buttonStyle(.borderedProminent).tint(Palette.forest).foregroundStyle(.white)
+        Button.haptic("Not now") { visible = false }
+            .buttonStyle(.plain).frame(minHeight: 44)
+            .accessibilityHint("Wait at least two weeks before asking again.")
+        Button.haptic("No thanks") { notifications.clearPreference() }
+            .buttonStyle(.plain).frame(minHeight: 44)
+            .accessibilityHint("Stop offering daily quiz reminders.")
     }
 }
 

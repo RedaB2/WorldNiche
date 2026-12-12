@@ -6,6 +6,7 @@ struct PassportView: View {
     @State private var year: Int?
     @State private var selected: Country?
     @State private var log = false
+    @State private var findingVisits = false
     @State private var preview = false
     @State private var map = false
 
@@ -20,7 +21,13 @@ struct PassportView: View {
                     VStack(alignment: .leading, spacing: 18) {
                         heading(summary)
                         layout {
-                            booklet(summary)
+                            VStack(spacing: 16) {
+                                booklet(summary)
+                                if !summary.stamps.isEmpty {
+                                    visitActions
+                                    PostVisitOffer()
+                                }
+                            }
                             stamps(summary)
                         }
                     }.padding(20).frame(maxWidth: 1024).frame(maxWidth: .infinity)
@@ -31,6 +38,9 @@ struct PassportView: View {
             .foregroundStyle(Palette.pine).background(Palette.paper)
             .toolbar(.hidden, for: .navigationBar)
             .sheet(isPresented: $log) { VisitEditor() }
+            .fullScreenCover(isPresented: $findingVisits) {
+                PhotoCountryReview { findingVisits = false }
+            }
             .sheet(item: $selected) { country in
                 PassportCountryView(country: country, year: summary.year)
             }
@@ -130,23 +140,42 @@ struct PassportView: View {
         }.frame(maxWidth: .infinity)
     }
 
+    private var visitActions: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 10) { visitButtons }.fixedSize(horizontal: true, vertical: false)
+            VStack(spacing: 10) { visitButtons }
+        }
+        .font(.subheadline.weight(.semibold))
+        .controlSize(.large)
+        .buttonBorderShape(.capsule)
+        .frame(maxWidth: .infinity)
+    }
+
+    @ViewBuilder private var visitButtons: some View {
+        Button.haptic { log = true } label: {
+            Label("Log visit", systemImage: "plus").frame(maxWidth: .infinity)
+        }
+        .buttonStyle(.borderedProminent).tint(Palette.forest).foregroundStyle(.white)
+        .accessibilityIdentifier("passportLogVisit")
+        Button.haptic { findingVisits = true } label: {
+            Label("Find visits in Photos", systemImage: "photo.on.rectangle.angled").frame(maxWidth: .infinity)
+        }
+        .buttonStyle(.bordered).tint(Palette.pine)
+        .accessibilityIdentifier("passportFindVisits")
+    }
+
     private func stamps(_ summary: PassportSummary) -> some View {
         VStack(alignment: .leading, spacing: 16) {
             if summary.stamps.isEmpty {
                 VStack(spacing: 14) {
                     Text("Your first stamp").scaledFont(size: 26, design: .serif)
-                    Text("Log a visit to put a place on your map.")
+                    Text("Add a place you’ve visited to put it on your map.")
                         .multilineTextAlignment(.center).foregroundStyle(Palette.muted)
-                    Button("Log visit", systemImage: "plus") { log = true }
-                        .buttonStyle(.borderedProminent).controlSize(.large).tint(Palette.forest).foregroundStyle(.white)
+                    visitActions
+                    PostVisitOffer()
                 }.frame(maxWidth: .infinity).padding(.vertical, 16)
             } else {
-                HStack {
-                    Text("Country stamps").scaledFont(size: 26, design: .serif)
-                    Spacer()
-                    Button("Log visit", systemImage: "plus") { log = true }
-                        .labelStyle(.iconOnly).buttonStyle(.glass).buttonBorderShape(.circle)
-                }
+                Text("Country stamps").scaledFont(size: 26, design: .serif)
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 145), spacing: 14)], spacing: 16) {
                     ForEach(summary.stamps) { stamp in
                         Button { selected = stamp.country } label: {

@@ -13,11 +13,6 @@ struct RootView: View {
     private let introProgress = IntroProgress.appProgress()
     private let notifications = QuizNotifications.shared
 
-    private var shouldPresentReminderOffer: Bool {
-        introResolved && notifications.presentsReminderOffer && !social.deletionPending
-            && !social.presentsInvitation && !presentsIntroSignIn && !notificationQuiz
-    }
-
     var body: some View {
         ZStack {
             if !introResolved {
@@ -40,16 +35,6 @@ struct RootView: View {
                 }
                 .tabBarMinimizeBehavior(.onScrollDown)
                 .id(notificationNavigationID)
-            }
-        }
-        .disabled(shouldPresentReminderOffer)
-        .accessibilityHidden(shouldPresentReminderOffer)
-        .overlay {
-            if shouldPresentReminderOffer {
-                QuizReminderOffer(
-                    enable: { Task { await notifications.setEnabled(true, social: social) } },
-                    decline: { notifications.clearPreference() }
-                )
             }
         }
         .task(id: scenePhase) {
@@ -127,6 +112,7 @@ struct ExploreView: View {
     @Binding var showQuiz: Bool
     @State private var showStreak = false
     @State private var nextCountry: Country?
+    @State private var completedQuizDay: String?
     @State private var selected = CountryRepository.country(id: "MA") ?? CountryRepository.countries[0]
     @State private var spinToken = 0
     @State private var globeResetToken = 0
@@ -160,6 +146,10 @@ struct ExploreView: View {
 
                         searchControls.padding(.top, 16)
                         quickActions.padding(.top, 6)
+                        if completedQuizDay == social.quiz.day, detail == nil, !showQuiz, !showStreak,
+                           !showAbout, !suggestions, library == nil, QuizNotifications.shared.canSuggest(social) {
+                            QuizReminderOffer()
+                        }
 
                         HStack(spacing: 6) {
                             Image(systemName: "hand.draw").accessibilityHidden(true)
@@ -224,12 +214,16 @@ struct ExploreView: View {
             .sheet(item: $detail) { CountryDetailView(country: $0) }
             .sheet(isPresented: $showQuiz, onDismiss: {
                 if let country = nextCountry { selected = country; detail = country; nextCountry = nil }
+                // The answer first takes you to its country. Offer a reminder
+                // inline on return, without interrupting that transition.
+                completedQuizDay = social.quiz.today?.day
             }) {
                 DailyQuizView { country in nextCountry = country; showQuiz = false }
                     .id(social.quiz.owner)
                     .id(social.quiz.day)
             }
             .sheet(isPresented: $showStreak) { QuizStreakView() }
+            .onChange(of: social.quiz.owner) { completedQuizDay = nil }
             .sheet(isPresented: $showAbout) { AboutView() }
             .sheet(item: $library) { initial in
                 DiscoveryLibrary(initial: initial) { selected = $0 }

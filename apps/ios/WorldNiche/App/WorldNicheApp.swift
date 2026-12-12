@@ -23,7 +23,7 @@ struct WorldNicheApp: App {
         _journal = State(initialValue: journal)
         let store = SocialStore(journal: journal, onLocalErase: {
             QuizNotifications.shared.clearPreference()
-            ArrivalReminders.shared.reset()
+            PostVisitReminders.shared.reset()
         }, appleCredentialIsAuthorized: { userID in
             guard let state = try? await AppleSignInCoordinator.credentialState(forUserID: userID) else { return nil }
             if state == .revoked || state == .notFound { return false }
@@ -36,7 +36,7 @@ struct WorldNicheApp: App {
     var body: some Scene {
         WindowGroup {
             RootView()
-                .modifier(ArrivalLifecycle(social: social))
+                .modifier(PostVisitLifecycle(social: social))
                 .environment(journal)
                 .environment(social)
                 .environmentObject(factCatalog)

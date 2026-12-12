@@ -27,4 +27,10 @@ Sources used for the classification: [Apple's App Privacy definitions](https://d
 
 ## Travel branch review
 
-Optional photo matching uses only permitted Photos metadata while the review is open. Optional arrival reminders request approximate device location separately, with a second opt-in for background checks. Both match countries on device. Neither sends coordinates, source photo identifiers, raw capture dates or unconfirmed countries to a service. An arrival reminder can display the country on the Lock Screen. See [travel privacy and rollout checks](travel.md). Reassess the signed-in journal, rankings, photos, reviews and friend postcards for the next release before changing the published disclosures.
+Optional photo matching uses only permitted Photos metadata while the review is open. Source photo identifiers, coordinates, raw capture dates and unconfirmed suggestions stay on device.
+
+Post-visit reminders require a chosen home country and explicit opt-in before requesting or using approximate location while the app is open. Background checks require a separate opt-in and Always access. On-device matching can suggest the country just left, excluding home. A Lock Screen preview may name the country. No visit is logged automatically.
+
+WorldNiche never saves or transmits the coordinates. Local reminder data includes an owner marker, home and current country codes, country changes and timing, and up to six unconfirmed reminders. Each is available for review for seven days from its due time. The next app run or check removes expired entries. Opting out or changing accounts clears this data.
+
+See [travel privacy and rollout checks](travel.md). Reassess the signed-in journal, rankings, photos, reviews and friend postcards for the next release before changing the published disclosures.

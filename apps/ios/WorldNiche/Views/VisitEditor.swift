@@ -14,7 +14,8 @@ struct VisitEditor: View {
     @State private var importing = false
     @State private var pendingPhotos: [Data] = []
     @State private var savedVisit: TravelVisit?
-    private let arrival: Bool
+    private let reminderSince: Date?
+    private let earlierReminderEntry: Date?
     private let didSave: (() -> Void)?
     private let original: TravelVisit?
     private let initial: TravelVisit
@@ -24,8 +25,15 @@ struct VisitEditor: View {
         case unknown = "Unknown", year = "Year", month = "Month", day = "Day"
     }
 
-    init(country: Country? = nil, editing: TravelVisit? = nil, arrival: Bool = false, didSave: (() -> Void)? = nil) {
-        self.arrival = arrival
+    init(country: Country? = nil, editing: TravelVisit? = nil, reminderSince: Date? = nil, didSave: (() -> Void)? = nil) {
+        self.reminderSince = reminderSince
+        // The notification route is consumed as soon as the editor opens.
+        // Snapshot its exception before the queue retires that stop.
+        if reminderSince != nil, let country {
+            earlierReminderEntry = PostVisitReminders.shared.earlierReminderEntry(countryID: country.id)
+        } else {
+            earlierReminderEntry = nil
+        }
         self.didSave = didSave
         let start = editing ?? TravelVisit(countryId: country?.id ?? "")
         original = editing
@@ -38,7 +46,11 @@ struct VisitEditor: View {
     }
 
     private var alreadyLogged: Bool {
-        arrival && savedVisit == nil && social.travel.visits.contains { $0.countryId == draft.countryId }
+        guard let reminderSince, savedVisit == nil, draft.countryId == initial.countryId else { return false }
+        return social.travel.visits.contains {
+            $0.countryId == draft.countryId && $0.createdAt >= reminderSince.timeIntervalSince1970
+                && Date(timeIntervalSince1970: $0.createdAt) != earlierReminderEntry
+        }
     }
 
     private var candidate: TravelVisit {
@@ -84,7 +96,7 @@ struct VisitEditor: View {
                     Label("Private visit", systemImage: "lock")
                 } footer: {
                     if alreadyLogged {
-                        Text("This country is already in your Journal. Use Log visit in Journal for a return trip.")
+                        Text("You recently logged this country. Use Log visit in Journal to add another trip.")
                     }
                     if draft.city.unicodeScalars.count > 120 { Text("Shorten the place name to 120 characters.").foregroundStyle(.red) }
                 }
@@ -240,6 +252,10 @@ struct VisitEditor: View {
         }
         let entry = candidate
         guard social.travel.save(entry, replacing: savedVisit ?? original) else { failed = true; return }
+        if let reminderSince, entry.countryId == initial.countryId, original == nil, savedVisit == nil {
+            PostVisitReminders.shared.recordedReminder(countryID: entry.countryId, since: reminderSince,
+                                                      createdAt: Date(timeIntervalSince1970: entry.createdAt))
+        }
         savedVisit = entry
         didSave?()
         while let next = pendingPhotos.first {

@@ -35,6 +35,8 @@ final class QuizReminderUITests: XCTestCase {
     func testPreviouslyDisabledQuizReminderStaysOff() {
         let app = XCUIApplication()
         launchReminderFixture(app, choice: "off")
+        openCompletedStreak(app, expectsOffer: false)
+        app.buttons["Done"].tap()
         XCTAssertEqual(openReminderSettings(app).value as? String, "0")
     }
 
@@ -56,19 +58,47 @@ final class QuizReminderUITests: XCTestCase {
         let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
         let permission = springboard.alerts.firstMatch
 
-        launchReminderFixture(app, choice: "fresh")
+        // First use remains fully interactive. Complete a real quiz once and
+        // return from its answer before any in-app suggestion appears.
+        launchReminderFixture(app, choice: "fresh", completed: false)
+        let quiz = app.buttons["dailyQuiz"]
+        XCTAssertTrue(quiz.waitForExistence(timeout: 12))
+        XCTAssertFalse(offer.exists)
+        XCTAssertFalse(permission.exists)
+        quiz.tap()
+        app.buttons["quizChoice-AT"].tap()
+        XCTAssertTrue(app.staticTexts["countryTitle"].waitForExistence(timeout: 12))
+        XCTAssertFalse(offer.exists)
+        XCTAssertFalse(permission.exists)
+        app.buttons["Close"].tap()
         XCTAssertTrue(offer.waitForExistence(timeout: 12))
+        XCTAssertFalse(permission.exists)
+        app.buttons["Not now"].tap()
+        XCTAssertFalse(offer.exists)
+        app.terminate()
+        launchReminderFixture(app, choice: "resume")
+        openCompletedStreak(app, expectsOffer: false)
+        XCTAssertFalse(permission.exists)
+
+        app.terminate()
+        launchReminderFixture(app, choice: "fresh")
+        openCompletedStreak(app, expectsOffer: true)
         XCTAssertTrue(app.buttons["No thanks"].isHittable)
         app.buttons["No thanks"].tap()
+        XCTAssertFalse(offer.exists)
+        app.buttons["Done"].tap()
         XCTAssertEqual(openReminderSettings(app).value as? String, "0")
         XCTAssertFalse(permission.exists)
         app.terminate()
         launchReminderFixture(app, choice: "resume")
+        openCompletedStreak(app, expectsOffer: false)
+        app.buttons["Done"].tap()
         XCTAssertEqual(openReminderSettings(app).value as? String, "0")
 
         app.terminate()
         launchReminderFixture(app, choice: "fresh")
-        XCTAssertTrue(offer.waitForExistence(timeout: 12))
+        openCompletedStreak(app, expectsOffer: true)
+        XCTAssertFalse(permission.exists)
         XCTAssertTrue(app.buttons["Remind me"].isHittable)
         app.buttons["Remind me"].tap()
         XCTAssertTrue(permission.waitForExistence(timeout: 12), "Expected iOS to request notification permission.")
@@ -77,6 +107,7 @@ final class QuizReminderUITests: XCTestCase {
         let answer = allow ? permission.buttons["Allow"] : permission.buttons.matching(NSPredicate(format: "label BEGINSWITH[c] 'Don'")).firstMatch
         XCTAssertTrue(answer.isHittable)
         answer.tap()
+        app.buttons["Done"].tap()
         let reminder = openReminderSettings(app)
         XCTAssertEqual(reminder.value as? String, allow ? "1" : "0")
         XCTAssertEqual(app.buttons["Open notification settings"].exists, !allow)
@@ -98,10 +129,26 @@ final class QuizReminderUITests: XCTestCase {
     }
 
     @MainActor
-    private func launchReminderFixture(_ app: XCUIApplication, choice: String) {
+    private func launchReminderFixture(_ app: XCUIApplication, choice: String, completed: Bool = true) {
         app.launchArguments = ["-worldniche-skip-intro", "-worldniche-social-fixture", "quiz",
                                "-worldniche-reading-fixture", "unavailable", "-worldniche-reminder-fixture", choice]
+        if completed { app.launchArguments.append("-worldniche-completed-quiz") }
         app.launch()
+    }
+
+    @MainActor
+    private func openCompletedStreak(_ app: XCUIApplication, expectsOffer: Bool) {
+        let streak = app.buttons.matching(NSPredicate(format: "identifier == 'quizStreak' AND label == '2-day streak'")).firstMatch
+        XCTAssertTrue(streak.waitForExistence(timeout: 12))
+        let offer = app.staticTexts["Daily quiz reminder?"]
+        XCTAssertFalse(offer.exists)
+        streak.tap()
+        XCTAssertTrue(app.staticTexts["Friends leaderboard"].waitForExistence(timeout: 8))
+        if expectsOffer {
+            XCTAssertTrue(offer.waitForExistence(timeout: 12))
+        } else {
+            XCTAssertFalse(offer.waitForExistence(timeout: 1))
+        }
     }
 
     @MainActor

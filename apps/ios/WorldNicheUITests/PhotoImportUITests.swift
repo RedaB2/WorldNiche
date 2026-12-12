@@ -28,6 +28,59 @@ final class PhotoImportUITests: XCTestCase {
         add(item)
     }
 
+    @MainActor func testPassportPhotoAccess() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-worldniche-skip-intro", "-worldniche-journal-fixture", "reading-reset",
+                               "-worldniche-reading-fixture", "ready", "-worldniche-photo-hints", "full"]
+        app.launch()
+        let passport = app.buttons["Passport"].firstMatch
+        XCTAssertTrue(passport.waitForExistence(timeout: 16))
+        if ProcessInfo.processInfo.environment["WORLDNICHE_UI_TEST_DISPLAY_ID"] == "3" {
+            XCTAssertGreaterThan(min(app.frame.width, app.frame.height), 600)
+        }
+        passport.tap()
+        let log = app.buttons["passportLogVisit"]
+        let photos = app.buttons["passportFindVisits"]
+        let visits = app.staticTexts["passportVisits"]
+        let system = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        let year = String(Calendar(identifier: .gregorian).component(.year, from: Date()))
+        for count in [0, 1] {
+            XCTAssertTrue(photos.wait(for: \.isHittable, toEqual: true, timeout: 8))
+            XCTAssertTrue(log.isHittable)
+            XCTAssertEqual(visits.label, String(count))
+            XCTAssertTrue(photos.label.contains("Find visits in Photos"))
+            XCTAssertTrue(log.label.contains("Log visit"))
+            // Wait for the period menu to finish closing before taking the attachment.
+            if count == 1 { XCTAssertTrue(app.buttons["stamp_JP"].waitForExistence(timeout: 5)) }
+            capture(count == 0 ? "Empty Passport" : "Passport filtered by year", app)
+            photos.tap()
+            XCTAssertTrue(app.staticTexts["photoReviewTitle"].waitForExistence(timeout: 6))
+            XCTAssertTrue(app.buttons["scanPhotoCountries"].exists)
+            XCTAssertFalse(app.staticTexts["photoReviewHeading"].exists)
+            XCTAssertFalse(system.alerts.firstMatch.exists)
+            app.buttons["cancelPhotoReview"].tap()
+            XCTAssertTrue(log.wait(for: \.isHittable, toEqual: true, timeout: 6))
+            XCTAssertEqual(visits.label, String(count))
+            if count == 0 {
+                log.tap()
+                app.buttons["pickVisitCountry"].tap()
+                let search = app.searchFields.firstMatch
+                search.tap()
+                search.typeText("Tokyo")
+                app.buttons["countryRow_JP"].tap()
+                app.buttons["visitPrecision"].tap()
+                app.buttons["Year"].tap()
+                app.buttons["saveVisit"].tap()
+                XCTAssertTrue(app.buttons["passportPeriod"].waitForExistence(timeout: 6))
+                app.buttons["passportPeriod"].tap()
+                app.buttons[year].tap()
+            } else {
+                XCTAssertTrue(app.staticTexts[year].exists)
+                XCTAssertTrue(app.buttons["stamp_JP"].exists)
+            }
+        }
+    }
+
     @MainActor func testConfirmOnlySelectedVisitsAndRescan() {
         let app = launch("full")
         XCTAssertFalse(app.buttons["photoCountry_FR"].exists)
