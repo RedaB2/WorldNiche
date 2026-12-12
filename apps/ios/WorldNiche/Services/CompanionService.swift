@@ -134,12 +134,14 @@ final class CompanionService {
                 if let index = self.messages.firstIndex(where: { $0.id == answerID }),
                    self.messages[index].text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                     self.messages.remove(at: index)
+                    Telemetry.shared.failure(.companion, kind: .invalidResponse)
                     self.errorMessage = "The companion didn’t return an answer. Try a shorter question or open a source below."
                 }
             } catch {
                 guard self.requestID == token, !Task.isCancelled else { return }
                 // A failed or refused stream must not leave an incomplete answer presented as fact.
                 self.messages.removeAll(where: { $0.id == answerID })
+                Telemetry.shared.failure(.companion, kind: .unavailable)
                 self.errorMessage = Self.explanation(for: error)
                 self.refreshAvailability()
             }

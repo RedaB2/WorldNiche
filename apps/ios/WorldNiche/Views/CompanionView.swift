@@ -296,6 +296,7 @@ struct CompanionView: View {
                     .contentShape(Rectangle())
                 }
                 .accessibilityIdentifier(source.id)
+                .recordLinkTap(.sourceTapped)
             }
         }
         .padding(.top, 2)
@@ -335,6 +336,7 @@ struct CompanionView: View {
 
     private func send(_ text: String) {
         if companion.send(text, country: country, fact: fact, music: music) {
+            Telemetry.shared.record(.companionSubmitted)
             question = ""
             composerFocused = false
         }

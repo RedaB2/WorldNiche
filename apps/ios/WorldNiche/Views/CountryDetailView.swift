@@ -1,5 +1,15 @@
 import SwiftUI
 
+extension View {
+    /// Keep the native Link action and never inspect its destination.
+    func recordLinkTap(_ event: AnalyticsEvent) -> some View {
+        environment(\.openURL, OpenURLAction { _ in
+            Telemetry.shared.record(event)
+            return .systemAction
+        })
+    }
+}
+
 struct CountryDetailView: View {
     let country: Country
     @Environment(\.dismiss) private var dismiss
@@ -9,6 +19,7 @@ struct CountryDetailView: View {
     @Environment(\.scenePhase) private var scenePhase
     @EnvironmentObject private var factCatalog: HistoricalFactCatalog
     @State private var currentProgress = CountryReadingProgress()
+    @State private var hasAppeared = false
     @State private var scrollPhase = ScrollPhase.idle
     @State private var bottomPull = false
     @State private var showsGlobe = true
@@ -33,7 +44,9 @@ struct CountryDetailView: View {
                         explored: isExplored, pulling: bottomPull && scrollPhase == .interacting,
                         onComplete: {
                             saveReadingProgress()
-                            journal.completeExploration(country)
+                            if journal.completeExploration(country) {
+                                Telemetry.shared.record(.explorationCompleted)
+                            }
                         })
                 }
                 .padding(24)
@@ -82,6 +95,7 @@ struct CountryDetailView: View {
                 ToolbarItemGroup(placement: .topBarTrailing) {
                     Button.haptic(journal.savedIDs.contains(country.id) ? "Unsave country" : "Save country", systemImage: journal.savedIDs.contains(country.id) ? "bookmark.fill" : "bookmark") {
                         journal.toggleSaved(country)
+                        Telemetry.shared.record(journal.savedIDs.contains(country.id) ? .bookmarkAdded : .bookmarkRemoved)
                     }.labelStyle(.iconOnly).accessibilityIdentifier("saveCountry")
                     ShareLink(item: shareText) {
                         Label("Share", systemImage: "square.and.arrow.up")
@@ -89,7 +103,10 @@ struct CountryDetailView: View {
                 }
             }
             .safeAreaInset(edge: .bottom) {
-                Button.haptic { showCompanion = true } label: {
+                Button.haptic {
+                    Telemetry.shared.record(.companionOpened)
+                    showCompanion = true
+                } label: {
                     HStack {
                         Image(systemName: "sparkle")
                         Text("Curious? Ask Niche").fontWeight(.medium)
@@ -109,7 +126,12 @@ struct CountryDetailView: View {
                 CompanionView(country: country, fact: displayedFact, music: music)
                     .id(displayedFact)
             }
-            .onAppear { journal.selectFact(for: country, from: facts) }
+            .onAppear {
+                journal.selectFact(for: country, from: facts)
+                guard !hasAppeared else { return }
+                hasAppeared = true
+                Telemetry.shared.record(.countryOpened)
+            }
             .onChange(of: facts) { _, updated in journal.selectFact(for: country, from: updated) }
             .onChange(of: journal.snapshot.deviceId) {
                 showCompanion = false
@@ -177,6 +199,7 @@ struct CountryDetailView: View {
                 }
                 .accessibilityLabel("Historical source, \(fact.sourceName)")
                 .accessibilityIdentifier("historicalFactSource")
+                .recordLinkTap(.sourceTapped)
                 if facts.count > 1, let index = facts.firstIndex(of: fact) {
                     HStack {
                         Text("Fact \(index + 1) of \(facts.count)")
@@ -184,6 +207,7 @@ struct CountryDetailView: View {
                             .accessibilityIdentifier("historicalFactPosition")
                         Spacer()
                         Button.haptic("Next fact", systemImage: "arrow.right") {
+                            Telemetry.shared.record(.factAdvanced)
                             journal.selectFact(for: country, from: facts, advance: true)
                         }
                         .scaledFont(size: 13, weight: .medium)
@@ -219,6 +243,14 @@ struct CountryDetailView: View {
         musicLoading = true
         let result = await Self.feedService.fetchMusic(for: country, forceRefresh: forceRefresh)
         if !Task.isCancelled && musicRequestID == requestID {
+            if result.failure != music?.failure {
+                switch result.failure {
+                case .unavailable: Telemetry.shared.failure(.musicLoad, kind: .unavailable)
+                case .network: Telemetry.shared.failure(.musicLoad, kind: .network)
+                case .invalidResponse: Telemetry.shared.failure(.musicLoad, kind: .invalidResponse)
+                case .cancelled, nil: break
+                }
+            }
             music = result
             musicLoading = false
         }
@@ -243,6 +275,7 @@ struct CountryDetailView: View {
             Link(country.overviewSourceName, destination: country.overviewSourceURL)
                 .scaledFont(size: 13, weight: .medium)
                 .accessibilityIdentifier("countryOverviewSource")
+                .recordLinkTap(.sourceTapped)
             if let label = country.populationLabel {
                 Link(destination: country.populationSourceURL) {
                     Label(label, systemImage: "person.2")
@@ -250,6 +283,7 @@ struct CountryDetailView: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 .accessibilityIdentifier("countryPopulation")
+                .recordLinkTap(.sourceTapped)
             }
             countryLocation
             Rectangle().fill(Palette.line).frame(height: 1).padding(.top, 8)
@@ -331,6 +365,7 @@ struct CountryDetailView: View {
                             }.padding(.vertical, 10)
                         }
                         .accessibilityIdentifier("musicTrack-\(index)")
+                        .recordLinkTap(.musicTapped)
                         if index < min(music.items.count, 5) - 1 { Divider().overlay(Palette.line) }
                     }
                 }
@@ -341,12 +376,14 @@ struct CountryDetailView: View {
                         .scaledFont(size: 12).foregroundStyle(Palette.muted)
                     Link("Data by Tuneping", destination: URL(string: "https://tuneping.com")!)
                         .scaledFont(size: 13, weight: .medium)
+                        .recordLinkTap(.sourceTapped)
                 }
                 updatedLabel(music.fetchedAt)
             } else if musicLoading {
                 loadingRow("Finding the local soundtrack…").accessibilityIdentifier("musicLoading")
             } else {
                 unavailable(music?.unavailable ?? "A chart isn’t available for this country right now.", retryID: "retryMusic") {
+                    Telemetry.shared.record(.musicRetried)
                     musicRefreshID += 1
                 }
             }

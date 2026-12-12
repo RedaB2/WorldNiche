@@ -72,6 +72,9 @@ final class DailyQuizUITests: XCTestCase {
 
     @MainActor
     private func launchReminderFixture(_ app: XCUIApplication, choice: String) {
+        // Avoid mirroring every accessibility lookup to the Xcode console across
+        // five app launches. Keep the simulator log and XCTest diagnostics.
+        app.launchEnvironment["OS_ACTIVITY_DT_MODE"] = "NO"
         app.launchArguments = ["-worldniche-skip-intro", "-worldniche-social-fixture", "quiz",
                                "-worldniche-reading-fixture", "unavailable", "-worldniche-reminder-fixture", choice]
         app.launch()
@@ -86,8 +89,9 @@ final class DailyQuizUITests: XCTestCase {
         let settings = app.buttons["profileSettings"]
         XCTAssertTrue(settings.waitForExistence(timeout: 10))
         settings.tap()
-        let reminder = app.switches["Daily quiz reminder"].firstMatch
+        let reminder = app.switches["quizReminderToggle"]
         XCTAssertTrue(reminder.waitForExistence(timeout: 8))
+        XCTAssertEqual(reminder.label, "Daily quiz reminder")
         return reminder
     }
 

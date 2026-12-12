@@ -181,6 +181,7 @@ private final class RaceProtocol: URLProtocol, @unchecked Sendable {
             mock.configure(mode)
             let service = DiscoveryFeedService(session: session)
             let result = await service.fetchMusic(for: country)
+            precondition(result.failure == nil, "Report only failures that persist after retries")
             precondition(result.items.map(\.id) == (1...5).map(String.init))
             precondition(result.items.allSatisfy { $0.provider == .appleMusic && $0.radioSample == nil })
             let paths = mock.requests.map(\.path)
@@ -195,6 +196,11 @@ private final class RaceProtocol: URLProtocol, @unchecked Sendable {
             mock.configure(mode)
             let failed = await DiscoveryFeedService(session: session).fetchMusic(for: country)
             precondition(failed.items.isEmpty && failed.unavailable != nil)
+            switch mode {
+            case .appleDown: precondition(failed.failure == .unavailable)
+            case .offline: precondition(failed.failure == .network)
+            default: precondition(failed.failure == .invalidResponse)
+            }
             precondition(mock.requests.count == (mode == .appleDown ? 3 : 1))
             precondition(mock.requests.allSatisfy { $0.host == "rss.marketingtools.apple.com" })
         }
@@ -204,6 +210,7 @@ private final class RaceProtocol: URLProtocol, @unchecked Sendable {
         for _ in 0..<1000 where mock.requests.isEmpty { try? await Task.sleep(for: .milliseconds(1)) }
         task.cancel()
         let cancelled = await task.value
+        precondition(cancelled.failure == .cancelled)
         precondition(cancelled.items.isEmpty && mock.requests.count == 1)
         mock.configure(.success)
         let recovered = await service.fetchMusic(for: country)
@@ -217,6 +224,7 @@ private final class RaceProtocol: URLProtocol, @unchecked Sendable {
             let country = mode == .success ? unlisted : listed
             let service = DiscoveryFeedService(session: session)
             let chart = await service.fetchMusic(for: country)
+            precondition(chart.failure == nil)
             precondition(chart.unavailable == nil && chart.items.map(\.title) == (1...3).map { "Radio Song \($0)" })
             precondition(chart.items.allSatisfy { $0.provider == .tuneping && $0.url.host == "musicbrainz.org" })
             precondition(chart.items.first?.url.lastPathComponent == "00000000-0000-0000-0000-000000000001")
@@ -231,6 +239,7 @@ private final class RaceProtocol: URLProtocol, @unchecked Sendable {
             mock.configure(mode)
             let service = DiscoveryFeedService(session: session)
             let failed = await service.fetchMusic(for: unlisted)
+            precondition(failed.failure == (mode == .offline ? .network : .invalidResponse))
             precondition(failed.items.isEmpty && failed.unavailable != nil && mock.requests.count == 1)
             mock.configure(.success)
             let recovered = await service.fetchMusic(for: unlisted)
@@ -239,6 +248,7 @@ private final class RaceProtocol: URLProtocol, @unchecked Sendable {
         mock.configure(.radioEmpty)
         let service = DiscoveryFeedService(session: session)
         let empty = await service.fetchMusic(for: unlisted)
+        precondition(empty.failure == nil, "An empty chart is a valid response")
         precondition(empty.items.isEmpty && empty.unavailable?.contains("No local music chart") == true)
         _ = await service.fetchMusic(for: unlisted)
         precondition(mock.requests.count == 1)

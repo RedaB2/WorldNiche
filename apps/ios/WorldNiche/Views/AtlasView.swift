@@ -34,7 +34,10 @@ struct AtlasView: View {
                     ScrollView(.horizontal) {
                         HStack(spacing: 8) {
                             ForEach(regions, id: \.self) { item in
-                                Button.haptic { region = item } label: {
+                                Button.haptic {
+                                    if region != item { Telemetry.shared.record(.atlasFiltered) }
+                                    region = item
+                                } label: {
                                     Text(item).scaledFont(size: 12, weight: .medium)
                                         .padding(.horizontal, 16).padding(.vertical, 10)
                                         .frame(minHeight: 44)
@@ -50,6 +53,7 @@ struct AtlasView: View {
                         LazyVStack(spacing: 0) {
                             ForEach(countries) { country in
                                 Button.haptic {
+                                    Telemetry.shared.record(.atlasSelected)
                                     searchFocused = false
                                     detail = country
                                 } label: { CountryRow(country: country) }.buttonStyle(.plain)
@@ -64,6 +68,9 @@ struct AtlasView: View {
             .navigationBarTitleDisplayMode(.inline)
             .searchable(text: $search, prompt: "A country or a capital")
             .searchFocused($searchFocused)
+            .onChange(of: search.isEmpty) { _, empty in
+                if !empty { Telemetry.shared.record(.atlasSearched) }
+            }
             .sheet(item: $detail) { CountryDetailView(country: $0) }
         }
     }
@@ -115,7 +122,10 @@ struct JournalView: View {
                     ProgressView(value: Double(journal.visitedIDs.count), total: 195).tint(Palette.clay)
                     if social.isSignedIn {
                         if social.journalSyncFailed {
-                            Button.haptic("Your changes are saved on this device. Retry sync") { Task { await social.synchronizeExploration() } }
+                            Button.haptic("Your changes are saved on this device. Retry sync") {
+                                Telemetry.shared.record(.journalSyncRetried)
+                                Task { await social.synchronizeExploration() }
+                            }
                                 .font(.footnote).accessibilityIdentifier("retryJournalSync")
                         } else {
                             Text(social.isSyncingJournal || journal.hasPendingChanges ? "Saved on this device. Syncing your journal…" : "Your journal is synced. Notes are just for you.")
@@ -142,7 +152,10 @@ struct JournalView: View {
                         LazyVStack(spacing: 0) {
                             ForEach(countries) { country in
                                 VStack(spacing: 0) {
-                                    Button.haptic { detail = country } label: { CountryRow(country: country) }.buttonStyle(.plain)
+                                    Button.haptic {
+                                        Telemetry.shared.record(.journalSelected)
+                                        detail = country
+                                    } label: { CountryRow(country: country) }.buttonStyle(.plain)
                                     if showSaved || !journal.note(for: country.id).isEmpty {
                                         Button.haptic { noteCountry = country } label: {
                                             HStack(alignment: .top, spacing: 10) {
@@ -214,13 +227,19 @@ struct JournalNoteView: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button.haptic("Cancel") { dismiss() }.accessibilityIdentifier("cancelJournalNote") }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button.haptic("Save") { journal.saveNote(draft, for: country); dismiss() }
+                    Button.haptic("Save") {
+                        let previous = journal.note(for: country.id)
+                        journal.saveNote(draft, for: country)
+                        if previous != journal.note(for: country.id) { Telemetry.shared.record(.noteSaved) }
+                        dismiss()
+                    }
                         .accessibilityIdentifier("saveJournalNote")
                 }
                 ToolbarItemGroup(placement: .keyboard) { Spacer(); Button.haptic("Done") { focused = false } }
             }
             .onAppear {
                 guard !loaded else { return }
+                Telemetry.shared.record(.noteOpened)
                 draft = journal.note(for: country.id)
                 loaded = true
             }
@@ -245,7 +264,7 @@ struct AboutView: View {
                     Text("A world of perspectives").scaledFont(size: 24, design: .serif)
                     Text("The atlas includes 193 UN member states plus Palestine and the Holy See. Borders follow Natural Earth’s cartographic dataset and aren’t a statement of political recognition.")
                     Text("Built for curiosity, with privacy").scaledFont(size: 24, design: .serif)
-                    Text("Guest journals stay on this device. With an account, saved countries, private notes and exploration history sync to your account. Friends only see explored countries when sharing is enabled. Sharing starts on for new accounts and can be turned off in Settings. Ask Niche uses Apple Intelligence on supported devices. Apple and Tuneping receive requests for country music charts. No analytics SDK or location permission. Profile settings include privacy details, export and deletion controls.")
+                    Text("Guest journals stay on this device. With an account, saved countries, private notes and exploration history sync to your account. Friends only see explored countries when sharing is enabled. Sharing starts on for new accounts and can be turned off in Settings. Ask Niche uses Apple Intelligence on supported devices. Apple and Tuneping receive requests for country music charts. WorldNiche doesn’t request your location. Optional analytics and crash reports are off by default. Profile settings include privacy details, export and deletion controls.")
                     Text("Sources & credits").scaledFont(size: 24, design: .serif)
                     Link("Natural Earth · public-domain map data", destination: URL(string: "https://www.naturalearthdata.com/about/terms-of-use/")!)
                     Link("Country data · mledoze/countries · ODbL", destination: URL(string: "https://github.com/mledoze/countries")!)
