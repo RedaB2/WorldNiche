@@ -27,6 +27,27 @@ final class TravelUITests: XCTestCase {
         add(image)
     }
 
+    @MainActor func testEmptyJournalAllowsManualVisitWhenTravelSyncIsUnavailable() {
+        let app = launch("legacy-travel", account: true)
+        tap(app.buttons["Journal"].firstMatch)
+        let refresh = app.buttons["refreshTravel"]
+        XCTAssertTrue(refresh.waitForExistence(timeout: 6))
+        tap(refresh)
+        XCTAssertTrue(refresh.waitForExistence(timeout: 6))
+        // The fixture returns a missing RPC after half a second. A remount must not start another pull.
+        XCTAssertFalse(refresh.waitForNonExistence(timeout: 1.5))
+        XCTAssertTrue(app.staticTexts["Where have you been?"].exists)
+        tap(app.buttons["journalLogVisit"])
+        tap(app.buttons["pickVisitCountry"])
+        let search = app.searchFields.firstMatch
+        tap(search)
+        search.typeText("Tokyo")
+        tap(app.buttons["countryRow_JP"])
+        tap(app.buttons["saveVisit"])
+        XCTAssertTrue(app.buttons["editVisit_JP"].waitForExistence(timeout: 6))
+        XCTAssertTrue(app.staticTexts["Your changes are saved on this device. Try syncing again when connected."].waitForExistence(timeout: 6))
+    }
+
     @MainActor func testPassportCountsRepeatVisitsAndUnknownDates() {
         let app = launch()
         tap(app.buttons["Passport"].firstMatch)

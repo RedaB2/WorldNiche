@@ -1351,6 +1351,48 @@ private final class CheckSuite {
         await store.clearLocalData()
     }
 
+    func profileSharingCompatibility() async {
+        let ensure = "/rest/v1/rpc/ensure_private_account"
+        let update = "/rest/v1/rpc/update_my_profile"
+        fixture.reset(sharing: true)
+        let defaults = isolatedDefaults()
+        let service = api(vault: MemoryVault(savedSession()))
+        let store = SocialStore(journal: DiscoveryJournal(defaults: defaults), defaults: defaults,
+                                configuration: configuration, api: service)
+        await store.refresh()
+        fixture.clearRequests()
+        fixture.fail(ensure, statuses: [404], code: "PGRST202")
+        await store.saveProfile(name: "Unsent", avatar: "leaf", sharing: nil, removePhoto: true, automaticChecks: true)
+        check(fixture.observed().map(\.path) == [ensure] && store.errorMessage != nil &&
+              store.profile?.shareExploration == true && store.profile?.automaticProfileChecksEnabled == false,
+              "A legacy service receives no profile, consent or photo edits when sharing was left unchanged")
+
+        fixture.clearRequests()
+        await store.saveProfile(name: "Mira", avatar: "globe", sharing: false)
+        check(fixture.observed(ensure).isEmpty && fixture.observed(update).first?.json()["p_share_exploration"] as? Bool == false &&
+              store.profile?.shareExploration == false, "An explicit opt-out still works on the older service")
+
+        fixture.clearRequests()
+        fixture.respond(ensure, data: try! JSONEncoder().encode(userB))
+        await store.saveProfile(name: "Unsent", avatar: "leaf", sharing: nil)
+        check(fixture.observed().map(\.path) == [ensure] && store.errorMessage != nil,
+              "An account response for a different owner cannot authorize a profile edit")
+
+        fixture.reset()
+        responseGate.arm(ensure)
+        let edit = Task { await store.saveProfile(name: "Unsent", avatar: "leaf", sharing: nil, automaticChecks: true) }
+        guard await waitForHeldResponse() else {
+            responseGate.release(); edit.cancel(); check(false, "Expected a pending account check"); return
+        }
+        fixture.switchAccount(to: userB)
+        _ = try? await service.signInWithApple(identityToken: appleIdentityToken, nonce: appleNonce)
+        responseGate.release()
+        await edit.value
+        check(await service.currentUserID() == userB && fixture.observed(update).isEmpty &&
+              fixture.observed("/rest/v1/rpc/set_profile_check_consent").isEmpty,
+              "An account change during verification cancels the entire edit")
+    }
+
     func sharingAndDeletion() async {
         fixture.reset()
         let defaults = isolatedDefaults()
@@ -2690,6 +2732,7 @@ private final class CheckSuite {
         await suite.privateTravelRecovery()
         await suite.independentRankingRefresh()
         await suite.travelSessionExpiry()
+        await suite.profileSharingCompatibility()
         await suite.sharingAndDeletion()
         await suite.deletionAuthExpiry()
         await suite.deletionConfirmationRetry()

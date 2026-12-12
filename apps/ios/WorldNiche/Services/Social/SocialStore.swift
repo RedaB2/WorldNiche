@@ -265,7 +265,7 @@ final class SocialStore {
 
     func saveProfile(name: String, avatar: String, sharing: Bool?, photoData: Data? = nil,
                      removePhoto: Bool = false, automaticChecks: Bool? = nil) async {
-        guard activeOwner != nil, let api, beginMutation() else { return }
+        guard let owner = activeOwner, let api, beginMutation() else { return }
         let current = generation
         defer { isBusy = false }
         let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -274,7 +274,14 @@ final class SocialStore {
               Self.avatars.contains(avatar) else { record(SocialError.invalidName); return }
         if let photoData, !AvatarPhotoReference.isValidJPEG(photoData) { record(SocialError.invalidPhoto); return }
         do {
-            let hadProfile = profile?.id == localOwnerID && profile != nil
+            // The migration adding ensure_private_account also makes a null
+            // sharing choice preserve the server value. Older servers clear it.
+            // Check before saving any part of the edit, including consent.
+            if sharing == nil {
+                try await api.ensurePrivateAccount(owner: owner)
+                guard current == generation, activeOwner == owner, !Task.isCancelled else { return }
+            }
+            let hadProfile = profile?.id == owner
             if let automaticChecks, hadProfile {
                 let consent = try await api.setProfileCheckConsent(enabled: automaticChecks)
                 guard current == generation, consent.id == activeOwner else { throw SocialError.invalidResponse }
@@ -307,7 +314,10 @@ final class SocialStore {
             profileCheckFailed = false
             if isSignedIn && !pendingProfileSetup { await synchronizeExploration() }
             resumeProfileCheckIfNeeded()
-        } catch { record(error, operation: .profileSave) }
+        } catch {
+            guard current == generation, activeOwner == owner, !Task.isCancelled else { return }
+            record(error, operation: .profileSave)
+        }
     }
 
     /// Setup is unfinished until every selected field and the first privacy

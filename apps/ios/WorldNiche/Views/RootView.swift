@@ -33,6 +33,10 @@ struct RootView: View {
                 }
                 .tabBarMinimizeBehavior(.onScrollDown)
                 .id(notificationNavigationID)
+                .task(id: selectedTab) {
+                    // A failed first sync remounts the empty journal. Refresh on tab entry only.
+                    if selectedTab == .journal { await social.syncTravel() }
+                }
                 .onChange(of: selectedTab, initial: true) { _, tab in
                     switch tab {
                     case .discover: Telemetry.shared.record(.discoverOpened)
