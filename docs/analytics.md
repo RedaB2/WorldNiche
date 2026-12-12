@@ -65,7 +65,7 @@ The currently published policies and App Store answers predate this integration.
    ```
 
 3. Inspect the archive privately. The configuration file itself must be absent from resources. Only the three public settings belong in the Release plist. Debug and simulator builds reject remote collection, even with populated settings. Do not install a production-configured Release on a developer device. TestFlight and App Store distributions of the same binary share its settings. Keep test and production builds, tokens and projects separate.
-4. Before a real rollout, use an authorized isolated project and synthetic device build to verify opt-in, offline relaunch, identity changes, payload, opt-out, hosted crash symbols and dashboard totals against the console. Confirm dashboard access fails after disabling the owner key. Obtain explicit owner approval before release. To stop collection in the next build, remove the settings. For installed builds disable ingestion for the project in PostHog as an authorized incident response.
+4. Before a real rollout, use an authorized isolated project and synthetic device build to verify opt-in, offline relaunch, identity changes, payload, opt-out and hosted crash symbols. Compare the private QA charts with the provider's event list. Confirm the production charts and Mac dashboard exclude QA activity and that live refresh fails after disabling the owner key. Obtain explicit owner approval before release. To stop collection in the next build, remove the settings. For installed builds disable ingestion for the project in PostHog as an authorized incident response.
 
 ## Verification
 

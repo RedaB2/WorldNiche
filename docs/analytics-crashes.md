@@ -21,7 +21,7 @@ The local check verifies four approved events, a simulated HTTP 503, a native cr
 
 Release builds generate dSYMs. Builds and CI do not upload them. Keep the exact archive private and retained for each supported build. A dSYM can reveal function names, source paths and line numbers even without source snippets.
 
-1. For an authorized upload, use [PostHog's hog CLI](https://posthog.com/docs/cli) in a private working directory such as `.local/symbols`. Run `hog auth login` there since login can write local project settings. The owner verifies the code, chooses the private project and grants only the needed error tracking write scope. Verify the region and project with `hog auth status`. Keep dashboard read credentials separate.
+1. For an authorized upload, use [PostHog's hog CLI](https://posthog.com/docs/cli) in a private working directory such as `.local/symbols`. Prefer an expiring project-restricted credential with just `error_tracking:write`, supplied through a local secret manager. For device authorization, run `hog auth login` there since login can write local project settings. The owner verifies the code, chooses the private project and reviews the entire grant before approving. The default CLI login can request many more permissions than symbol upload needs. Verify the region and project with `hog auth status`. Keep dashboard read credentials separate.
 2. Set `archive` to the absolute path of the approved `.xcarchive`. Read the values from the shipped bundle and check both UUID lists locally.
 
    ```sh
