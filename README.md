@@ -1,40 +1,55 @@
-<h1 align="center"><img src="apps/web/landing-site/assets/app-icon.png" width="44" alt="" /> WorldNiche</h1>
+<picture>
+  <source media="(max-width: 600px)" srcset="docs/images/worldniche/cover-mobile.webp">
+  <img src="docs/images/worldniche/cover.webp" width="100%" alt="WorldNiche. A little more world, every day. Preview of Morocco on the globe and a travel journal from Essaouira.">
+</picture>
 
-<p align="center">A little more world, every day.</p>
-<p align="center">Available now on the App Store.</p>
 <p align="center">
-  <a href="https://apps.apple.com/app/id6824807927"><img src="apps/web/landing-site/assets/download-on-the-app-store.svg" width="144" height="48" alt="Download on the App Store" /></a>
-</p>
-<p align="center">
-  <a href="https://worldniche.app">Take a look</a> ·
+  <a href="https://worldniche.app">worldniche.app</a> ·
+  <a href="https://apps.apple.com/app/id6824807927">App Store</a> ·
   <a href="https://github.com/RedaB2/WorldNiche/releases">Releases</a>
 </p>
 
-<p align="center">
-  <img src="marketing/app-store/1.0/en-US/iphone/screenshots/01-globe.png" width="30%" alt="Spin the globe and discover somewhere new" />
-  <img src="marketing/app-store/1.0/en-US/iphone/screenshots/02-local-lens.png" width="30%" alt="Local culture, small discoveries and source credits" />
-  <img src="marketing/app-store/1.0/en-US/iphone/screenshots/05-friends.png" width="30%" alt="Explore the world with friends" />
-</p>
+**WorldNiche** lets you explore 195 countries through stories, music and a daily capitals quiz on iPhone and iPhone Duo (iOS 26+).
 
-### A small reason to get curious
+[App Store version 1.1.1](https://github.com/RedaB2/WorldNiche/tree/v1.1.1) supports guest exploration. **These screens preview the unreleased app on `main`.** It requires Sign in with Apple and adds a travel journal, Passport and postcards.
 
-I was on a drive with friends, talking about different countries, when one came up and I realized I knew almost nothing about its culture. So much happens there, from business to music, and I had nothing to add. I felt embarrassed. WorldNiche is my way of forcing myself to learn a little about cultures around the world, one discovery at a time.
+## A postcard from Essaouira
 
-Living in LA, it feels like everyone wants to be niche. Knowing about the world shouldn't be niche, but the little things inside each culture can be. That's where the name comes from.
+[Which country has Rabat as its capital?](docs/images/worldniche/quiz.webp) The globe turns to [Morocco](docs/images/worldniche/country.webp). Read how one earthen wall surrounded the whole village of Ait-Ben-Haddou, then open the UNESCO source.
 
-### Under the globe
+Country readings work offline. Music loads separately from Apple Music charts or, where available, Tuneping’s local radio charts.
 
-| Piece | What's behind it |
-| --- | --- |
-| iOS app | Swift 6, SwiftUI, SceneKit globe, native Sign in with Apple |
-| Accounts, friends & journals | Supabase Auth, PostgreSQL with row-level security, private Storage |
-| Music & culture | Short histories and dated populations, remotely updated reviewed facts, Apple Music charts and Tuneping radio charts |
-| AI | Apple Foundation Models on-device; OpenAI for backend profile moderation |
-| Website | HTML, CSS and JavaScript, hosted on Vercel with automatic deployments from `main` |
-| Checks | GitHub Actions, Swift/XCTest, Node tests and isolated PostgreSQL tests |
+Exploring Morocco leaves your Passport unchanged. To add a stamp, choose **Log visit** after a trip to Essaouira or confirm a suggestion in **Find visits in Photos**. The scan runs on your device without uploading photos.
 
-One repo: [`apps/ios`](apps/ios) · [`apps/web`](apps/web) · [`backend`](backend) · [`screenshots & media`](marketing/app-store)
+<img src="docs/images/worldniche/duo-passport.webp" width="100%" alt="Passport on an unfolded iPhone Duo. A map of six countries sits beside six stamps. Two trips to France bring the total to seven visits.">
 
-WorldNiche is available now on the [App Store](https://apps.apple.com/app/id6824807927).
+Your [journal](docs/images/worldniche/duo-journal.webp), attached photos and [country ranking](docs/images/worldniche/ranking.webp) sync privately with your account. Choose a photo and a greeting to make a [postcard](docs/images/worldniche/postcard.webp).
 
-Working on it? Start with the [single workspace](docs/local-workspace.md), [handoff](docs/handoff.md), [deployment map](docs/deployment.md) and [architecture](docs/architecture.md).
+A friend profile is optional. Exploration sharing starts off for new accounts. Friends never see your bookmarks or notes.
+
+<details>
+<summary>Why WorldNiche?</summary>
+
+On a drive with friends, we started talking about a country whose culture I knew almost nothing about. I built WorldNiche to change that, a little each day. In LA, it feels like everyone wants to be niche. Knowing about the world shouldn’t be.
+
+</details>
+
+## Working on WorldNiche
+
+Open [WorldNiche.xcodeproj](apps/ios/WorldNiche.xcodeproj) in Xcode 27 and select the **WorldNiche** scheme. The checked-in configuration stops at sign-in. [Simulator tests](apps/ios/WorldNicheUITests) use synthetic accounts.
+
+- [iOS](apps/ios) uses Swift 6, SwiftUI and SceneKit. [Country readings](apps/ios/WorldNiche/Resources) ship with the app. Ask Niche runs locally on devices that support Apple Intelligence.
+- [Web](apps/web) serves the site, invitations and fact updates. Merges to `main` publish through Vercel.
+- [Backend](backend) uses Supabase Auth, PostgreSQL row-level security and private Storage. OpenAI supports [profile moderation](docs/moderation.md). The [travel and account migrations](docs/travel.md#local-setup) and iOS release are separate deployment steps.
+
+Install Python 3 and Gitleaks, then enable the commit guard and run the local checks.
+
+```sh
+git config core.hooksPath .githooks
+bash scripts/check.sh private
+bash scripts/check.sh assets
+```
+
+Run the relevant [check suites](scripts/check.sh) for code changes. Test native UI changes on a phone and an unfolded Duo.
+
+[Local setup](docs/local-workspace.md) · [Architecture](docs/architecture.md) · [Handoff](docs/handoff.md) · [Deployment](docs/deployment.md) · [Listing assets](marketing/app-store)
