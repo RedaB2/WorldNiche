@@ -14,7 +14,9 @@ enum SocialUITestFixture {
             guard let defaults = UserDefaults(suiteName: suite) else { return nil }
             switch arguments[index + 1] {
             case "fresh": defaults.removePersistentDomain(forName: suite)
-            case "off": defaults.set(false, forKey: "niche.reminder.enabled")
+            case "off":
+                defaults.removePersistentDomain(forName: suite)
+                defaults.set(false, forKey: "niche.reminder.enabled")
             case "resume": break
             default: preconditionFailure("Unknown reminder fixture")
             }
@@ -31,7 +33,7 @@ enum SocialUITestFixture {
         let arguments = ProcessInfo.processInfo.arguments
         if let index = arguments.firstIndex(of: "-worldniche-journal-fixture"), arguments.indices.contains(index + 1),
            let defaults = UserDefaults(suiteName: "io.worldniche.app.journal-ui-fixture") {
-            if ["reset", "marketing", "reading-reset"].contains(arguments[index + 1]) {
+            if ["reset", "marketing", "reading-reset", "travel"].contains(arguments[index + 1]) {
                 defaults.removePersistentDomain(forName: "io.worldniche.app.journal-ui-fixture")
             }
             let journal = DiscoveryJournal(defaults: defaults)
@@ -40,16 +42,21 @@ enum SocialUITestFixture {
                 journal.toggleSaved(country)
             }
             if arguments[index + 1] == "marketing" { seedMarketingJournal(journal) }
-            return (journal, SocialStore(journal: journal, defaults: defaults, configuration: nil))
+            let social = SocialStore(journal: journal, defaults: defaults, configuration: nil)
+            if arguments[index + 1] == "travel" { seedTravel(social.travel) }
+            return (journal, social)
         }
         guard let index = arguments.firstIndex(of: "-worldniche-social-fixture"), arguments.indices.contains(index + 1),
-              ["approval", "retry", "manual", "friend", "photo", "signup", "signup-photo-failure", "existing-private", "marketing", "quiz"].contains(arguments[index + 1]) else { return nil }
+              ["approval", "retry", "manual", "friend", "photo", "signup", "signup-photo-failure", "existing-private",
+               "marketing", "quiz", "ranking", "ranking-cache", "ranking-restore"].contains(arguments[index + 1]) else { return nil }
         let mode = arguments[index + 1]
-        let suite = "io.worldniche.app.simulator-ui-fixture"
+        let suite = mode.hasPrefix("ranking") ? "io.worldniche.app.ranking-ui-fixture" : "io.worldniche.app.simulator-ui-fixture"
         guard let defaults = UserDefaults(suiteName: suite) else { return nil }
-        defaults.removePersistentDomain(forName: suite)
+        if mode != "ranking-cache" { defaults.removePersistentDomain(forName: suite) }
         let journal = DiscoveryJournal(defaults: defaults)
-        if mode == "quiz" { defaults.set(SocialUIResponses.owner.uuidString, forKey: "niche.localOwnerID") }
+        if mode == "quiz" || mode.hasPrefix("ranking") {
+            defaults.set(SocialUIResponses.owner.uuidString, forKey: "niche.localOwnerID")
+        }
         if mode == "marketing" {
             defaults.set(SocialUIResponses.owner.uuidString, forKey: "niche.localOwnerID")
             seedMarketingJournal(journal)
@@ -64,6 +71,45 @@ enum SocialUITestFixture {
         let api = SocialAPI(configuration: configuration, transport: URLSession(configuration: transport), vault: SocialUIVault())
         return (journal, SocialStore(journal: journal, defaults: defaults, configuration: configuration, api: api,
                                      quizClock: { mode == "quiz" ? Date(timeIntervalSince1970: 1795608000) : Date() }))
+    }
+
+    private static func seedTravel(_ travel: TravelStore) {
+        let visits = [
+            TravelVisit(countryId: "JP", year: 2026, month: 5, day: 8, durationDays: 6, rating: 5, budget: 2,
+                        styles: ["Food", "Art"], memory: "Kyoto at sunrise, then breakfast at the market.", city: "Kyoto"),
+            TravelVisit(countryId: "MA", year: 2026, month: 2, durationDays: 4, rating: 5, budget: 1,
+                        styles: ["Music"], memory: "An evening of Gnawa by the harbor.", city: "Essaouira"),
+            TravelVisit(countryId: "FR", year: 2025, month: 11, day: 13, durationDays: 3, styles: ["Food"], city: "Lyon"),
+            TravelVisit(countryId: "BR", year: 2025, month: 7, durationDays: 8, rating: 4, styles: ["Music"]),
+            TravelVisit(countryId: "FR", year: 2025, month: 3, durationDays: 7, city: "Paris"),
+            TravelVisit(countryId: "US", year: 2023, durationDays: 9, styles: ["Cities"], city: "Boston"),
+            TravelVisit(countryId: "NZ")
+        ]
+        for visit in visits { _ = travel.save(visit) }
+        travel.rankCountries(["JP", "FR"])
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        for (index, visit) in visits.prefix(2).enumerated() {
+            let image = UIGraphicsImageRenderer(size: CGSize(width: 900, height: 560), format: format).image { context in
+                let sky = index == 0 ? UIColor.systemTeal : UIColor.systemOrange
+                sky.withAlphaComponent(0.6).setFill()
+                context.fill(CGRect(x: 0, y: 0, width: 900, height: 560))
+                UIColor.systemYellow.setFill()
+                context.cgContext.fillEllipse(in: CGRect(x: 510, y: 62, width: 180, height: 180))
+                for i in 0...3 {
+                    UIColor(hue: 0.44 + CGFloat(index) * 0.12, saturation: 0.5, brightness: 0.68 - CGFloat(i) * 0.12, alpha: 1).setFill()
+                    let base = CGFloat(100 + i * 110)
+                    context.cgContext.fillEllipse(in: CGRect(x: i.isMultiple(of: 2) ? -500 : 10, y: base, width: 1300, height: 950))
+                }
+            }
+            if let bytes = image.jpegData(compressionQuality: 0.85) {
+                Task {
+                    if let photo = try? await TravelPhotoStore.sanitized(bytes) {
+                        _ = travel.photos.add(photo, to: visit.id)
+                    }
+                }
+            }
+        }
     }
 
     private static func seedMarketingJournal(_ journal: DiscoveryJournal) {
@@ -118,6 +164,14 @@ private final class SocialUIResponses: @unchecked Sendable {
     private var rejectedPhoto = false
     private var automaticApprovalAt = Date.distantFuture
     private var consent: Bool?
+    private var reviews = ReviewUIFixture()
+    private var postcards = [[String: Any]]()
+    private var travelRows = [String: [String: Any]]()
+    private var travelPhotos = [String: [String: Any]]()
+    private var travelContent = [String: String]()
+    private var ranking: [String: Any]?
+    private var firstRankingPull = true
+    private var revision = 0
     private var quizGuess: String?
     private var checkCount = 0
     private var friendUpdateAt = Date.distantFuture
@@ -129,7 +183,15 @@ private final class SocialUIResponses: @unchecked Sendable {
     func reset(mode: String) {
         lock.lock(); defer { lock.unlock() }
         self.mode = mode
-        quizGuess = nil
+        reviews = ReviewUIFixture()
+        postcards = []
+        travelRows = [:]
+        travelPhotos = [:]
+        travelContent = [:]
+        ranking = nil
+        firstRankingPull = true
+        revision = 0
+        quizGuess = mode == "quiz" && ProcessInfo.processInfo.arguments.contains("-worldniche-completed-quiz") ? "AT" : nil
         hasProfile = !mode.hasPrefix("signup")
         name = hasProfile ? "Mira" : "Explorer"
         pendingName = nil; consent = hasProfile ? (mode != "manual" && mode != "existing-private") : nil
@@ -167,9 +229,26 @@ private final class SocialUIResponses: @unchecked Sendable {
         let value: Any
         var delay: TimeInterval = 0
         switch request.url?.path {
+        case "/rest/v1/rpc/country_reviews", "/rest/v1/rpc/review_signals",
+             "/rest/v1/rpc/publish_country_review", "/rest/v1/rpc/review_action":
+            value = reviews.respond(to: request.url?.lastPathComponent ?? "", body: body)
+        case "/rest/v1/rpc/send_postcard":
+            var card: [String: Any] = ["id": UUID().uuidString, "name": "Jun", "sent": true,
+                                       "shared_at": Date().timeIntervalSince1970]
+            card["country_id"] = body["p_country"]
+            card["styles"] = body["p_styles"]
+            card["year"] = body["p_year"]
+            postcards.append(card)
+            value = ["ok": true]
+        case "/rest/v1/rpc/friend_postcards":
+            value = postcards
+        case "/rest/v1/rpc/revoke_postcard":
+            postcards.removeAll { $0["id"] as? String == body["p_card"] as? String }
+            value = ["ok": true]
         case "/rest/v1/rpc/create_invite":
             value = ["token": String(repeating: "a", count: 64), "expires_at": "2030-01-01T00:00:00Z"]
         case "/rest/v1/rpc/get_my_profile":
+            if mode == "ranking-cache" { delay = 8 }
             if consent == true, Date() >= automaticApprovalAt {
                 if let pendingName { name = pendingName }
                 pendingName = nil; ownerPhotoPath = pendingOwnerPhotoPath ?? ownerPhotoPath
@@ -234,11 +313,94 @@ private final class SocialUIResponses: @unchecked Sendable {
             pendingOwnerPhotoPath = nil; retrying = false
             value = profile()
             delay = 5
+        case "/rest/v1/rpc/travel_photos":
+            let action = body["p_action"] as? String
+            let id = body["p_id"] as? String ?? ""
+            if action == "upload" || action == "remove" {
+                revision += 1
+                let row: [String: Any] = [
+                    "id": id, "visit_id": body["p_visit"] as? String ?? "",
+                    "deleted": action == "remove", "revision": revision,
+                    "created_at": body["p_created"] as? Double ?? 0
+                ]
+                travelPhotos[id] = row
+                travelContent[id] = body["p_content"] as? String
+            }
+            let since = body["p_since"] as? Int ?? 0
+            let rows = travelPhotos.values.filter { ($0["revision"] as? Int ?? 0) > since }
+                .sorted { ($0["revision"] as? Int ?? 0) < ($1["revision"] as? Int ?? 0) }
+            let matching = travelPhotos[id].map { [$0] } ?? []
+            var page: [String: Any] = ["owner": Self.owner.uuidString, "records": action == "list" ? rows : matching, "more": false]
+            if action == "fetch" { page["content"] = travelContent[id] }
+            value = page
+        case "/rest/v1/rpc/sync_travel_visits":
+            if mode.hasPrefix("ranking") { return rankingPage(body) }
+            var receipts = [[String: Any]]()
+            for var row in body["p_changes"] as? [[String: Any]] ?? [] {
+                guard let key = row["id"] as? String else { continue }
+                revision += 1
+                row["revision"] = revision
+                travelRows[key] = row
+                receipts.append(row)
+            }
+            if var order = body["p_ranking"] as? [String: Any] {
+                order["revision"] = ((order["revision"] as? Int) ?? 0) + 1
+                ranking = order
+            }
+            let since = body["p_since"] as? Int ?? 0
+            let rows = travelRows.values.filter { ($0["revision"] as? Int ?? 0) > since }
+                .sorted { ($0["revision"] as? Int ?? 0) < ($1["revision"] as? Int ?? 0) }
+            var page: [String: Any] = ["owner": Self.owner.uuidString, "receipts": receipts, "rows": rows, "more": false]
+            page["ranking"] = ranking
+            value = page
         case "/rest/v1/rpc/sync_journal": value = ["entries": []] as [String: Any]
         case "/rest/v1/rpc/sync_explorations": value = ["country_ids": [], "count": 0] as [String: Any]
         default: return (404, Data("{}".utf8), 0)
         }
         return (200, (try? JSONSerialization.data(withJSONObject: value, options: [.fragmentsAllowed])) ?? Data("{}".utf8), delay)
+    }
+
+    // A synthetic server independent of the device's UserDefaults and travel
+    // directory. Only the first launch seeds it. A clean workspace must pull
+    // the actual acknowledged edits, including operation and revision.
+    private func rankingPage(_ body: [String: Any]) -> (Int, Data, TimeInterval) {
+        guard body["p_owner"] as? String == Self.owner.uuidString,
+              let since = body["p_since"] as? Int64,
+              (body["p_changes"] as? [Any])?.isEmpty == true else { return (403, Data(), 0) }
+        let server = URL.temporaryDirectory.appending(path: "WorldNiche-Ranking-Server.json")
+        let first = firstRankingPull
+        firstRankingPull = false
+        do {
+            var page: VisitPage
+            if first && mode == "ranking" {
+                let visits = [
+                    TravelVisit(countryId: "JP", year: 2025, month: 5, rating: 5, styles: ["Food"], city: "Kyoto"),
+                    TravelVisit(countryId: "FR", year: 2024, month: 9, rating: 5, styles: ["Art"], city: "Lyon"),
+                    TravelVisit(countryId: "MA", year: 2023, month: 3, rating: 4, styles: ["Music"], city: "Essaouira")
+                ]
+                let rows = visits.enumerated().map { index, visit in
+                    VisitChange(id: visit.id, revision: Int64(index + 1), operation: UUID(), deleted: false, payload: visit)
+                }
+                page = VisitPage(owner: Self.owner, rows: rows, receipts: [], more: false,
+                                 ranking: CountryRanking(revision: 1, operation: UUID(), ids: ["JP", "FR"]))
+                try JSONEncoder().encode(page).write(to: server, options: .atomic)
+            } else {
+                page = try JSONDecoder().decode(VisitPage.self, from: Data(contentsOf: server))
+            }
+            if let order = body["p_ranking"] as? [String: Any] {
+                var edit = try JSONDecoder().decode(CountryRanking.self, from: JSONSerialization.data(withJSONObject: order))
+                guard edit.validOrder, Set(edit.ids).isSubset(of: page.rows.compactMap { $0.payload?.countryId })
+                else { return (400, Data(), 0) }
+                if edit.revision == page.ranking?.revision {
+                    edit.revision += 1
+                    page.ranking = edit
+                    try JSONEncoder().encode(page).write(to: server, options: .atomic)
+                }
+            }
+            let response = VisitPage(owner: page.owner, rows: page.rows.filter { $0.revision > since },
+                                     receipts: [], more: false, ranking: page.ranking)
+            return (200, try JSONEncoder().encode(response), first && mode == "ranking-cache" ? 12 : 0)
+        } catch { return (500, Data(), 0) }
     }
 
     private func profile() -> [String: Any] {

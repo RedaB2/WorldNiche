@@ -76,11 +76,17 @@ final class ProfileSetupUITests: XCTestCase {
         app.buttons["editProfile"].tap()
         XCTAssertTrue(name.waitForExistence(timeout: 5))
         assertNormalEditHasNoConsentControls(app)
-        for _ in 0..<7 where !name.isHittable { form(in: app).swipeDown() }
+        // On compact phones the field can be hittable through the translucent
+        // toolbar after scrolling to the bottom. Tap only once it's below Save.
+        let save = app.buttons["saveProfile"]
+        for _ in 0..<7 where !name.isHittable || name.frame.minY < save.frame.maxY {
+            form(in: app).swipeDown()
+        }
         XCTAssertTrue(name.isHittable)
+        XCTAssertGreaterThanOrEqual(name.frame.minY, save.frame.maxY)
         name.tap()
         name.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 8) + "Mira Moon")
-        app.buttons["saveProfile"].tap()
+        save.tap()
         XCTAssertTrue(app.buttons["editProfile"].waitForExistence(timeout: 8))
         XCTAssertEqual(app.staticTexts["profileName"].label, "Mira Moon")
         XCTAssertFalse(app.buttons["Allow quick checks and save"].exists)

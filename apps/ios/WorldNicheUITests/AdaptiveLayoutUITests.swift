@@ -25,7 +25,7 @@ final class AdaptiveLayoutUITests: XCTestCase {
         assertDiscoverStaysInPlace(app, pose: "initial")
         // Phones with bottom tabs also exercise the short landscape layout.
         // On the folded Duo, the system puts the tabs along the side.
-        if app.frame.width < app.frame.height && app.frame.width < 600 && app.tabBars.buttons["Discover"].exists {
+        if app.frame.width < app.frame.height && app.frame.width < 600 && app.tabBars.buttons["Explore"].exists {
             rotate(.landscapeLeft, app: app)
             assertDiscoverStaysInPlace(app, pose: "landscape")
         }
@@ -73,7 +73,7 @@ final class AdaptiveLayoutUITests: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments += ["-worldniche-skip-intro"]
         app.launch()
-        app.tabBars.buttons["Discover"].tap()
+        app.tabBars.buttons["Explore"].tap()
         let landing = app.buttons["landingCountry"]
         XCTAssertTrue(landing.waitForExistence(timeout: 10))
         waitUntilHittable(landing)
@@ -115,7 +115,7 @@ final class AdaptiveLayoutUITests: XCTestCase {
         app.launchArguments = ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXL"]
         app.launchArguments += ["-worldniche-skip-intro"]
         app.launch()
-        app.tabBars.buttons["Atlas"].tap()
+        app.buttons["countrySearch"].tap()
         rotate(.landscapeLeft, app: app)
 
         let search = app.searchFields.firstMatch
@@ -146,7 +146,7 @@ final class AdaptiveLayoutUITests: XCTestCase {
         capture("Country presentation in landscape with large text", in: app)
         close.tap()
 
-        XCTAssertTrue(app.navigationBars["Atlas"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.navigationBars["Countries"].waitForExistence(timeout: 5))
         XCTAssertTrue(search.waitForExistence(timeout: 5))
         XCTAssertEqual(search.value as? String, "Tokyo")
         XCTAssertTrue(japan.exists)
@@ -159,7 +159,7 @@ final class AdaptiveLayoutUITests: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments += ["-worldniche-skip-intro"]
         app.launch()
-        app.buttons["Discover"].firstMatch.tap()
+        app.buttons["Explore"].firstMatch.tap()
         let globe = app.descendants(matching: .any)["interactiveGlobe"].firstMatch
         XCTAssertTrue(globe.waitForExistence(timeout: 10))
         waitUntilHittable(globe)

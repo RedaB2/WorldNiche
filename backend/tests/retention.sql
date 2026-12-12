@@ -38,6 +38,10 @@ insert into wn_private.reports(reporter_id,subject_id,reason,details,status,reso
  ('retention_reviewed','reviewed',null),
  ('retention_undated','resolved',null)
  ) v(label,status,resolved);
+insert into wn_private.travel_review_reports(reporter,subject,revision,reason,snapshot,resolved_at)
+ select '90000000-0000-0000-0000-000000000001'::uuid,'90000000-0000-0000-0000-000000000002'::uuid,
+        gen_random_uuid(),'spam','{}',resolved
+ from (values(null::timestamptz),(now()-interval '90 days'),(now()-interval '91 days')) v(resolved);
 insert into public.wn_journal(user_id,country_id,note,saved) values
  ('90000000-0000-0000-0000-000000000001','MA','Private note must remain',true);
 
@@ -47,6 +51,8 @@ do $$ declare cleanup text; begin
  assert (select schedule from cron.job where jobname='worldniche-retention')='17 3 * * *';
  execute cleanup;
  assert not exists(select 1 from wn_private.rate_events where action='retention_old');
+ assert (select count(*) from wn_private.travel_review_reports)=2,'Preserve open and boundary travel reports';
+ assert not exists(select from wn_private.travel_review_reports where resolved_at<now()-interval '90 days');
  assert (select count(*) from wn_private.rate_events where action like 'retention_%')=2,'Keep recent rate history and exact boundary';
  assert (select count(*) from wn_private.invites where owner_id='90000000-0000-0000-0000-000000000001')=3,'Keep active, boundary and recently revoked invites';
  assert not exists(select 1 from wn_private.invites where token_hash in(extensions.digest('retention_expired','sha256'),extensions.digest('retention_revoked_old','sha256')));

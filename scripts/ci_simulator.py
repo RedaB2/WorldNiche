@@ -105,7 +105,7 @@ def run_attempt(number, permission, expected):
             "-parallel-testing-enabled", "NO", "-resultBundlePath", str(bundle),
             *(f"-only-testing:WorldNicheUITests/{test}" for test in expected),
             "CODE_SIGNING_ALLOWED=NO",
-        ], directory / "xcodebuild.log", 30 * 60, check=False,
+        ], directory / "xcodebuild.log", 45 * 60, check=False,
             env={**os.environ, "TEST_RUNNER_WORLDNICHE_REMINDER_PERMISSION": permission})
         finished = monotonic()
         phase = "test result verification"

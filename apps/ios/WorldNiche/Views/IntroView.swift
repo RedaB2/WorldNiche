@@ -2,6 +2,9 @@ import SwiftUI
 
 struct IntroView: View {
     let explore: () -> Void
+    let viewPassport: () -> Void
+    @Environment(SocialStore.self) private var social
+    @State private var findingVisits = false
     let createProfile: () -> Void
     @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -54,6 +57,9 @@ struct IntroView: View {
         .background(Palette.paper.ignoresSafeArea())
         .foregroundStyle(Palette.pine)
         .safeAreaInset(edge: .bottom, spacing: 0) { controls }
+        .fullScreenCover(isPresented: $findingVisits) {
+            PhotoCountryReview(completed: viewPassport)
+        }
         .onDisappear { previews.cancelLoading() }
     }
 
@@ -83,6 +89,11 @@ struct IntroView: View {
                     .buttonStyle(.glassProminent).tint(Palette.forest)
                     .controlSize(.large)
                     .accessibilityIdentifier("introContinue")
+                if page == 0 && social.travel.visits.isEmpty {
+                    Button.haptic("Find visits in Photos", systemImage: "photo.on.rectangle.angled") { findingVisits = true }
+                        .font(.subheadline.weight(.semibold)).frame(minHeight: 44)
+                        .accessibilityIdentifier("introFindVisits")
+                }
             }
         }
         .frame(maxWidth: .infinity)

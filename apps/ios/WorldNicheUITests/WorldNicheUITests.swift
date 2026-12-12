@@ -9,7 +9,7 @@ final class WorldNicheUITests: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments = ["-worldniche-skip-intro"]
         app.launch()
-        app.buttons["Discover"].firstMatch.tap()
+        app.buttons["Explore"].firstMatch.tap()
         assertDiscoverGuidanceOrdering(app)
         let globe = app.descendants(matching: .any)["interactiveGlobe"].firstMatch
         XCTAssertEqual(globe.label, "Interactive world globe")
@@ -31,7 +31,7 @@ final class WorldNicheUITests: XCTestCase {
         app.launchArguments = ["-worldniche-skip-intro"]
         app.launchArguments = ["-worldniche-skip-intro", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXL"]
         app.launch()
-        app.buttons["Discover"].firstMatch.tap()
+        app.buttons["Explore"].firstMatch.tap()
         assertDiscoverGuidanceOrdering(app)
         let guidance = app.staticTexts["discoverGuidance"]
         let contentBounds = app.scrollViews.firstMatch.frame
@@ -330,21 +330,21 @@ final class WorldNicheUITests: XCTestCase {
         capture("Ask Niche", app: app)
         app.buttons["Close companion"].tap()
         app.buttons["Close"].firstMatch.tap()
-        app.tabBars.buttons["Journal"].tap()
+        app.buttons["openSaved"].tap()
         XCTAssertTrue(app.buttons.containing(.staticText, identifier: country).firstMatch.waitForExistence(timeout: 5))
         capture("Journal", app: app)
         app.terminate()
         app.launch()
-        app.tabBars.buttons["Journal"].tap()
+        app.buttons["openSaved"].tap()
         XCTAssertTrue(app.buttons.containing(.staticText, identifier: country).firstMatch.waitForExistence(timeout: 5))
     }
 
     @MainActor
     func testAtlasSearch() throws {
         let app = XCUIApplication()
-        app.launchArguments = ["-worldniche-skip-intro"]
+        app.launchArguments = ["-worldniche-skip-intro", "-worldniche-reading-fixture", "ready"]
         app.launch()
-        app.tabBars.buttons["Atlas"].tap()
+        app.buttons["countrySearch"].tap()
         let search = app.searchFields.firstMatch
         XCTAssertTrue(search.waitForExistence(timeout: 6))
         search.tap()
@@ -360,15 +360,15 @@ final class WorldNicheUITests: XCTestCase {
     @MainActor
     func testAtlasRegionFiltersAndLargeText() throws {
         let app = XCUIApplication()
-        app.launchArguments = ["-worldniche-skip-intro", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXL"]
+        app.launchArguments = ["-worldniche-skip-intro", "-worldniche-reading-fixture", "ready", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXL"]
         app.launch()
-        let atlas = app.tabBars.buttons["Atlas"]
-        (atlas.exists ? atlas : app.buttons["Atlas"].firstMatch).tap()
+        app.buttons["countrySearch"].tap()
         let america = app.buttons["Americas"]
-        if !america.isHittable { app.scrollViews.firstMatch.swipeLeft() }
+        if !america.isHittable { app.scrollViews["regionFilter"].swipeLeft() }
         america.tap()
         XCTAssertTrue(app.buttons.containing(.staticText, identifier: "Antigua and Barbuda").firstMatch.waitForExistence(timeout: 5))
         let oceania = app.buttons["Oceania"]
+        if !oceania.isHittable { app.scrollViews["regionFilter"].swipeLeft() }
         oceania.tap()
         XCTAssertTrue(app.buttons.containing(.staticText, identifier: "Australia").firstMatch.waitForExistence(timeout: 5))
         capture("Atlas accessibility text", app: app)

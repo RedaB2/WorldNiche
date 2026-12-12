@@ -13,40 +13,28 @@ struct RootView: View {
     private let introProgress = IntroProgress.appProgress()
     private let notifications = QuizNotifications.shared
 
-    private var shouldPresentReminderOffer: Bool {
-        introResolved && notifications.presentsReminderOffer && !social.deletionPending
-            && !social.presentsInvitation && !presentsIntroSignIn && !notificationQuiz
-    }
-
     var body: some View {
         ZStack {
             if !introResolved {
                 Palette.paper.ignoresSafeArea()
             } else if presentsIntro {
-                IntroView(explore: { finishIntro() }, createProfile: {
+                IntroView(explore: { finishIntro() }, viewPassport: {
+                    selectedTab = .passport
+                    finishIntro()
+                }, createProfile: {
                     finishIntro()
                     selectedTab = .profile
                     presentsIntroSignIn = true
                 })
             } else {
                 TabView(selection: $selectedTab) {
-                    Tab("Discover", systemImage: "globe.europe.africa", value: RootTab.discover) { ExploreView(showQuiz: $notificationQuiz) }
-                    Tab("Atlas", systemImage: "square.grid.2x2", value: RootTab.atlas) { AtlasView() }
-                    Tab("Journal", systemImage: "bookmark", value: RootTab.journal) { JournalView() }
+                    Tab("Explore", systemImage: "globe.europe.africa", value: RootTab.discover) { ExploreView(showQuiz: $notificationQuiz) }
+                    Tab("Journal", systemImage: "book.closed", value: RootTab.journal) { privateJournal { TravelJournalView() } }
+                    Tab("Passport", systemImage: "person.text.rectangle", value: RootTab.passport) { privateJournal { PassportView() } }
                     Tab("Profile", systemImage: "person.crop.circle", value: RootTab.profile) { ProfileView() }
                 }
                 .tabBarMinimizeBehavior(.onScrollDown)
                 .id(notificationNavigationID)
-            }
-        }
-        .disabled(shouldPresentReminderOffer)
-        .accessibilityHidden(shouldPresentReminderOffer)
-        .overlay {
-            if shouldPresentReminderOffer {
-                QuizReminderOffer(
-                    enable: { Task { await notifications.setEnabled(true, social: social) } },
-                    decline: { notifications.clearPreference() }
-                )
             }
         }
         .task(id: scenePhase) {
@@ -68,7 +56,7 @@ struct RootView: View {
             guard !introResolved else { return }
             introProgress.prepareFirstAppearance()
             presentsIntro = introProgress.shouldPresent(hasProfile: social.profile != nil || social.isSignedIn,
-                                                       hasJournal: !journal.visitedIDs.isEmpty || !journal.savedIDs.isEmpty,
+                                                       hasJournal: !journal.visitedIDs.isEmpty || !journal.savedIDs.isEmpty || !social.travel.visits.isEmpty,
                                                        hasInvitation: social.presentsInvitation)
             if !presentsIntro, !introProgress.skipsPresentation { introProgress.complete() }
             introResolved = true
@@ -84,12 +72,36 @@ struct RootView: View {
         }
     }
 
+    @ViewBuilder
+    private func privateJournal<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
+        let travel = social.travel
+        if !travel.isAvailable || (travel.visits.isEmpty && !travel.canAddSelectedCountries && travel.isSyncing) {
+            VStack(spacing: 18) {
+                if let message = travel.errorMessage {
+                    Label(message, systemImage: "lock.fill")
+                        .multilineTextAlignment(.center)
+                    Button("Try again") {
+                        Task {
+                            if travel.isAvailable { await social.syncTravel() }
+                            else { await social.refresh() }
+                        }
+                    }.buttonStyle(.bordered)
+                } else {
+                    ProgressView("Opening your private journal…")
+                }
+            }.padding(24).frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(Palette.paper)
+        } else {
+            content().id(travel.workspaceID)
+        }
+    }
+
     private func finishIntro() {
         introProgress.complete()
         presentsIntro = false
     }
 
-    private enum RootTab: Hashable { case discover, atlas, journal, profile }
+    private enum RootTab: Hashable { case discover, journal, passport, profile }
 }
 
 struct ExploreView: View {
@@ -100,6 +112,7 @@ struct ExploreView: View {
     @Binding var showQuiz: Bool
     @State private var showStreak = false
     @State private var nextCountry: Country?
+    @State private var completedQuizDay: String?
     @State private var selected = CountryRepository.country(id: "MA") ?? CountryRepository.countries[0]
     @State private var spinToken = 0
     @State private var globeResetToken = 0
@@ -107,8 +120,11 @@ struct ExploreView: View {
     @State private var isSpinning = false
     @State private var detail: Country?
     @State private var showAbout = false
+    @State private var library: DiscoveryCollection?
+    @State private var suggestions = false
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
 
-    private var usesColumns: Bool { verticalSizeClass == .compact && !dynamicTypeSize.isAccessibilitySize }
+    private var usesColumns: Bool { (verticalSizeClass == .compact || horizontalSizeClass == .regular) && !dynamicTypeSize.isAccessibilitySize }
 
     var body: some View {
         NavigationStack {
@@ -117,7 +133,7 @@ struct ExploreView: View {
                     sections {
                         masthead
                         Text("The world is full\nof little wonders.")
-                            .scaledFont(size: 39, weight: .regular, design: .serif)
+                            .scaledFont(size: 34, weight: .regular, design: .serif)
                             .fixedSize(horizontal: false, vertical: true)
                             .tracking(-1.5)
                             .lineSpacing(-2)
@@ -128,18 +144,11 @@ struct ExploreView: View {
                             .frame(maxWidth: .infinity)
                             .padding(.top, 12)
 
-                        if social.quiz.today == nil {
-                            Button.haptic {
-                                showQuiz = true
-                            } label: {
-                                Label("Play today’s quiz", systemImage: "questionmark.circle")
-                                    .scaledFont(size: 15, weight: .semibold)
-                                    .padding(.horizontal, 16).frame(minHeight: 44)
-                                    .background(Palette.pine.opacity(0.08), in: Capsule())
-                            }
-                            .buttonStyle(.plain).foregroundStyle(Palette.pine)
-                            .accessibilityIdentifier("dailyQuiz")
-                            .padding(.top, 10)
+                        searchControls.padding(.top, 16)
+                        quickActions.padding(.top, 6)
+                        if completedQuizDay == social.quiz.day, detail == nil, !showQuiz, !showStreak,
+                           !showAbout, !suggestions, library == nil, QuizNotifications.shared.canSuggest(social) {
+                            QuizReminderOffer()
                         }
 
                         HStack(spacing: 6) {
@@ -151,9 +160,9 @@ struct ExploreView: View {
                         .multilineTextAlignment(.center)
                         .fixedSize(horizontal: false, vertical: true)
                         .foregroundStyle(Palette.muted)
-                        .padding(.top, 12)
+                        .padding(.top, 6)
                     } destination: {
-                        globe(preferredHeight: max(200, min(geometry.size.width - 30, 355)))
+                        globe(preferredHeight: max(200, min(geometry.size.width - 30, usesColumns ? 400 : 355)))
                             .layoutPriority(-1)
                             .padding(.horizontal, usesColumns ? 0 : -26)
                             .padding(.top, 2)
@@ -205,13 +214,22 @@ struct ExploreView: View {
             .sheet(item: $detail) { CountryDetailView(country: $0) }
             .sheet(isPresented: $showQuiz, onDismiss: {
                 if let country = nextCountry { selected = country; detail = country; nextCountry = nil }
+                // The answer first takes you to its country. Offer a reminder
+                // inline on return, without interrupting that transition.
+                completedQuizDay = social.quiz.today?.day
             }) {
                 DailyQuizView { country in nextCountry = country; showQuiz = false }
                     .id(social.quiz.owner)
                     .id(social.quiz.day)
             }
             .sheet(isPresented: $showStreak) { QuizStreakView() }
+            .onChange(of: social.quiz.owner) { completedQuizDay = nil }
             .sheet(isPresented: $showAbout) { AboutView() }
+            .sheet(item: $library) { initial in
+                DiscoveryLibrary(initial: initial) { selected = $0 }
+                    .id(social.travel.owner)
+            }
+            .sheet(isPresented: $suggestions) { SuggestionsView().id(social.travel.owner) }
         }
     }
 
@@ -226,6 +244,54 @@ struct ExploreView: View {
             VStack(spacing: 0, content: destination)
                 .frame(maxWidth: .infinity)
         }
+    }
+
+    private var searchControls: some View {
+        HStack(spacing: 10) {
+            Button.haptic { library = .all } label: {
+                HStack(spacing: 10) {
+                    Image(systemName: "magnifyingglass")
+                    Text("Country or capital")
+                    Spacer(minLength: 0)
+                }
+                .font(.body)
+                .foregroundStyle(Palette.pine)
+                .padding(.horizontal, 18).frame(minHeight: 48)
+                .background(Palette.card, in: Capsule())
+                .overlay(Capsule().stroke(Palette.line))
+                .contentShape(Capsule())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Search countries or capitals")
+            .accessibilityIdentifier("countrySearch")
+            Button.haptic { library = .saved } label: {
+                Image(systemName: "bookmark").frame(width: 44, height: 44)
+            }
+            .buttonStyle(.glass).buttonBorderShape(.circle)
+            .accessibilityLabel("Saved countries, notes and discoveries")
+            .accessibilityIdentifier("openSaved")
+        }
+    }
+
+    private var quickActions: some View {
+        let layout = dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(spacing: 4)) : AnyLayout(HStackLayout(spacing: 12))
+        return layout {
+            if social.quiz.today == nil {
+                Button.haptic { showQuiz = true } label: {
+                    Label("Daily quiz", systemImage: "questionmark.circle")
+                        .frame(minHeight: 44)
+                }
+                .accessibilityIdentifier("dailyQuiz")
+                if !dynamicTypeSize.isAccessibilitySize { Divider().frame(height: 16) }
+            }
+            Button.haptic { suggestions = true } label: {
+                Label("Where next?", systemImage: "sparkles").frame(minHeight: 44)
+            }
+            .accessibilityIdentifier("whereNext")
+        }
+        .buttonStyle(.plain).foregroundStyle(Palette.pine)
+        .scaledFont(size: 15, weight: .semibold)
     }
 
     private var masthead: some View {

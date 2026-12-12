@@ -59,7 +59,7 @@ struct WorldGlobeView: UIViewRepresentable {
             return
         }
         view.accessibilityHint = allowsCountrySelection
-            ? "Drag with one finger to turn. Use two fingers to move and pinch to zoom. Tap a country to show its name, then tap the name to explore. All destinations are also available in Atlas."
+            ? "Drag with one finger to turn. Use two fingers to move and pinch to zoom. Tap a country to show its name, then tap the name to explore. Use Search countries or capitals to browse the full list."
             : "Drag with one finger to turn. Use two fingers to move and pinch to zoom. This practice globe does not open countries."
     }
 
@@ -515,12 +515,12 @@ private final class GlobeNavigationGesture: UIGestureRecognizer {
 }
 
 @MainActor
-private final class GlobeAtlas {
+final class GlobeAtlas {
     static let shared = GlobeAtlas()
-    private let regions: [Region]
+    let regions: [Region]
     let texture: UIImage
 
-    private struct Region {
+    struct Region {
         let iso: String
         let rings: [[[CGPoint]]]
         let bounds: CGRect
