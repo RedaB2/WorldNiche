@@ -1,9 +1,10 @@
-import { readFile, writeFile, mkdir, rm } from "node:fs/promises";
+import { copyFile, readFile, writeFile, mkdir, rm } from "node:fs/promises";
 import { resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { execFileSync } from "node:child_process";
 import { payload, securityHeaders } from "../dist/server/index.js";
 import { endpoint, readPublishedCatalog } from "./fact-catalog.mjs";
+import { buildAtlas } from "./passport-map.mjs";
 
 const webRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const catalog = await readPublishedCatalog(process.env.CATALOG_BASE_SHA, { production: process.env.VERCEL_ENV === "production" });
@@ -53,7 +54,7 @@ await writeFile(resolve(output, "static/deployment.json"), JSON.stringify({ repo
 routing.push({ src: "^/deployment\\.json$", methods: ["GET", "HEAD"], dest: "/deployment.json", headers: {
   ...securityHeaders, "content-type": "application/json", "cache-control": "no-store",
 } });
-// Only invitations and errors use a function. Videos and images stay on the CDN.
+// Personal previews and errors go to the function. Public assets stay on the CDN.
 routing.push({ src: "/.*", dest: "/fallback" });
 await writeFile(resolve(output, "config.json"), JSON.stringify({ version: 3, routes: routing, overrides }, null, 2) + "\n");
 
@@ -63,12 +64,39 @@ const fallback = {
   blobs: Object.fromEntries([invitation.blob, payload.association.blob].map(key => [key, payload.blobs[key]])),
 };
 const handler = await readFile(new URL("../worker/handler.js", import.meta.url), "utf8");
-await writeFile(resolve(functionRoot, "handler.mjs"), `${handler}\nimport { createInvitationLookup } from './invitation-preview.mjs';
-export default createHandler(${JSON.stringify(fallback)}, { invitationName: createInvitationLookup({
+const aasa = JSON.parse(Buffer.from(payload.blobs[payload.association.blob].base64, "base64"));
+const { apple } = JSON.parse(await readFile(resolve(webRoot, "../../ops/production.json")));
+const atlas = await buildAtlas();
+await copyFile(resolve(webRoot, "landing-site/assets/logo.png"), resolve(functionRoot, "logo.png"));
+await writeFile(resolve(functionRoot, "passport.json"), JSON.stringify({
+  catalog: Object.fromEntries(Object.entries(atlas.countries).map(([id, { name }]) => [id, name])),
+  appID: apple.appID, appLinks: aasa.applinks.details[0].components.some(route => route["/"].startsWith("/p/")),
+}));
+await writeFile(resolve(functionRoot, "atlas.json"), JSON.stringify(atlas));
+await writeFile(resolve(functionRoot, "handler.mjs"), `${handler}
+import { createInvitationLookup, createPassportLookup } from './invitation-preview.mjs';
+import { createPassportHandler } from './passport.mjs';
+import config from './passport.json' with { type: 'json' };
+const service = {
   serviceURL: process.env.WORLDNICHE_INVITE_SERVICE_URL,
   publicAPIKey: process.env.WORLDNICHE_INVITE_PUBLIC_KEY,
-}) });\n`);
-await writeFile(resolve(functionRoot, "invitation-preview.mjs"), await readFile(new URL("../worker/invitation-preview.mjs", import.meta.url)));
+};
+export default createHandler(${JSON.stringify(fallback)}, {
+  invitationName: createInvitationLookup(service),
+  passport: createPassportHandler({ ...config, lookup: createPassportLookup(service, process.env.VERCEL_ENV) }),
+});\n`);
+for (const filename of ["invitation-preview.mjs", "passport.mjs", "passport.css", "passport-art.mjs"]) {
+  await copyFile(new URL("../worker/" + filename, import.meta.url), resolve(functionRoot, filename));
+}
+// WASM and two licensed font faces, with no platform-specific native bindings.
+for (const [target, source] of Object.entries({
+  "resvg.mjs": "@resvg/resvg-wasm/index.mjs",
+  "render.wasm": "@resvg/resvg-wasm/index_bg.wasm",
+  "serif.ttf": "@expo-google-fonts/libre-baskerville/400Regular/LibreBaskerville_400Regular.ttf",
+  "mono.ttf": "@expo-google-fonts/ibm-plex-mono/500Medium/IBMPlexMono_500Medium.ttf",
+  "LICENSE_SERIF": "@expo-google-fonts/libre-baskerville/LICENSE_FONT",
+  "LICENSE_MONO": "@expo-google-fonts/ibm-plex-mono/LICENSE_FONT",
+})) await copyFile(resolve(webRoot, "node_modules", source), resolve(functionRoot, target));
 await writeFile(resolve(functionRoot, "index.cjs"), await readFile(new URL("../worker/vercel-adapter.cjs", import.meta.url)));
 await writeFile(resolve(functionRoot, ".vc-config.json"), JSON.stringify({
   runtime: "nodejs24.x", handler: "index.cjs", launcherType: "Nodejs", maxDuration: 10,

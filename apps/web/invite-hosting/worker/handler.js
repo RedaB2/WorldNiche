@@ -37,10 +37,14 @@ function escapeHTML(text) {
   return text.replace(/[&<>"']/g, character => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[character]);
 }
 
-export function createHandler({ routes, blobs, association }, { invitationName = async () => null } = {}) {
+export function createHandler({ routes, blobs, association }, { invitationName = async () => null, passport } = {}) {
   return {
     async fetch(request) {
       const url = new URL(request.url);
+      if (passport) {
+        const result = await passport(request);
+        if (result) return result;
+      }
       const headers = new Headers(securityHeaders);
       if (request.method !== "GET" && request.method !== "HEAD") {
         headers.set("allow", "GET, HEAD");

@@ -11,6 +11,7 @@ case "${1:-all}" in
     node --test tools/analytics/*.test.mjs
     ;;
   web)
+    npm --prefix apps/web ci --ignore-scripts
     npm --prefix apps/web test
     npm --prefix apps/web run build
     npm --prefix apps/web run validate

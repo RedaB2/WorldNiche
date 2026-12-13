@@ -9,6 +9,8 @@
         <key>CFBundleURLSchemes</key><array><string>worldniche</string></array>
     </dict></array>
     <key>NSUserActivityTypes</key><array><string>NSUserActivityTypeBrowsingWeb</string></array>
+    <key>NSPhotoLibraryAddUsageDescription</key>
+    <string>Save only the card you choose to your photo library.</string>
     <key>NSPhotoLibraryUsageDescription</key>
     <string>WorldNiche uses the saved locations and dates of photos you allow to suggest countries on this device. Only visits you confirm are saved.</string>
     <key>PHPhotoLibraryPreventAutomaticLimitedAccessAlert</key><true/>

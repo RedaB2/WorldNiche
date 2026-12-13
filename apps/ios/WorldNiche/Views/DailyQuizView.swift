@@ -104,6 +104,7 @@ struct DailyQuizView: View {
 struct QuizStreakView: View {
     @Environment(SocialStore.self) private var social
     @Environment(\.dismiss) private var dismiss
+    @State private var sharing: QuizQuestion?
     private var quiz: DailyQuizStore { social.quiz }
     var body: some View {
         NavigationStack {
@@ -157,7 +158,18 @@ struct QuizStreakView: View {
             }
             .background(Palette.paper).foregroundStyle(Palette.pine)
             .navigationTitle("Your streak").navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button.haptic("Done") { dismiss() } } }
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    if quiz.today != nil, let question = quiz.question, question.valid {
+                        Button.haptic("Share a challenge", systemImage: "square.and.arrow.up") { sharing = question }
+                            .labelStyle(.iconOnly).accessibilityIdentifier("shareQuiz")
+                    }
+                }
+                ToolbarItem(placement: .confirmationAction) { Button.haptic("Done") { dismiss() } }
+            }
+            .fullScreenCover(item: $sharing) { QuizShareStudio(question: $0, streak: quiz.streak) }
+            .onChange(of: quiz.day) { sharing = nil }
+            .onChange(of: quiz.owner) { sharing = nil }
             .task { await quiz.refresh(api: social.api) }
             .refreshable { await quiz.refresh(api: social.api) }
         }

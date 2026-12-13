@@ -17,6 +17,16 @@ finish() {
 trap finish EXIT HUP INT TERM
 "$pg_bin/initdb" -D "$scratch/data" --locale=C --encoding=UTF8 --auth=trust -U wn_test >"$scratch/init.log"
 "$pg_bin/pg_ctl" -D "$scratch/data" -l "$scratch/server.log" -o "-k $scratch -h '' -p 55433" start >/dev/null
+# Exercise a complete migration history without fixtures from earlier suites.
+# The local integration driver receives only this cluster's psql and socket.
+if [ "${1:-}" = --isolated ]; then
+  shift
+  for source in "$project_root/tests/bootstrap.sql" "$project_root/tests/storage_bootstrap.sql" "$project_root"/supabase/migrations/*.sql; do
+    "$pg_bin/psql" -X -h "$scratch" -p 55433 -U wn_test -d postgres -v ON_ERROR_STOP=1 -q -f "$source"
+  done
+  "$@" "$pg_bin/psql" "$scratch"
+  exit
+fi
 "$pg_bin/psql" -h "$scratch" -p 55433 -U wn_test -d postgres -v ON_ERROR_STOP=1 -q \
   -f "$project_root/tests/bootstrap.sql" \
   -f "$project_root/tests/storage_bootstrap.sql" \

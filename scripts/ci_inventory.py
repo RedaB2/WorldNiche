@@ -85,6 +85,12 @@ def inventory(root: Path) -> dict[str, set[str]]:
             "testOptionalConsentPersistsAndCanBeWithdrawn",
             "testOrdinaryDebugBuildCannotEnableCollection")
     if travel:
+        add("PassportStudioUITests", "travel", "testCardSelectionAndPrivateLinkReview",
+            "testScrollFromPreviewToShareWithLargeText")
+        add("PassportStudioUITests", "local", "testIsolatedPassportLinkRoundTrip", "testAppleFetchesSyntheticPreview")
+        add("LocalShareUITests", "travel", "testPostcardUsesOnlySelectedMemoryText")
+        add("LocalShareUITests", "reading", "testCountryCardKeepsSourceAndCanHideReading")
+        add("LocalShareUITests", "quiz", "testQuizChallengeKeepsStreakOptionalAndAnswerPrivate")
         add("TravelUITests", "full travel",
             "testEmptyJournalAllowsManualVisitWhenTravelSyncIsUnavailable",
             "testPassportCountsRepeatVisitsAndUnknownDates",
