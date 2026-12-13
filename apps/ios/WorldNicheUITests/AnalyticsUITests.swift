@@ -35,6 +35,10 @@ final class AnalyticsUITests: XCTestCase {
         for _ in 0..<5 where !preferences.isHittable { app.collectionViews.firstMatch.swipeUp() }
         XCTAssertTrue(preferences.wait(for: \.isHittable, toEqual: true, timeout: 5))
         preferences.tap()
+        // A pushed List can expose its switch while Settings is still sliding away.
+        // Require the destination and the end of the transition before opting out.
+        XCTAssertTrue(app.navigationBars["Usage & diagnostics"].waitForExistence(timeout: 10))
+        XCTAssertTrue(preferences.waitForNonExistence(timeout: 10))
         XCTAssertTrue(choice.waitForExistence(timeout: 5))
         XCTAssertEqual(choice.value as? String, "1")
         toggle(choice, expecting: "0")
