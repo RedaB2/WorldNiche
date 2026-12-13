@@ -6,6 +6,7 @@ struct WorldOpening: View {
     let ready: Bool
     let finished: () -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.scenePhase) private var phase
     @State private var rendered = false
     @State private var minimumMet = false
     @State private var zoom = false
@@ -17,7 +18,6 @@ struct WorldOpening: View {
                 WorldGlobeView(countries: CountryRepository.countries, selectedCountry: nil,
                                spinToken: 0, allowsCountrySelection: false, mode: .opening, firstFrame: { rendered = true }, onSelect: { _ in })
                     .frame(width: diameter, height: diameter)
-                    .shadow(color: .black.opacity(0.12), radius: 18, y: 14)
                     .scaleEffect(zoom ? 5.5 : 1)
                     .accessibilityHidden(true)
                 Text("WorldNiche")
@@ -30,7 +30,9 @@ struct WorldOpening: View {
         .background(Palette.paper.ignoresSafeArea())
         .ignoresSafeArea()
         .allowsHitTesting(false)
-        .task(id: rendered) {
+        .task(id: phase == .active ? rendered : nil) {
+            // The scene can draw off screen before iOS removes its launch snapshot.
+            guard phase == .active else { return }
             // Count the visible spin from the first SceneKit frame. If rendering
             // is unavailable, never hold a restored session behind the splash.
             if !reduceMotion {
@@ -39,8 +41,8 @@ struct WorldOpening: View {
             }
             minimumMet = true
         }
-        .task(id: ready && minimumMet) {
-            guard ready && minimumMet else { return }
+        .task(id: phase == .active && ready && minimumMet) {
+            guard phase == .active && ready && minimumMet else { return }
             if !reduceMotion {
                 withAnimation(.easeIn(duration: 0.55)) { zoom = true }
                 do { try await Task.sleep(for: .milliseconds(295)) } catch { return }
