@@ -194,9 +194,12 @@ struct ProfileView: View {
                 Label("Friend invitations are unavailable.", systemImage: "person.2")
                     .font(.subheadline).foregroundStyle(Palette.muted)
             } else {
+                Text("Send to one person. New friends see your Passport countries and exploration count.")
+                    .font(.footnote).foregroundStyle(Palette.muted)
+                    .accessibilityIdentifier("friendSharingDisclosure")
                 if social.friends.isEmpty {
                     ContentUnavailableView("Travel together", systemImage: "person.2",
-                        description: Text("Send a private invitation. Opening the link connects you. Each of you chooses which visits to share."))
+                        description: Text("Send a personal invitation to compare your maps."))
                 } else {
                     if let message = directory.message {
                         Label(message, systemImage: "info.circle").font(.footnote).foregroundStyle(Palette.muted)
@@ -214,8 +217,6 @@ struct ProfileView: View {
                             Divider().overlay(Palette.line)
                         }
                     }
-                    Text("Open a passport to share a visit or see what you’ve shared.")
-                        .font(.footnote).foregroundStyle(Palette.muted)
                 }
                 Button.haptic("Postcards", systemImage: "envelope") { showPostcards = true }
                     .frame(minHeight: 44).accessibilityIdentifier("profilePostcards")
@@ -365,7 +366,7 @@ private struct ProfileEditorView: View {
                         .accessibilityIdentifier("profileSharingToggle")
                         .disabled(!social.isSignedIn || social.profile?.communityRestricted == true)
                 } footer: {
-                    Text("Compare weekly scores and send postcards. Turning this off revokes sent cards. Manage shared visits separately in Friends.")
+                    Text("Compare weekly scores and send postcards. Turning this off revokes sent cards. Your friend connections stay the same.")
                 }
                 if attemptedSave, let message = social.errorMessage {
                     Section { ProfileStatusMessage(message: message) }
@@ -646,7 +647,7 @@ struct ProfileSettingsView: View {
                 Button.haptic("Revoke invitation links") { showRevokeConfirmation = true }
                     .disabled(social.isBusy)
             } header: { Text("Sharing") } footer: {
-                Text("Compare weekly scores and send postcards. Turning this off revokes sent cards. Manage shared visits separately in Friends.")
+                Text("Compare weekly scores and send postcards. Turning this off revokes sent cards. Remove a friend in Profile to stop sharing your Passport.")
             }
             Section {
                 Toggle("Automatic profile checks", isOn: Binding(
@@ -787,7 +788,7 @@ struct ProfileFriendView: View {
                     }
                 }
             } message: {
-                Text("This removes shared visits and postcards for both of you. You can reconnect with a new invitation.")
+                Text("You’ll stop seeing each other’s Passport, exploration count and postcards. Your own trips stay in your Journal.")
             }
             .confirmationDialog("Block \(friend.displayName)?", isPresented: $showBlock, titleVisibility: .visible) {
                 Button("Block person", role: .destructive) {
@@ -887,7 +888,8 @@ struct ProfilePrivacyView: View {
                     Text("WorldNiche stores your profile, sharing choice, friendships, invitations, blocks and reports online. Open a friend’s profile to remove, report or block them.")
                 }
                 DisclosureGroup("What others can see") {
-                    Text("Only visits you share with a specific friend appear on their copy of your Passport. Open their Passport in Friends to stop sharing a visit. Journal excerpts use the iOS share sheet. You choose the recipient there. WorldNiche can’t recall those copies.")
+                    Text("When you connect Passports, you both see the countries you’ve visited and how many countries you’ve explored. New trips update the map as they sync. Dates, ratings, photos, notes, bookmarks and the places you read about stay private.")
+                    Text("In Friends, open a Passport to see what that friend sees. Remove or block them to stop sharing. Older friendships keep their selected stamps until you withdraw them. Copies sent through iOS can’t be recalled.")
                     Text("Quiz scores and postcards are optional. Turning them off revokes sent cards. Reviews are published separately without your name or photo. A human checks tips before publication.")
                 }
                 DisclosureGroup("Photos") {

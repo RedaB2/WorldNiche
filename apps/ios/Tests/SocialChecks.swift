@@ -251,11 +251,12 @@ private final class SocialFixture: @unchecked Sendable {
         case "/rest/v1/rpc/sync_explorations":
             let submitted = body["p_country_ids"] as? [String] ?? []
             value = ["country_ids": Array(Set(submitted + syncedIDs + ["INVALID"])).sorted(), "count": 2]
-        case "/rest/v1/rpc/create_invite": value = ["token": inviteToken, "expires_at": "2026-10-25T12:00:00Z"]
+        case "/rest/v1/rpc/create_passport_invite": value = ["token": inviteToken, "expires_at": "2026-10-25T12:00:00Z"]
         case "/rest/v1/rpc/preview_invite":
             value = ["status": "available", "display_name": "Jun", "avatar": "wave",
                      "expires_at": "2026-10-25T12:00:00Z", "already_friends": false]
-        case "/rest/v1/rpc/accept_invite": value = ["status": "accepted", "friend_id": friendA.uuidString]
+        case "/rest/v1/rpc/accept_invite", "/rest/v1/rpc/connect_friend":
+            value = ["status": "accepted", "friend_id": friendA.uuidString]
         case "/rest/v1/rpc/export_my_data": value = ["user_id": account.uuidString, "profile": profileJSON()]
         case "/functions/v1/delete-account": value = ["deleted": deletionAcknowledged]
         case "/rest/v1/rpc/revoke_invites", "/rest/v1/rpc/remove_friend", "/rest/v1/rpc/block_user", "/rest/v1/rpc/report_user":
@@ -1845,6 +1846,30 @@ private final class CheckSuite {
               "Invalid new link clears old invitation state and shows an actionable message")
         await store.acceptInvitation()
         check(fixture.observed("/rest/v1/rpc/accept_invite").count == 1, "Invalid link cannot leave a previous token available for retry")
+
+        store.dismissInvitation()
+        check(await store.createInvitation() == valid, "Create a new Passport invitation")
+        check(fixture.observed("/rest/v1/rpc/create_passport_invite").first?.json()["p_owner"] as? String == userA.uuidString,
+              "Issuing a new invitation is bound to the signed-in owner")
+        fixture.respond("/rest/v1/rpc/preview_invite", json: """
+        {"status":"available","display_name":"Jun","avatar":"wave","shares_passport":true}
+        """)
+        let connect = "/rest/v1/rpc/connect_friend"
+        await store.openInvitation(valid)
+        guard let invitation = store.pendingInvitation, invitation.sharesPassport else {
+            check(false, "Expected a Passport preview"); return
+        }
+        check(!store.invitationConnected && fixture.observed(connect).isEmpty, "Opening a link alone never shares countries")
+        let replacement = String(repeating: "2", count: 64)
+        await store.openInvitation(configuration.invitationURL(token: replacement)!)
+        await store.connectFriend(previewID: invitation.id)
+        check(fixture.observed(connect).isEmpty, "A replacement link needs a fresh Connect tap")
+        guard let current = store.pendingInvitation else { check(false, "Replacement preview"); return }
+        await store.connectFriend(previewID: current.id)
+        await store.connectFriend(previewID: current.id)
+        check(store.invitationConnected && fixture.observed(connect).count == 1 &&
+              fixture.observed(connect).first?.json() as? [String: String] == ["p_owner": userA.uuidString, "p_token": replacement],
+              "Connect confirms only this account and invitation")
     }
 
     func invitationAuthenticationPersistence() async {
@@ -2979,6 +3004,27 @@ private final class CheckSuite {
         check((try? await api.friendPassports(owner: userA)) == nil, "Reject sender-only fields on a received stamp")
         fixture.respond(read, json: onePage.replacingOccurrences(of: "\"Art\"", with: "\"Arbitrary text\""))
         check((try? await api.friendPassports(owner: userA)) == nil, "Only curated highlights are accepted")
+        let automatic = """
+        {"passports":[{"friend_id":"\(friendA)","version":"\(version)","sent":[],"received":[],
+        "mine":{"countries":["GR","JP"],"explored_count":8},
+        "theirs":{"countries":["MA"],"explored_count":24}}],"more":false}
+        """
+        fixture.respond(read, json: automatic)
+        guard let connected = try? await api.friendPassports(owner: userA).first else {
+            check(false, "Connected Passport missing"); return
+        }
+        check(connected.theirs?.countries == ["MA"] && connected.theirs?.exploredCount == 24
+              && connected.mine?.countries == ["GR","JP"], "Country stamps and exploration totals stay separate")
+        fixture.clearRequests()
+        try? await api.shareStamp(owner: userA, passport: connected, visit: visit, year: nil, month: nil, styles: [])
+        check(fixture.observed(write).isEmpty, "A connected Passport never sends an individual visit")
+        for invalid in [automatic.replacingOccurrences(of: "\"MA\"", with: "\"MA\",\"MA\""),
+                        automatic.replacingOccurrences(of: "\"MA\"", with: "\"XX\""),
+                        automatic.replacingOccurrences(of: ":24", with: ":999"),
+                        automatic.replacingOccurrences(of: "\"mine\"", with: "\"missing\"")] {
+            fixture.respond(read, json: invalid)
+            check((try? await api.friendPassports(owner: userA)) == nil, "Reject partial and malformed summaries")
+        }
         fixture.respond(read, json: last)
         responseGate.arm(read)
         let held = Task { try? await api.friendPassports(owner: userA) }

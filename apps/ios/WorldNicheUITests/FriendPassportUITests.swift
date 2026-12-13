@@ -26,8 +26,41 @@ final class FriendPassportUITests: XCTestCase {
         target.tap()
     }
 
-    @MainActor func testShareSelectedVisitPreviewExcerptAndStopSharing() {
+    @MainActor func testNewInvitationOpensPreviewBeforeConnecting() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-worldniche-skip-intro", "-worldniche-social-fixture", "passports",
+                               "-worldniche-reading-fixture", "ready", "-worldniche-test-invite"]
+        app.launch()
+        let disclosure = app.staticTexts["connectFriendDisclosure"]
+        XCTAssertTrue(disclosure.waitForExistence(timeout: 10))
+        XCTAssertTrue(disclosure.label.contains("Passport countries and exploration count"))
+        XCTAssertFalse(app.buttons["friendInvitationDone"].exists)
+        tap(app.buttons["connectFriend"])
+        tap(app.buttons["friendInvitationDone"])
+        XCTAssertTrue(app.navigationBars["Friend invitation"].waitForNonExistence(timeout: 5))
+    }
+
+    @MainActor func testConnectedCountriesAndExplorationAreAutomatic() {
         let app = profile()
+        XCTAssertTrue(app.staticTexts["friendSharingDisclosure"].exists)
+        tap(app.buttons[jun])
+        let counts = app.staticTexts["sharedVisitTotals"]
+        XCTAssertTrue(counts.waitForExistence(timeout: 8))
+        XCTAssertEqual(counts.label, "7 countries · 24 explored")
+        XCTAssertFalse(app.buttons["sharePassportVisit"].exists)
+        XCTAssertFalse(app.staticTexts["Nov 2026"].exists)
+        XCTAssertTrue(app.staticTexts["Country stamps"].exists)
+        tap(app.buttons["What Jun sees"])
+        XCTAssertTrue(counts.wait(for: \.label, toEqual: "3 countries · 12 explored", timeout: 6))
+        XCTAssertFalse(app.buttons["sendExcerpt_JP"].exists)
+        XCTAssertFalse(app.staticTexts["Kyoto"].exists)
+        XCTAssertFalse(app.staticTexts["May 2026"].exists)
+        XCTAssertFalse(app.staticTexts[selected].exists)
+        XCTAssertTrue(app.buttons["Friend options"].exists)
+    }
+
+    @MainActor func testShareSelectedVisitPreviewExcerptAndStopSharing() {
+        let app = profile("passports-manual")
         tap(app.buttons[jun])
         let counts = app.staticTexts["sharedVisitTotals"]
         XCTAssertTrue(counts.waitForExistence(timeout: 8))
@@ -99,7 +132,9 @@ final class FriendPassportUITests: XCTestCase {
         for mode in ["passports-old", "passports-offline"] {
             let app = profile(mode)
             tap(app.buttons[jun])
-            XCTAssertTrue(app.buttons["Try again"].waitForExistence(timeout: 8))
+            let unavailable = app.descendants(matching: .any)["friendPassportUnavailable"].firstMatch
+            XCTAssertTrue(unavailable.waitForExistence(timeout: 8))
+            XCTAssertFalse(app.buttons["Try again"].exists)
             XCTAssertFalse(app.staticTexts["sharedVisitTotals"].exists)
             XCTAssertFalse(app.buttons["sharePassportVisit"].exists)
             XCTAssertTrue(app.buttons["Friend options"].exists)

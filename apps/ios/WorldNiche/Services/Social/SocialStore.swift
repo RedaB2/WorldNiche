@@ -746,7 +746,9 @@ final class SocialStore {
         guard hasLoadedProfile else { record(SocialError.unavailable); return nil }
         guard !needsProfileSetup else { errorMessage = "Finish your profile to connect with friends."; return nil }
         do {
-            let invite = try await api.createInvite()
+            guard let owner = activeOwner, owner == profile?.id else { throw SocialError.signInRequired }
+            let invite = try await api.createInvite(owner: owner)
+            guard owner == activeOwner, !Task.isCancelled else { return nil }
             guard let url = configuration.invitationURL(token: invite.token) else { throw SocialError.invalidResponse }
             invitationURL = url
             Telemetry.shared.record(.inviteCreated)
@@ -791,7 +793,7 @@ final class SocialStore {
 
     func resumeInvitation() async { await resumeInvitation(allowWhileBusy: false) }
 
-    private func resumeInvitation(allowWhileBusy: Bool) async {
+    private func resumeInvitation(allowWhileBusy: Bool, confirmation: UUID? = nil) async {
         guard invitationNeedsAttempt, !isConnectingInvitation, !isBusy || allowWhileBusy,
               let api, let activeOwner, invitationOwner == activeOwner, profile?.id == activeOwner,
               hasLoadedProfile, !needsProfileSetup else { return }
@@ -823,8 +825,20 @@ final class SocialStore {
                 let formatter = ISO8601DateFormatter()
                 formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
                 let date = preview.expiresAt.flatMap { formatter.date(from: $0) ?? ISO8601DateFormatter().date(from: $0) }
-                pendingInvitation = InvitationPreview(displayName: name, avatar: preview.avatar ?? "globe", expiresAt: date, alreadyFriends: preview.alreadyFriends ?? false)
-                let accepted = try await api.acceptInvite(token)
+                let previous = pendingInvitation
+                let shares = preview.sharesPassport == true && preview.alreadyFriends != true
+                pendingInvitation = InvitationPreview(displayName: name, avatar: preview.avatar ?? "globe", expiresAt: date,
+                                                      alreadyFriends: preview.alreadyFriends ?? false, sharesPassport: shares)
+                let accepted: SocialAPI.AcceptResult
+                if shares {
+                    // Approval belongs to the displayed invitation only. A replacement
+                    // link, renamed inviter or restored session needs a fresh tap.
+                    guard let previous, previous.id == confirmation, previous.sharesPassport,
+                          previous.displayName == name, previous.avatar == (preview.avatar ?? "globe") else { return }
+                    accepted = try await api.connectFriend(token, owner: activeOwner)
+                } else {
+                    accepted = try await api.acceptInvite(token)
+                }
                 guard current == generation, owner == localOwnerID, isSignedIn, !deletionPending, !Task.isCancelled else { return }
                 guard token == pendingToken, invitation == invitationGeneration else { continue }
                 guard ["accepted", "already_friends"].contains(accepted.status), let friendID = accepted.friendId, friendID != owner else {
@@ -855,6 +869,13 @@ final class SocialStore {
                 return
             }
         }
+    }
+
+    func connectFriend(previewID: UUID) async {
+        guard pendingInvitation?.id == previewID, pendingInvitation?.sharesPassport == true,
+              canRetryInvitation, !isBusy else { return }
+        invitationNeedsAttempt = true
+        await resumeInvitation(allowWhileBusy: false, confirmation: previewID)
     }
 
     /// Retry only an unresolved request. The server makes a lost response safe:

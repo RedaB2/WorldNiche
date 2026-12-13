@@ -80,7 +80,7 @@ final class AccountGateUITests: XCTestCase {
         XCTAssertEqual(choice.value as? String, "0")
         let disclosure = app.staticTexts["accountInvitationDisclosure"]
         XCTAssertTrue(disclosure.label.contains("automatically"))
-        XCTAssertTrue(disclosure.label.contains("name, photo and shared activity"))
+        XCTAssertTrue(disclosure.label.contains("Passport countries and your exploration count"))
         tap(app.buttons["accountDismissInvitation"])
         XCTAssertFalse(choice.exists)
         assertLocked(app)

@@ -13,7 +13,7 @@ struct FriendInvitationView: View {
                     ProfilePhotoAvatar(symbol: preview.avatar, displayName: preview.displayName, size: 80)
                     Text("You’re friends with \(ProfileIdentity.displayName(for: preview.displayName))")
                         .scaledFont(size: 32, design: .serif).multilineTextAlignment(.center)
-                    Text("Open Friends in Profile to share a visit.")
+                    Text("Find their Passport in Profile → Friends.")
                         .font(.body).foregroundStyle(Palette.muted).multilineTextAlignment(.center)
                     Button.haptic("Done") { social.dismissInvitation() }
                         .buttonStyle(.glassProminent).tint(Palette.forest)
@@ -35,11 +35,22 @@ struct FriendInvitationView: View {
                 } else if social.needsProfileSetup && social.hasPendingInvitation {
                     Text("A friend invited you")
                         .scaledFont(size: 32, design: .serif).multilineTextAlignment(.center)
-                    Text("Finishing your profile accepts this invitation. You can use a nickname.")
+                    Text("Choose a name to continue. A nickname is fine.")
                         .foregroundStyle(Palette.muted).multilineTextAlignment(.center)
                     Button.haptic("Finish your profile") { showSetup = true }
                         .buttonStyle(.glassProminent).tint(Palette.forest)
                         .accessibilityIdentifier("finishProfileForInvitation")
+                } else if let preview = social.pendingInvitation, preview.sharesPassport,
+                          !social.isConnectingInvitation, social.invitationMessage == nil {
+                    ProfilePhotoAvatar(symbol: preview.avatar, displayName: preview.displayName, size: 80)
+                    Text("Connect with \(ProfileIdentity.displayName(for: preview.displayName))?")
+                        .scaledFont(size: 32, design: .serif).multilineTextAlignment(.center)
+                    Text("You’ll both see each other’s Passport countries and exploration count. Your Journal stays private.")
+                        .foregroundStyle(Palette.muted).multilineTextAlignment(.center)
+                        .accessibilityIdentifier("connectFriendDisclosure")
+                    Button.haptic("Connect") { Task { await social.connectFriend(previewID: preview.id) } }
+                        .buttonStyle(.glassProminent).tint(Palette.forest).controlSize(.large)
+                        .disabled(social.isBusy).accessibilityIdentifier("connectFriend")
                 } else if social.isConnectingInvitation || (social.hasPendingInvitation && social.invitationMessage == nil) {
                     ProgressView("Connecting you…").accessibilityIdentifier("connectingFriendInvitation")
                 }
@@ -76,7 +87,8 @@ struct CountryFriendsView: View {
 
     private var travelers: [ExplorerFriend] {
         social.friends.filter { friend in
-            directory.passport(friend.id, in: social)?.received.contains { $0.countryId == country.id } == true
+            guard let passport = directory.passport(friend.id, in: social) else { return false }
+            return passport.theirs?.countries.contains(country.id) ?? passport.received.contains { $0.countryId == country.id }
         }
     }
 

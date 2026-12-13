@@ -101,6 +101,7 @@ struct InvitationPreview: Identifiable, Sendable {
     let avatar: String
     let expiresAt: Date?
     let alreadyFriends: Bool
+    let sharesPassport: Bool
 }
 
 struct SocialConfiguration: Sendable {

@@ -43,7 +43,7 @@ final class FriendPassports {
             if case PassportError.unsupported = error {
                 message = "Friend Passports aren’t available on this service yet."
             } else {
-                message = "Connect to refresh shared visits."
+                message = "Connect to the internet, then pull down to try again."
             }
         }
     }
@@ -101,7 +101,9 @@ struct FriendRow: View {
                 Text(ProfileIdentity.displayName(for: friend.displayName)).font(.headline)
                 if let passport {
                     Group {
-                        if passport.received.isEmpty {
+                        if let summary = passport.theirs {
+                            Text(summary.totals)
+                        } else if passport.received.isEmpty {
                             Label("Private passport", systemImage: "lock")
                         } else {
                             Text(passport.received.totals)
@@ -110,10 +112,11 @@ struct FriendRow: View {
                 }
             }
             Spacer(minLength: 0)
-            if let stamps = passport?.received {
+            if let passport {
+                let countries = passport.theirs?.places ?? passport.received.countries
                 ViewThatFits(in: .horizontal) {
                     HStack(spacing: -7) {
-                        ForEach(stamps.countries.prefix(3)) { country in
+                        ForEach(countries.prefix(3)) { country in
                             Text(country.flag).font(.system(size: 22))
                                 .frame(width: 34, height: 34).background(Palette.card, in: Circle())
                                 .overlay(Circle().stroke(Palette.line, lineWidth: 0.7))
@@ -127,6 +130,18 @@ struct FriendRow: View {
         .foregroundStyle(Palette.pine)
         .frame(minHeight: 84)
         .contentShape(Rectangle())
+    }
+}
+
+private extension ConnectedPassport {
+    var places: [Country] {
+        countries.compactMap { CountryRepository.country(id: $0) }
+            .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+    }
+
+    var totals: String {
+        let count = countries.count
+        return (count == 1 ? "1 country" : "\(count) countries") + " · \(exploredCount) explored"
     }
 }
 
@@ -173,7 +188,8 @@ struct FriendPassportView: View {
             ScrollView {
                 if let passport, phase == .active, let profile = social.profile {
                     let visits = preview ? passport.sent : passport.received
-                    let split = wide && !visits.isEmpty
+                    let summary = preview ? passport.mine : passport.theirs
+                    let split = wide && !(summary?.countries.isEmpty ?? visits.isEmpty)
                     let layout = split ? AnyLayout(HStackLayout(alignment: .top, spacing: 30))
                                       : AnyLayout(VStackLayout(alignment: .leading, spacing: 24))
                     layout {
@@ -187,15 +203,24 @@ struct FriendPassportView: View {
                                 name: preview ? ProfileIdentity.displayName(for: profile.displayName) : name,
                                 avatar: preview ? profile.avatar : friend.avatar,
                                 path: preview ? profile.avatarPath : friend.avatarPath,
-                                stamps: visits
+                                stamps: visits, summary: summary
                             )
-                            shareButton(passport)
+                            if summary == nil {
+                                shareButton(passport)
+                            } else if preview {
+                                Text("Your Passport updates when trips sync. Dates, photos and notes stay private.")
+                                    .font(.footnote).foregroundStyle(Palette.muted).multilineTextAlignment(.center)
+                            }
                             if let notice {
                                 Text(notice).font(.footnote).foregroundStyle(Palette.muted)
                                     .accessibilityIdentifier("passportNotice")
                             }
                         }.frame(maxWidth: split ? geometry.size.width * 0.43 : .infinity)
-                        if !visits.isEmpty {
+                        if let summary, !summary.countries.isEmpty {
+                            ConnectedCountries(places: summary.places,
+                                other: Set((preview ? passport.theirs : passport.mine)?.countries ?? []))
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                        } else if !visits.isEmpty {
                             SharedVisits(stamps: visits, preview: preview, stop: { pending = $0 },
                                          excerpt: { excerptVisit = $0 })
                                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -208,8 +233,6 @@ struct FriendPassportView: View {
                         Label("Passport unavailable", systemImage: "person.text.rectangle")
                     } description: {
                         Text(message)
-                    } actions: {
-                        Button.haptic("Try again") { Task { await refresh() } }
                     }.accessibilityIdentifier("friendPassportUnavailable")
                 } else {
                     ProgressView("Opening passport…").padding(.vertical, 72)
@@ -303,6 +326,7 @@ private struct FriendBooklet: View {
     let avatar: String
     let path: String?
     let stamps: [PassportStamp]
+    let summary: ConnectedPassport?
 
     var body: some View {
         VStack(spacing: 14) {
@@ -319,16 +343,23 @@ private struct FriendBooklet: View {
                 Image("AppLogo").renderingMode(.template).resizable().scaledToFit().frame(width: 43, height: 43)
                     .foregroundStyle(PassportMap.gold).accessibilityHidden(true)
             }
-            PassportMap(countries: stamps.countries)
-                .opacity(stamps.isEmpty ? 0.36 : 1)
+            PassportMap(countries: summary?.places ?? stamps.countries)
+                .opacity(summary == nil && stamps.isEmpty ? 0.36 : 1)
                 .overlay {
-                    if stamps.isEmpty {
+                    if summary == nil && stamps.isEmpty {
                         Image(systemName: "lock.fill").font(.title2).foregroundStyle(PassportMap.gold)
                             .frame(width: 58, height: 58).background(Palette.forest, in: Circle())
                     }
                 }
             Divider().overlay(PassportMap.gold.opacity(0.6))
-            if stamps.isEmpty {
+            if let summary {
+                Text(summary.totals).scaledFont(size: 21, weight: .medium, design: .serif)
+                    .multilineTextAlignment(.center).foregroundStyle(.white)
+                    .accessibilityIdentifier("sharedVisitTotals")
+                if summary.countries.isEmpty {
+                    Text("No stamps yet").font(.subheadline).foregroundStyle(PassportMap.gold)
+                }
+            } else if stamps.isEmpty {
                 Text(preview ? "You haven’t shared any visits with \(recipient)." : "Visits \(recipient) shares with you will appear here.")
                     .font(.subheadline).multilineTextAlignment(.center).foregroundStyle(.white)
             } else {
@@ -348,6 +379,35 @@ private struct FriendBooklet: View {
                     in: RoundedRectangle(cornerRadius: 24))
         .overlay(RoundedRectangle(cornerRadius: 19).inset(by: 6).stroke(PassportMap.gold.opacity(0.4), lineWidth: 0.6))
         .shadow(color: .black.opacity(0.09), radius: 10, y: 5)
+    }
+}
+
+private struct ConnectedCountries: View {
+    let places: [Country]
+    let other: Set<String>
+
+    var body: some View {
+        LazyVStack(alignment: .leading, spacing: 14) {
+            Text("Country stamps").scaledFont(size: 27, design: .serif).accessibilityAddTraits(.isHeader)
+            ForEach(places) { country in
+                HStack(spacing: 14) {
+                    Text(country.flag).font(.system(size: 26)).frame(width: 49, height: 49)
+                        .background(Palette.clay.opacity(0.06), in: Circle())
+                        .overlay(Circle().stroke(Palette.clay.opacity(0.65), lineWidth: 1))
+                        .overlay(Circle().inset(by: 4).stroke(Palette.clay.opacity(0.65),
+                                 style: StrokeStyle(lineWidth: 1, dash: [1, 2])))
+                        .rotationEffect(.degrees(-7)).accessibilityHidden(true)
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(country.name).scaledFont(size: 21, weight: .medium, design: .serif)
+                        if other.contains(country.id) {
+                            Label("Both visited", systemImage: "person.2.fill")
+                                .font(.caption.weight(.medium)).foregroundStyle(Palette.forest)
+                        }
+                    }
+                }
+                Divider().overlay(Palette.line)
+            }
+        }
     }
 }
 

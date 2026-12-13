@@ -28,12 +28,27 @@ struct PassportStamp: Decodable, Identifiable, Hashable, Sendable {
     }
 }
 
+/// One entry per synced country and a number for reading progress. Neither
+/// visit details nor the list of countries read belongs in this response.
+struct ConnectedPassport: Decodable, Hashable, Sendable {
+    let countries: [String]
+    let exploredCount: Int
+
+    fileprivate var valid: Bool {
+        (0...CountryRepository.countries.count).contains(exploredCount)
+            && Set(countries).count == countries.count
+            && countries.allSatisfy { CountryRepository.country(id: $0)?.id == $0 }
+    }
+}
+
 struct FriendPassport: Identifiable, Hashable, Sendable {
     fileprivate let owner: UUID
     let friendId: UUID
     let version: UUID
     let received: [PassportStamp]
     let sent: [PassportStamp]
+    let mine: ConnectedPassport?
+    let theirs: ConnectedPassport?
 
     var id: UUID { friendId }
 }
@@ -45,6 +60,8 @@ extension SocialAPI {
             let version: UUID
             let received: [PassportStamp]
             let sent: [PassportStamp]
+            let mine: ConnectedPassport?
+            let theirs: ConnectedPassport?
         }
         let passports: [Pair]
         let more: Bool
@@ -60,12 +77,16 @@ extension SocialAPI {
             if let last = result.last { body["p_after"] = last.friendId.uuidString }
             let page: PassportPage = try await rpc("friend_passports", body: body)
             for pair in page.passports {
-                guard pair.friendId != owner, pair.friendId.uuidString > (result.last?.friendId.uuidString ?? "") else {
+                guard pair.friendId != owner, pair.friendId.uuidString > (result.last?.friendId.uuidString ?? ""),
+                      (pair.mine == nil && pair.theirs == nil)
+                        || (pair.mine?.valid == true && pair.theirs?.valid == true
+                            && pair.received.isEmpty && pair.sent.isEmpty) else {
                     throw SocialError.invalidResponse
                 }
                 result.append(FriendPassport(owner: owner, friendId: pair.friendId, version: pair.version,
                                              received: try PassportStamp.sorted(pair.received, sent: false),
-                                             sent: try PassportStamp.sorted(pair.sent, sent: true)))
+                                             sent: try PassportStamp.sorted(pair.sent, sent: true),
+                                             mine: pair.mine, theirs: pair.theirs))
             }
             if !page.more { return result }
             guard !page.passports.isEmpty else { throw SocialError.invalidResponse }
@@ -75,7 +96,7 @@ extension SocialAPI {
     func shareStamp(owner: UUID, passport: FriendPassport, visit: TravelVisit, year: Int?, month: Int?,
                     styles: [String]) async throws {
         guard currentUserID() == owner, passport.owner == owner else { throw SocialError.signInRequired }
-        guard PassportStamp.validFields(country: visit.countryId, year: year, month: month, styles: styles),
+        guard passport.mine == nil, PassportStamp.validFields(country: visit.countryId, year: year, month: month, styles: styles),
               year == nil || year == visit.year, month == nil || month == visit.month,
               Set(styles).isSubset(of: visit.styles),
               !passport.sent.contains(where: { $0.visitId == visit.id }) else { throw SocialError.rejected }

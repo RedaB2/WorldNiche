@@ -8,7 +8,7 @@
 
 Sign in with Apple, then log two countries in Passport and rank them in Journal. Use test entries only. Pending edits stay on the device and can sync later. Analytics collection stays off.
 
-The production ledger has all 18 migrations through `20261213000100`. The existing daily retention job covers [Where next?](where-next.md) cache expiry and Passport link expiry. [Friend Passports](travel.md#friend-passports) keep reading history private on all clients. Share selected stamps with one friend or create a local image. [Public links](passport-sharing.md#separate-rollout) remain disabled pending log redaction and authorization.
+The production ledger has all 18 migrations through `20261213000100`. The existing daily retention job covers [Where next?](where-next.md) cache expiry and Passport link expiry. [Friend Passports](travel.md#friend-passports) keep reading history private on all clients. The next migration enables country stamps and an exploration total for newly accepted Passport invitations. Existing friends keep their selected stamps. [Public links](passport-sharing.md#separate-rollout) remain disabled pending log redaction and authorization.
 
 For discovery, spin once before setting a style. General picks use a shared catalog. Choose **Travel style → Personalize with OpenAI → Allow OpenAI and save** to test the personal shortlist. A personal result says **Picked with OpenAI**. The presence of the Edge Function alone does not confirm generation.
 
@@ -49,7 +49,7 @@ Production includes the invitation metadata RPC. The website uses Vercel runtime
 
 - This branch requires Sign in with Apple. The separate friend profile is optional. See the [native copy and account audit](account-ux-audit.md) before preparing the next release.
 - Country overviews and historical facts work offline and link to their sources. Music loads independently. Keep Apple Music and Tuneping radio charts labeled with the provider and listening community they represent.
-- Private journal notes and bookmarks never become friend-visible. New accounts start with friend sharing off. Existing sharing choices are preserved.
+- Private journal notes and bookmarks never become friend-visible. New accounts start with quiz and postcard sharing off. Existing sharing choices are preserved. New Passport connections share synced country stamps and an exploration count.
 - Profile edits are immediate for their owner. Approved versions become visible to friends. Backend quotas and a scheduled worker process the latest eligible revision.
 - Friend profile setup remembers the user's automatic-check choice. Do not reintroduce per-upload consent or remove the required privacy choice.
 - Account deletion revokes Apple authorization and removes account data. Never test it with a real profile unless its owner explicitly agrees.
