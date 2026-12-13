@@ -1,6 +1,6 @@
 # Travel journal and Passport
 
-Friend Passports add one forward migration after the private account migration. The new sharing experience requires a separate backend rollout. See [deployment](deployment.md) for the existing release process.
+The 2.0 backend adds eight migrations after the original ten. Public Passport links require separate activation. See [deployment](deployment.md) for the existing release process.
 
 ## Local setup
 
@@ -16,6 +16,8 @@ The local PostgreSQL harness applies the existing ten migrations through `202611
 | `20261211000400_friend_postcards.sql` | Individual, revocable postcards between friends |
 | `20261212000100_private_account.sql` | Private account storage before optional friend profile setup |
 | `20261212000200_friend_passports.sql` | One visit per friend grant, private reading history and scoped revocation |
+| `20261212043000_where_next.sql` | Private consent, bounded model usage and expiring picks |
+| `20261213000100_passport_links.sql` | Owner inventory, export, cleanup and revocation with creation and preview disabled |
 
 Run these checks from the repository root. The backend suite creates a disposable local database. Never run its bootstrap or fixtures against a hosted project.
 
@@ -53,12 +55,12 @@ Stamps are snapshots. Editing the private visit does not expand the grant. Stop 
 
 - **Find visits in Photos** is available during onboarding, in Journal and beside **Log visit** on Passport, including filtered years. Opening the screen never requests permission. Allow limited or full library access, or skip it. The search matches existing photo coordinates to bundled country shapes and suggests calendar dates on the device. It never requests the device’s location or image contents. Scan results stay in memory. The app saves only the countries and optional visit dates you confirm as ordinary private visits. It never attaches or uploads images from a scan.
 - **Photos** supports eight private images per visit. The profile and journal photo pickers work independently of library permission. The app re-encodes selected journal images without source metadata, up to 1,600 pixels and 768 KiB per JPEG. The originals stay in Photos. Photo transfer has a separate progress state. Account JSON exports exclude album image bytes.
-- [**Share Passport**](passport-sharing.md) creates a local image or text summary. A separate confirmation creates a revocable seven-day link for selected countries. **Make a postcard** renders a local image with the country, up to three chosen photos, an optional date, greeting and a confirmed excerpt. Copies outside the app cannot be revoked.
+- [**Share Passport**](passport-sharing.md) creates a local image or text summary. Seven-day links are available only in isolated simulator testing until separate activation. **Make a postcard** renders a local image with the country, up to three chosen photos, an optional date, greeting and a confirmed excerpt. Copies outside the app cannot be revoked.
 - **Send to a friend** requires the sender’s sharing preference and a selected friend. The recipient sees the country and any explicitly selected year or highlights. Revoke from **Journal → Postcards → Sent**. Opting out, blocking, ending the friendship or a community restriction revokes access. Restoring the friendship or account does not restore previous postcards.
 - **Reviews** are self-reported. One synced visit supports one review per account and country. Publishing is a separate action, independent of Friends. Signed-in readers see the selected trip details without a profile name or photo. Free text requires human approval on each revision. See [moderation](moderation.md#travel-reviews-on-the-travel-branch).
-- **Where next?** starts with rotating ideas. Opting in uses device-local preferences, private rankings, trip highlights, ratings and feedback. Budget signals require at least three recent cost reports and a two-thirds majority to influence order. They describe traveler impressions. On supported devices Apple Intelligence can choose a sourced story from the shortlist. The local list works offline. Notes, cities, exact dates and photos stay out of recommendation inputs.
+- **Where next?** starts with rotating OpenAI selections from the public catalog. Opting in uses device-local preferences, private rankings, trip highlights, ratings and feedback. Budget signals require at least three recent cost reports and a two-thirds majority to influence order. They describe traveler impressions. On supported devices Apple Intelligence can choose a sourced story from the shortlist. The local list works offline. Notes, cities, exact dates and photos stay out of recommendation inputs.
 
-On the globe, [Where next?](where-next.md) spins directly to one suggestion. A spin counts toward neither visits nor reading progress. A separate opt-in can send a bounded profile through WorldNiche to OpenAI for occasional country picks. This requires an authorized backend rollout. Apple Intelligence still handles only the story for the current place.
+On the globe, [Where next?](where-next.md) spins directly to one suggestion. A spin counts toward neither visits nor reading progress. The primary personalization action asks for permission to send a limited travel profile through WorldNiche to OpenAI. Device-only choices stay local. Apple Intelligence still handles only the story for the current place.
 
 ## QA and rollout limits
 
@@ -68,7 +70,7 @@ The disposable PostgreSQL race test uses separate sessions for two clients and a
 
 Use synthetic photo records to check limited access, full access, denial and cancellation. Verify that changing accounts or photo access invalidates the old selection. Confirm a country with no year, retry, and check that a single private visit appears without attachments. Verify that both photo pickers still work when library access is denied.
 
-Simulator fixtures use intercepted responses. They do not exercise hosted Auth, a real Apple account, device model availability or production operations. Before an authorized rollout, review privacy disclosures, plan review queue coverage and assess photo storage capacity. The updated retention schedule in `backend/supabase/maintenance.sql` is a separate operational change. No new Edge Function or paid AI service is required.
+Simulator fixtures use intercepted responses. They do not exercise hosted Auth, a real Apple account, device model availability or production operations. Before an authorized rollout, review privacy disclosures, plan review queue coverage and assess photo storage capacity. The updated retention schedule in `backend/supabase/maintenance.sql` is a separate operational change. The Where next Edge Function is needed only for personal OpenAI picks.
 
 ## Reminder choices
 

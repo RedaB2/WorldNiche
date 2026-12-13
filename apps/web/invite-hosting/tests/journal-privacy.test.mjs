@@ -9,3 +9,29 @@ test('account journal collection and private notes are disclosed', () => {
   assert.match(privacy, /account journal entries and notes, shared explorations/);
   assert.doesNotMatch(privacy, /Your saved countries stay on your device/);
 });
+
+test('2.0 separates account sync, photo confirmation and each sharing choice', () => {
+  assert.match(privacy, /2\.0 requires Sign in with Apple/);
+  assert.match(privacy, /A friend profile is optional/);
+  assert.match(privacy, /countries and optional visit dates you select and confirm/);
+  assert.match(privacy, /photo identifiers, coordinates or capture timestamps/);
+  assert.match(privacy, /Quiz scores &amp; postcards<\/strong> starts off for new profiles/);
+  assert.match(privacy, /Each stamp shares one visit with one friend/);
+  assert.match(privacy, /Anyone with a Passport link.*up to seven days/);
+  assert.match(privacy, /Manage Passport links.*revoke a link/);
+  assert.match(privacy, /may keep copies or cached previews/);
+  assert.doesNotMatch(privacy, /New profiles start with exploration sharing on/);
+});
+
+test('general OpenAI discovery and consent for personal picks are distinct', () => {
+  const section = privacy.match(/<section id="where-next"[^>]*>([\s\S]*?)<\/section>/)?.[1] ?? '';
+  assert.match(section, /By default, OpenAI .*only the public country catalog/);
+  assert.match(section, /Only after you choose <strong>Allow OpenAI and save/);
+  assert.match(section, /visited and ranked countries, repeat visits, rounded ratings/);
+  assert.match(section, /exclude names, account and device IDs, cities, dates, coordinates, notes, photos/);
+  assert.match(section, /Picks expire after seven days/);
+  assert.match(section, /up to 30 days, longer in limited cases/);
+  assert.match(section, /Turn off personal AI picks for my account/);
+  assert.match(section, /Online picks clear when the change syncs/);
+  assert.doesNotMatch(privacy, /is used only to moderate/);
+});

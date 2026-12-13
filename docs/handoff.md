@@ -4,11 +4,13 @@
 
 ## World Niche 2.0
 
-**2.0 (20)** is the internal TestFlight candidate. The [App Store](https://apps.apple.com/app/id6824807927) remains on [1.1.1 (19)](https://github.com/RedaB2/WorldNiche/releases/tag/v1.1.1). There is no 2.0 App Store submission.
+**2.0 (21)** is the next internal TestFlight candidate. The immutable `v2.0.0` tag identifies build 20. The [App Store](https://apps.apple.com/app/id6824807927) remains on [1.1.1 (19)](https://github.com/RedaB2/WorldNiche/releases/tag/v1.1.1). There is no 2.0 App Store submission.
 
 Sign in with Apple, then log two countries in Passport and rank them in Journal. Use test entries only. Pending edits stay on the device and can sync later. Analytics collection stays off.
 
-Until the [five ordered migrations](travel.md#local-setup) are live, defer guest import and test travel locally. Cloud travel sync, confirming visits from Photos, reviews, postcards and post-visit reminders need that rollout. Accounts without a friend profile may see “Profile unavailable” after sign-in. Name and photo edits that leave sharing unchanged are blocked on the older service to protect the existing sharing choice.
+The production ledger has all 18 migrations through `20261213000100`. The existing daily retention job covers [Where next?](where-next.md) cache expiry and Passport link expiry. [Friend Passports](travel.md#friend-passports) keep reading history private on all clients. Share selected stamps with one friend or create a local image. [Public links](passport-sharing.md#separate-rollout) remain disabled pending log redaction and authorization.
+
+For discovery, spin once before setting a style. General picks use a shared catalog. Choose **Travel style → Personalize with OpenAI → Allow OpenAI and save** to test the personal shortlist. A personal result says **Picked with OpenAI**. The presence of the Edge Function alone does not confirm generation.
 
 ## Earlier releases
 

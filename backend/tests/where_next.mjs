@@ -3,6 +3,7 @@
 import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
 import {test} from "node:test";
+import {discoveryEdition} from "../scripts/where_next_discovery.mjs";
 import {createHandler} from "../supabase/functions/where-next/handler.ts";
 import {catalog} from "../supabase/functions/where-next/shortlist.ts";
 
@@ -169,4 +170,18 @@ test("refusals, incomplete results, excluded IDs, duplicates and extra output ca
   }
   assert.equal((await fixture({fail: true}).send()).status, 503);
   assert.equal((await fixture({finish: {status: "stale"}}).send()).status, 409);
+});
+
+test("shared discovery sends only public inputs and rejects overlapping or incomplete lists", async () => {
+  const lists = await discoveryEdition(async body => {
+    const input = JSON.parse(body.input);
+    assert.deepEqual(Object.keys(input).sort(), ["eligible", "theme"]);
+    assert.equal(body.store, false);
+    assert.equal(body.model, "gpt-6-luna");
+    return complete({countries: input.eligible.slice(0, 8)});
+  });
+  assert.equal(lists.length, 6);
+  assert.deepEqual(lists.flat(), catalog.slice(0, 48));
+  await assert.rejects(discoveryEdition(async () => complete({countries})), /Invalid discovery/);
+  await assert.rejects(discoveryEdition(async () => complete({countries: ["FR"]})), /Invalid discovery/);
 });

@@ -106,11 +106,13 @@ Use the Supabase dashboard or an authenticated Supabase CLI for the project abov
 
 Link the CLI to the project, inspect remote migration history, then review `supabase db push --dry-run` before applying. Some original migrations were applied through the dashboard, so reconcile the ledger against the actual schema before the first CLI push. Never blindly replay the entire migration directory on production.
 
-The November 24 production rollout compared the live schema and grants against the historical migrations, recorded the seven matching versions as applied, then installed the invitation metadata and two quiz migrations. Future dry runs should start from this ten-migration baseline. Review the five pending migrations in order. Travel visits, travel reviews, travel photos and friend postcards must precede the private account migration. Merging source does not apply them.
+The November 24 production rollout compared the live schema and grants against the historical migrations, recorded the seven matching versions as applied, then installed the invitation metadata and two quiz migrations. The December rollout added the [eight travel and discovery migrations](travel.md#local-setup). A production dry run after `20261213000100` found no pending migrations. The 18-version ledger includes the staged, closed-by-default Passport links migration. Never replay an older copy from a feature branch. Verify the ledger and deployed grants before each rollout.
 
-**Friend Passports require a backend-first rollout.** Verify the 15 migrations through `20261212000100_private_account.sql`, including the review and export corrections. After authorization, apply only the new `20261212000200_friend_passports.sql` migration to that baseline. It removes friend access to readings for old clients too. Existing friendships start with zero shared visits. No storage, worker or Edge Function changes are needed.
+**Friend Passports** followed the 15 migrations through `20261212000100_private_account.sql`, including the review and export corrections. The `20261212000200_friend_passports.sql` migration removes friend access to readings for older clients too. Existing friendships start with zero shared visits. No storage, worker or Edge Function changes are needed.
 
 Verify `supports_private_reading`, the empty legacy friend projection, selected fields, revocation and cross-account isolation before distributing a client. Older services can still show previously shared readings to older apps until migration or opt-out. This client ignores those fields, holds new reading dates locally and disables new quiz and postcard opt-ins on an incompatible service. Keep the migration in place if reverting the app. Recheck public privacy disclosures before release. See [Friend Passports](travel.md#friend-passports).
+
+**Where next and Passport links** extend the account export in order. [Where next](where-next.md) uses an authenticated Edge Function and a dedicated provider key. [Passport link activation](passport-sharing.md#separate-rollout) is separate from applying the schema. The existing `worldniche-retention` job was updated in place for both features.
 
 Deploy functions from `backend/` with `supabase functions deploy delete-account` or `supabase functions deploy moderate-profile`. Both have gateway JWT verification disabled in `config.toml`; their handlers verify the caller themselves. Keep that authentication intact. Local `[auth]` defaults and legacy email templates are not an authoritative snapshot of hosted Auth settings; do not push project-wide Auth configuration as part of a function deploy.
 
@@ -165,7 +167,8 @@ The replacement Mac uses the `WorldNiche` ASC keychain profile with the `WorldNi
 
 | Credential | Where it belongs |
 | --- | --- |
-| `OPENAI_API_KEY` | Supabase Edge secrets; moderation-only permissions |
+| `OPENAI_API_KEY` | Supabase Edge secrets for moderation only |
+| `WHERE_NEXT_OPENAI_KEY` | Separate Supabase Edge secret for Where next Responses access |
 | `WORLDNICHE_MODERATION_WORKER_SECRET` | Supabase Edge secrets and Vault entry `worldniche_moderation_worker_secret` |
 | Worker URL | Vault entry `worldniche_moderation_url` |
 | `APPLE_CLIENT_ID`, `APPLE_TEAM_ID`, `APPLE_KEY_ID`, `APPLE_PRIVATE_KEY` | Supabase Edge secrets for Apple revocation |

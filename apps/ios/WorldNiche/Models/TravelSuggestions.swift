@@ -123,6 +123,25 @@ extension ReviewSignal {
 }
 
 enum TravelSuggestions {
+    // Shared OpenAI selections use the public catalog alone. Rotate whole lists
+    // between sessions, preserving the model's order within each list.
+    private static let discoveryLists: [[String]] = {
+        guard let url = Bundle.main.url(forResource: "where-next-discovery", withExtension: "json"),
+              let data = try? Data(contentsOf: url), data.count <= 4096,
+              let lists = try? JSONDecoder().decode([[String]].self, from: data),
+              lists.allSatisfy({ $0.count == 8 }) else { return [] }
+        let ids = lists.flatMap { $0 }
+        guard Set(ids).count == ids.count, Set(ids).isSubset(of: CountryRepository.countries.map(\.id))
+        else { return [] }
+        return lists
+    }()
+
+    static func discoveryIDs(seed: Int) -> [String] {
+        guard !discoveryLists.isEmpty else { return [] }
+        let start = Int(seed.magnitude % UInt(discoveryLists.count))
+        return (discoveryLists[start...] + discoveryLists[..<start]).flatMap { $0 }
+    }
+
     // The same country can suit different people with a different outing.
     private static let outings = Dictionary(uniqueKeysWithValues: TravelPersona.all.flatMap { persona in
         persona.outings.map { ($0.key, (choices: Set(persona.answers), outing: $0.value)) }
@@ -216,17 +235,25 @@ enum TravelSuggestions {
                        personalOrder: @autoclosure () -> [String] = [],
                        evidence: [String: ReviewSignal] = [:],
                        modelIDs: [String] = [],
+                       useDiscovery: Bool = false,
                        seed: Int) -> [PlaceSuggestion] {
         var groups: [String: [TravelVisit]] = [:]
         var history: [Example] = []
         let answers = Set(preferences?.persona?.answers ?? [])
-        var modelOrder: [String: Int] = [:]
+        let picks: [String]
         if let preferences {
             groups = Dictionary(grouping: visits(), by: \.countryId)
             history = examples(groups: groups, order: personalOrder(), feedback: preferences.feedback)
-            for (position, id) in modelIDs.enumerated() where modelOrder[id] == nil {
-                modelOrder[id] = position
-            }
+            // Stay on general picks while personalized results are pending, offline
+            // or exhausted. A device-only choice retains local ranking.
+            picks = modelIDs + (useDiscovery ? discoveryIDs(seed: seed) : [])
+        } else {
+            // Never use a cached personal list after a withdrawal or account change.
+            picks = discoveryIDs(seed: seed)
+        }
+        var modelOrder: [String: Int] = [:]
+        for (position, id) in picks.enumerated() where modelOrder[id] == nil {
+            modelOrder[id] = position
         }
 
         let cold = answers.isEmpty && history.isEmpty && preferences?.interests.isEmpty != false && preferences?.budget == nil

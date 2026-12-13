@@ -146,7 +146,7 @@ extension SocialStore {
         }
         if let notice = whereNextSession.notice, notice.workspace == travel.workspaceID { return notice.message }
         guard whereNextAIEnabled else { return nil }
-        return whereNextSession.running == whereNextRefreshID ? "Updating picks…" : "Using on-device picks"
+        return whereNextSession.running == whereNextRefreshID ? "Updating picks…" : "Using the built-in collection"
     }
 
     // Compare only the disclosed fields. A spin, a private note or a new photo
@@ -168,7 +168,7 @@ extension SocialStore {
         }
         let previous = whereNextRefreshID
         guard travel.setSuggestionSettings(data, account: travel.whereNextAccount) else { return false }
-        if preferences == nil { whereNextSession.notice = nil }
+        if preferences == nil || !ai { whereNextSession.notice = nil }
         if grantAI && ai && preferences != nil && !whereNextAIEnabled {
             startWhereNext(.enable(workspace))
         } else if previous != whereNextRefreshID {
@@ -237,8 +237,8 @@ extension SocialStore {
             } catch {
                 guard !Task.isCancelled, workspace == travel.workspaceID, whereNextOwner == owner else { return }
                 let message = work == .enable(workspace)
-                    ? "Couldn’t enable AI. Try again when connected."
-                    : "Using on-device picks. AI is unavailable."
+                    ? "Personal AI picks are unavailable. Your style is saved on this device."
+                    : "Personal picks couldn’t refresh. The collection is still available."
                 whereNextSession.notice = (workspace, message)
             }
         }
