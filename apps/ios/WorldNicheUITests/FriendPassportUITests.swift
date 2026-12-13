@@ -117,11 +117,20 @@ final class FriendPassportUITests: XCTestCase {
 
     @MainActor func testLegacyReaderHasNoTravelAndCanStillManageFriendship() {
         let app = profile()
-        tap(app.buttons[sam])
-        XCTAssertTrue(app.staticTexts["Visits Sam shares with you will appear here."].waitForExistence(timeout: 6))
+        let row = app.buttons[sam]
+        XCTAssertTrue(row.waitForExistence(timeout: 6))
+        XCTAssertFalse(row.label.contains("Private passport"))
+        tap(row)
+        let empty = app.staticTexts["No stamps to show"]
+        XCTAssertTrue(empty.waitForExistence(timeout: 6))
         XCTAssertFalse(app.staticTexts["sharedVisitTotals"].exists)
         XCTAssertFalse(app.staticTexts["Japan"].exists)
         XCTAssertFalse(app.staticTexts["Morocco"].exists)
+        tap(app.buttons["What Sam sees"])
+        XCTAssertTrue(app.buttons["What Sam sees"].wait(for: \.isSelected, toEqual: true, timeout: 5))
+        XCTAssertTrue(empty.exists)
+        XCTAssertFalse(app.staticTexts["sharedVisitTotals"].exists)
+        XCTAssertTrue(app.buttons["sharePassportVisit"].exists)
         tap(app.buttons["Friend options"])
         for option in ["Report profile", "Remove friend", "Block person"] {
             XCTAssertTrue(app.buttons[option].waitForExistence(timeout: 4))

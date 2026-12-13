@@ -99,16 +99,9 @@ struct FriendRow: View {
             ProfilePhotoAvatar(symbol: friend.avatar, displayName: friend.displayName, path: friend.avatarPath, size: 50)
             VStack(alignment: .leading, spacing: 5) {
                 Text(ProfileIdentity.displayName(for: friend.displayName)).font(.headline)
-                if let passport {
-                    Group {
-                        if let summary = passport.theirs {
-                            Text(summary.totals)
-                        } else if passport.received.isEmpty {
-                            Label("Private passport", systemImage: "lock")
-                        } else {
-                            Text(passport.received.totals)
-                        }
-                    }.font(.subheadline).foregroundStyle(Palette.muted)
+                if let passport, passport.theirs != nil || !passport.received.isEmpty {
+                    Text(passport.theirs?.totals ?? passport.received.totals)
+                        .font(.subheadline).foregroundStyle(Palette.muted)
                 }
             }
             Spacer(minLength: 0)
@@ -199,7 +192,6 @@ struct FriendPassportView: View {
                                 Text(name.count <= 10 ? "What \(name) sees" : "What they see").tag(true)
                             }.pickerStyle(.segmented).accessibilityIdentifier("passportSide")
                             FriendBooklet(
-                                preview: preview, recipient: name,
                                 name: preview ? ProfileIdentity.displayName(for: profile.displayName) : name,
                                 avatar: preview ? profile.avatar : friend.avatar,
                                 path: preview ? profile.avatarPath : friend.avatarPath,
@@ -320,8 +312,6 @@ struct FriendPassportView: View {
 }
 
 private struct FriendBooklet: View {
-    let preview: Bool
-    let recipient: String
     let name: String
     let avatar: String
     let path: String?
@@ -344,13 +334,6 @@ private struct FriendBooklet: View {
                     .foregroundStyle(PassportMap.gold).accessibilityHidden(true)
             }
             PassportMap(countries: summary?.places ?? stamps.countries)
-                .opacity(summary == nil && stamps.isEmpty ? 0.36 : 1)
-                .overlay {
-                    if summary == nil && stamps.isEmpty {
-                        Image(systemName: "lock.fill").font(.title2).foregroundStyle(PassportMap.gold)
-                            .frame(width: 58, height: 58).background(Palette.forest, in: Circle())
-                    }
-                }
             Divider().overlay(PassportMap.gold.opacity(0.6))
             if let summary {
                 Text(summary.totals).scaledFont(size: 21, weight: .medium, design: .serif)
@@ -360,7 +343,7 @@ private struct FriendBooklet: View {
                     Text("No stamps yet").font(.subheadline).foregroundStyle(PassportMap.gold)
                 }
             } else if stamps.isEmpty {
-                Text(preview ? "You haven’t shared any visits with \(recipient)." : "Visits \(recipient) shares with you will appear here.")
+                Text("No stamps to show")
                     .font(.subheadline).multilineTextAlignment(.center).foregroundStyle(.white)
             } else {
                 HStack(spacing: 12) {
