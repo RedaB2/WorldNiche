@@ -105,6 +105,25 @@ listing = f"public.my_passport_links('{owner}')"
 assert call(sender, "public.export_my_data()")["passport_links"] == []
 run(sender + "select public.ensure_private_account();")
 call(other, "public.update_my_profile('Observer','leaf',true)")
+first, repeat, japan, unshared = [visit(code) for code in ("MA", "MA", "JP", "BR")]
+call(sender, sync(first, repeat, japan, unshared))
+
+# Simulate a previously issued link while sharing is paused. Even a valid
+# owner with synced visits cannot mint another link or open its preview.
+prior_id = run(f"""insert into wn_private.passport_links(owner_id,token_hash,countries,design,palette,format)
+    values ('{owner}',extensions.digest(repeat('a',64),'sha256'),array['MA'],'atlas','pine','portrait')
+    returning id;""")
+for client in [anon, sender, "set role service_role;"]:
+    denied(client, "public.passport_link_preview(repeat('a',64))")
+    denied(client, create())
+    denied(client, create().replace("public.", "wn_private."))
+prior_links = call(sender, listing)
+assert [item["id"] for item in prior_links] == [prior_id]
+assert call(sender, "public.export_my_data()")["passport_links"] == prior_links
+assert call(sender, revoke({"id": prior_id})) is True and call(sender, listing) == []
+print("PASS: migrations deny Passport creation and previews while owners can list, export and revoke.")
+
+run((Path(__file__).resolve().parents[1] / "supabase" / "enable_passport_links.sql").read_text())
 for expr in [listing, create(), f"public.revoke_passport_link('{owner}',gen_random_uuid())"]:
     denied(anon, expr)
     denied(other, expr)
@@ -114,8 +133,6 @@ for role in [anon, sender, other, "set role service_role;"]:
 denied(sender, "wn_private.export_before_passport_links()")
 assert run("select provolatile from pg_proc where oid='public.passport_link_preview(text)'::regprocedure;") == "v"
 
-first, repeat, japan, unshared = [visit(code) for code in ("MA", "MA", "JP", "BR")]
-call(sender, sync(first, repeat, japan, unshared))
 for invalid in ["null", "'{}'", "array[null]", "array['FR']", "array['MA','MA']", "array['MA',null]",
                 "array['ma']", "array['MA','ZZ']", "array[['MA'],['JP']]", "array['<script>']",
                 "array_fill('MA'::text,array[13])"]:

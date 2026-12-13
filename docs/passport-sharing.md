@@ -6,6 +6,8 @@ Journal postcards, country readings and quiz challenges use the same local contr
 
 ## Anyone with the link
 
+Public link creation and previews start disabled. Local image sharing works independently. Owners can always list, export and revoke their own links.
+
 **Create a link** starts with nothing selected. Pick 1 to 12 synced countries, review the exact selection and confirm **Create 7-day link**. The public fields are country codes, design, palette and format. Counts come from those codes alone. The same link never expands with new trips. The app checks the page, payload and preview image before offering the URL. If verification fails it attempts revocation. Use **Manage Passport links** to check uncertain results, including timeouts. Revocation does not require the original URL.
 
 This is separate from a friend grant, a private postcard and an invitation. Anyone who obtains the URL can open it, including blocked people, forwardees and preview services. Blocking a friend cannot identify a browser. Revoke the link to stop new reads. The service also closes it on expiry, removal of the last synced visit in a selected country, community restriction or account deletion. Copies and cached previews may remain.
@@ -26,11 +28,24 @@ sh backend/tests/run_database.sh --isolated node backend/tests/passport_local.mj
 bash scripts/check.sh swift
 ```
 
+The backend suite checks that migrations alone deny creation and preview while preserving owner access. It then runs the activation SQL in the disposable cluster. The loopback server also enables links in its own isolated database.
+
 Run the same isolated command without `--test` for a loopback-only database and recipient server. Run `PassportStudioUITests` with `TEST_RUNNER_WORLDNICHE_PASSPORT_LOCAL=1` on one simulator at a time against a fresh fixture. The URL fetch test uses Apple's LPMetadataProvider independently of the app. To test Save, grant add-only access on a disposable simulator and set `TEST_RUNNER_WORLDNICHE_TEST_SAVE_PRINT=1`. Also run `LocalShareUITests` on a phone and unfolded Duo. Stop the server after testing.
 
 ## Separate rollout
 
-1. Review privacy disclosures, retention and access-log redaction for all four capability paths, including platform request logs. Verify database and monitoring configuration excludes sensitive parameters. Do this before enabling creation.
-2. Follow [deployment](deployment.md). Keep applied migrations immutable. Apply any approved earlier migrations first, then `20261213000100_passport_links.sql` and refresh the existing retention job from `backend/supabase/maintenance.sql`. This migration wraps the current account export, so preserve chronological order with pending Friends and Where Next changes.
-3. Verify the Vercel production function using the existing invitation service URL and public key. Check a synthetic link without a session, then revoke and repeat all four reads. The website can land independently. Missing services leave local image sharing available.
-4. Before release, validate actual Messages delivery and disabled previews on consenting test devices. Check revoked and expired URLs, an older app and a browser without the app. Only enable `WORLDNICHE_PASSPORT_APP_LINKS=1` after compatible installs are available. Verify both association paths and invitation handling again. The default remains a web link.
+1. Follow [deployment](deployment.md). Keep applied migrations immutable. Apply Friend Passports and Where Next before `20261213000100_passport_links.sql` to preserve the account export chain. Refresh the existing retention job from `backend/supabase/maintenance.sql`. The migration withholds execution of both creation functions and the preview function. The website can land independently.
+2. Before activation, review privacy disclosures and retention. Verify that platform, application and monitoring logs exclude or redact the bearer values on `/p/`, `/p-data/`, `/p-card/` and `/p-og/`, and that database logs exclude sensitive parameters. [Vercel runtime logs](https://vercel.com/docs/logs/runtime) can include the actual request path. Browser cache and referrer controls do not prevent this. Keep activation on hold until verified.
+3. Only after the owner authorizes public access, run [enable_passport_links.sql](../backend/supabase/enable_passport_links.sql) separately on the verified target. This opens previews to anyone holding the link and creation to authenticated owners. Verify the Vercel production function using the existing invitation service URL and public key. Check a synthetic link without a session, then revoke and repeat all four reads.
+4. Before release, validate actual Messages delivery and disabled previews on consenting test devices. Check revoked and expired URLs, an older app and a browser without the app. Only enable `WORLDNICHE_PASSPORT_APP_LINKS=1` after compatible installs are available. This flag controls Universal Links and the Smart App Banner. Verify both association paths and invitation handling again. The default remains a web link.
+
+To suspend creation and previews together while preserving owner management, revoke the activation grants in one transaction. Any unexpired links still in storage can work again after reactivation.
+
+```sql
+begin;
+revoke execute on function public.passport_link_preview(text) from anon, authenticated;
+revoke execute on function wn_private.create_passport_link(uuid,text[],text,text,text),
+  public.create_passport_link(uuid,text[],text,text,text) from authenticated;
+notify pgrst, 'reload schema';
+commit;
+```

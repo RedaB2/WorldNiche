@@ -159,15 +159,15 @@ create or replace function public.export_my_data() returns jsonb language sql se
   select wn_private.export_my_data()
 $$;
 
+-- Keep creation and preview closed until the separate enable_passport_links.sql rollout.
+-- Owners can still manage and revoke their links while sharing is suspended.
 revoke all on function wn_private.passport_card(wn_private.passport_links),wn_private.remove_passport_links(),
   public.passport_link_preview(text) from public, anon, authenticated, service_role;
-grant execute on function public.passport_link_preview(text) to anon,authenticated;
 revoke all on function wn_private.export_my_data(),wn_private.create_passport_link(uuid,text[],text,text,text),
   public.create_passport_link(uuid,text[],text,text,text),wn_private.my_passport_links(uuid),public.my_passport_links(uuid),
   wn_private.revoke_passport_link(uuid,uuid),public.revoke_passport_link(uuid,uuid)
   from public, anon, authenticated, service_role;
-grant execute on function wn_private.export_my_data(),wn_private.create_passport_link(uuid,text[],text,text,text),
-  public.create_passport_link(uuid,text[],text,text,text),wn_private.my_passport_links(uuid),public.my_passport_links(uuid),
+grant execute on function wn_private.export_my_data(),wn_private.my_passport_links(uuid),public.my_passport_links(uuid),
   wn_private.revoke_passport_link(uuid,uuid),public.revoke_passport_link(uuid,uuid) to authenticated;
 
 notify pgrst, 'reload schema';

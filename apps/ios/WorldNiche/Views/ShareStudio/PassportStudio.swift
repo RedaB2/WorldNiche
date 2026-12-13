@@ -116,11 +116,14 @@ struct PassportStudio: View {
             }
             Text(proof.summary).font(.subheadline.weight(.medium)).accessibilityIdentifier("printSummary")
             StudioStyleControls(palette: $palette, format: $format)
+            // Public links require separate server activation. Exercise the full flow in isolated tests.
+            #if DEBUG && targetEnvironment(simulator)
             Button { links = true } label: {
                 Label("Create a link", systemImage: "link").font(.subheadline.weight(.semibold))
                     .padding(.horizontal, 18).frame(minHeight: 44).background(.thinMaterial, in: Capsule())
             }.buttonStyle(.plain).accessibilityIdentifier("reviewPassportLink")
                 .accessibilityHint("Choose countries and review who can see your Passport before publishing.")
+            #endif
         }.multilineTextAlignment(.center)
     }
 

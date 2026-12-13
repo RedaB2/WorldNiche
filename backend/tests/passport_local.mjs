@@ -50,6 +50,9 @@ await sql(`begin;
   select public.sync_travel_visits('${owner}',0,'${JSON.stringify(changes)}');
   commit;`);
 
+// Enable the recipient flow only inside this disposable loopback fixture.
+await sql(await readFile(new URL("../supabase/enable_passport_links.sql", import.meta.url), "utf8"));
+
 // All SQL expressions are fixed. The database checks each country against the
 // owner's synced visits and validates the design, palette and format.
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
