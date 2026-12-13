@@ -2,7 +2,7 @@ import XCTest
 
 final class AnalyticsUITests: XCTestCase {
     @MainActor
-    func testOptionalConsentPersistsAndCanBeWithdrawn() {
+    func testOptionalConsentPersistsAndCanBeWithdrawn() throws {
         continueAfterFailure = false
         let app = XCUIApplication()
         app.launchArguments = ["-worldniche-social-fixture", "signup", "-worldniche-intro-previews-fixture", "ready",
@@ -24,7 +24,7 @@ final class AnalyticsUITests: XCTestCase {
         app.terminate()
         app.launchArguments = ["-worldniche-social-fixture", "signup", "-worldniche-intro-previews-fixture", "ready",
                                "-worldniche-intro-fixture", "resume", "-worldniche-analytics-fixture"]
-        withdrawConsent(in: app)
+        try withdrawConsent(in: app)
         let restored = openUsageSettings(in: app)
         XCTAssertEqual(restored.value as? String, "0", "Opt-out must survive another launch")
         app.terminate()
@@ -41,7 +41,10 @@ final class AnalyticsUITests: XCTestCase {
         settings.tap()
         XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 8))
         let preferences = app.buttons["settingsAnalytics"].firstMatch
-        for _ in 0..<5 where !preferences.isHittable { app.collectionViews.firstMatch.swipeUp() }
+        for _ in 0..<5 {
+            if preferences.isHittable { break }
+            app.collectionViews.firstMatch.swipeUp()
+        }
         XCTAssertTrue(preferences.wait(for: \.isHittable, toEqual: true, timeout: 5))
         preferences.tap()
         XCTAssertTrue(app.navigationBars["Usage & diagnostics"].waitForExistence(timeout: 10))
@@ -51,13 +54,16 @@ final class AnalyticsUITests: XCTestCase {
     }
 
     @MainActor
-    private func withdrawConsent(in app: XCUIApplication) {
+    private func withdrawConsent(in app: XCUIApplication) throws {
         let choice = openUsageSettings(in: app)
+        // Read the persisted row before resolving its nested switch. Fetching
+        // the parent again after a child lookup can stall the hosted simulator.
+        let before = try choice.snapshot()
+        XCTAssertEqual(before.value as? String, "1")
         let control = choice.switches.firstMatch
         if control.exists {
             // On the hosted simulator a brief tap left the Settings switch on.
             // Move the thumb once and verify that both accessibility values change.
-            XCTAssertEqual(choice.value as? String, "1")
             XCTAssertTrue(control.wait(for: \.isHittable, toEqual: true, timeout: 10))
             XCTAssertEqual(control.value as? String, "1")
             let on = control.coordinate(withNormalizedOffset: CGVector(dx: 0.75, dy: 0.5))
@@ -71,8 +77,6 @@ final class AnalyticsUITests: XCTestCase {
             return
         }
         // Some OS versions expose only the row.
-        XCTAssertTrue(choice.waitForExistence(timeout: 5))
-        XCTAssertEqual(choice.value as? String, "1")
         toggle(choice, expecting: "0")
         app.terminate()
     }
