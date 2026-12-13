@@ -10,5 +10,13 @@ select cron.schedule('worldniche-retention', '17 3 * * *', $job$
      delete from wn_private.travel_review_reports where resolved_at < now()-interval '90 days';
    end if;
  end $reviews$;
+ do $discovery$
+ begin
+   if to_regclass('wn_private.where_next') is not null then
+     update wn_private.where_next set fingerprint=null,claim=null,countries=null,expires_at=null
+       where expires_at <= now();
+     delete from wn_private.where_next_charges where charged_at <= now()-interval '24 hours';
+   end if;
+ end $discovery$;
 $job$);
 -- Verify through cron.job and cron.job_run_details. Alert on failed runs.
