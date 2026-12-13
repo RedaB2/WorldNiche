@@ -1238,8 +1238,10 @@ private final class CheckSuite {
               "Sign-in and local quiz never grant AI access")
         fixture.fail(endpoint, statuses: [404])
         store.saveWhereNext(prefs, workspace: workspace, grantAI: true)
+        check(store.isGeneratingWhereNext && store.whereNextAIStatus == nil,
+              "Wait from the initial permission check without a second loading label")
         await settle(store)
-        check(!store.whereNextAIEnabled && store.whereNextAIIDs.isEmpty && requests("refresh").isEmpty,
+        check(!store.isGeneratingWhereNext && !store.whereNextAIEnabled && store.whereNextAIIDs.isEmpty && requests("refresh").isEmpty,
               "Older backends fail closed without uploading a profile")
         check(store.whereNextAIStatus != nil, "Explain an unavailable personal service")
         check(!store.saveWhereNext(prefs, workspace: workspace), "Personalizing requires permission")
@@ -1249,7 +1251,7 @@ private final class CheckSuite {
         fixture.clearRequests()
         store.saveWhereNext(prefs, workspace: workspace, grantAI: true)
         await settle(store)
-        check(store.whereNextAIEnabled && store.whereNextAIIDs.first == "SI" && requests("refresh").count == 1,
+        check(!store.isGeneratingWhereNext && store.whereNextAIEnabled && store.whereNextAIIDs.first == "SI" && requests("refresh").count == 1,
               "One explicit grant gets a quiz-based shortlist with zero visits")
         let first = requests("refresh").first
         let quiz = first?.json()["profile"] as? [String: Any]
@@ -1266,6 +1268,7 @@ private final class CheckSuite {
         await restored.refresh()
         fixture.fail(endpoint, statuses: [503])
         restored.scheduleWhereNextRefresh()
+        check(!restored.isGeneratingWhereNext, "Consent checks leave valid cached picks immediately available")
         await settle(restored)
         check(restored.whereNextAIIDs == store.whereNextAIIDs && requests("refresh").count == 1,
               "Reopening offline uses the same account’s fresh cache")
@@ -1329,8 +1332,10 @@ private final class CheckSuite {
         responseGate.arm(endpoint, requiring: "countries")
         store.scheduleWhereNextRefresh()
         check(await waitForHeldResponse(), "Expected an in-flight shortlist")
+        check(store.isGeneratingWhereNext, "A spin can wait for the shortlist after the grant")
         fixture.fail(endpoint, statuses: [503])
         store.saveWhereNext(nil, workspace: workspace)
+        check(!store.isGeneratingWhereNext, "Withdrawal immediately ends the wait for a personal result")
         responseGate.release()
         await settle(store)
         check(!store.whereNextAIEnabled && store.travel.suggestionSettings == nil &&
@@ -1374,7 +1379,7 @@ private final class CheckSuite {
         fixture.switchAccount(to: userB)
         await resumed.signInWithApple(identityToken: appleIdentityToken, nonce: appleNonce, name: nil)
         responseGate.release()
-        check(!resumed.whereNextAIEnabled && resumed.whereNextAIIDs.isEmpty &&
+        check(!resumed.isGeneratingWhereNext && !resumed.whereNextAIEnabled && resumed.whereNextAIIDs.isEmpty &&
               !resumed.saveWhereNext(prefs, workspace: old, grantAI: true) &&
               !resumed.revokeWhereNextAI(workspace: old), "No late response, grant or reset crosses accounts")
         await resumed.signOut()

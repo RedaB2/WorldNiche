@@ -156,9 +156,7 @@ final class TravelUITests: XCTestCase {
         tap(app.buttons["interest_Food"])
         tap(app.buttons["applySuggestions"])
         tap(app.buttons["grantAI"])
-        waitForPersonalPicks(app)
-        tap(app.buttons["spinButton"])
-        XCTAssertTrue(app.staticTexts["matchReason"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.staticTexts["matchReason"].waitForExistence(timeout: 12))
         let pick = app.buttons["landingCountry"]
         XCTAssertFalse(pick.label.contains("Japan"))
         capture("Personal suggestion", app)
@@ -188,10 +186,8 @@ final class TravelUITests: XCTestCase {
         capture("Travel style", app)
         tap(app.buttons["applySuggestions"])
         tap(app.buttons["grantAI"])
-        waitForPersonalPicks(app)
-        tap(spin)
         let reason = app.staticTexts["matchReason"]
-        XCTAssertTrue(reason.waitForExistence(timeout: 8))
+        XCTAssertTrue(reason.waitForExistence(timeout: 12))
         let landing = app.buttons["landingCountry"]
         let first = landing.label
         XCTAssertTrue(first.contains("Slovenia"), first)
@@ -256,7 +252,17 @@ final class TravelUITests: XCTestCase {
         tap(personalize)
         let disclosure = app.staticTexts["aiDisclosure"]
         XCTAssertTrue(disclosure.waitForExistence(timeout: 6))
-        XCTAssertTrue(disclosure.label.contains("rankings, ratings and reactions with OpenAI"))
+        XCTAssertTrue(disclosure.label.contains("AI partner"))
+        XCTAssertFalse(disclosure.label.contains("OpenAI"))
+        let details = app.staticTexts["picksDataDetails"]
+        XCTAssertFalse(details.exists)
+        tap(app.buttons["picksData"])
+        XCTAssertTrue(details.waitForExistence(timeout: 6))
+        XCTAssertTrue(details.label.contains("OpenAI"))
+        XCTAssertTrue(details.label.contains("rankings"))
+        XCTAssertTrue(details.label.contains("ratings"))
+        tap(app.buttons["picksData"])
+        XCTAssertTrue(details.waitForNonExistence(timeout: 6))
         XCTAssertTrue(app.descendants(matching: .any)["picksPrivacy"].firstMatch.exists)
         XCTAssertEqual(app.buttons["grantAI"].label, "Allow")
         tap(app.buttons["cancelAI"])
@@ -264,21 +270,34 @@ final class TravelUITests: XCTestCase {
         XCTAssertFalse(app.staticTexts["personalPicksNotice"].exists)
         tap(personalize)
         tap(app.buttons["grantAI"])
-        waitForPersonalPicks(app)
-        tap(app.buttons["spinButton"])
+        let spin = app.buttons["spinButton"]
+        XCTAssertTrue(spin.wait(for: \.label, toEqual: "Spinning…", timeout: 6))
+        XCTAssertFalse(spin.isEnabled)
+        XCTAssertFalse(app.staticTexts["personalPicksNotice"].exists)
         let reason = app.staticTexts["matchReason"]
-        XCTAssertTrue(reason.waitForExistence(timeout: 8))
+        XCTAssertTrue(reason.waitForExistence(timeout: 12))
+        XCTAssertTrue(spin.isEnabled)
         XCTAssertTrue(app.buttons["landingCountry"].label.contains("South Korea"))
         XCTAssertFalse(app.staticTexts["pickSource"].exists)
         capture("Japan ranked first", app)
         tap(app.buttons["Journal"].firstMatch)
         tap(app.buttons["Rank countries"])
-        tap(app.buttons["rankOptions_FR"])
-        tap(app.buttons["Move to first"])
-        XCTAssertTrue(app.descendants(matching: .any)["rank_1_FR"].firstMatch.waitForExistence(timeout: 5))
+        let elements = app.descendants(matching: .any)
+        let france = elements["rank_2_FR"].firstMatch
+        XCTAssertTrue(france.waitForExistence(timeout: 6))
+        // Earlier ranking lists support the same long press on the row itself.
+        let handles = elements["rankHandle_FR"].firstMatch.exists
+        let source = handles ? elements["rankHandle_FR"].firstMatch : france
+        let target = elements[handles ? "rankHandle_JP" : "rank_1_JP"].firstMatch
+        let start = source.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        let end = target.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.2))
+        start.press(forDuration: 0.75, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.3)
+        XCTAssertTrue(elements["rank_1_FR"].firstMatch.waitForExistence(timeout: 5))
         tap(app.buttons["Explore"].firstMatch)
         waitForPersonalPicks(app)
-        tap(app.buttons["spinButton"])
+        XCTAssertEqual(spin.label, "Where next?")
+        XCTAssertFalse(reason.exists)
+        tap(spin)
         XCTAssertTrue(reason.waitForExistence(timeout: 8))
         XCTAssertTrue(app.buttons["landingCountry"].label.contains("Slovenia"))
         capture("France ranked first", app)

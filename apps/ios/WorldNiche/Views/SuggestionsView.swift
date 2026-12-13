@@ -12,10 +12,10 @@ struct SuggestionSettingsView: View {
     @State private var showDetails = false
     @AccessibilityFocusState private var focusTitle: Bool
     let workspace: UUID
-    let didSave: () -> Void
+    let didSave: (Bool) -> Void
     let enabled: Bool
 
-    init(current: SuggestionPreferences?, workspace: UUID, didSave: @escaping () -> Void) {
+    init(current: SuggestionPreferences?, workspace: UUID, didSave: @escaping (Bool) -> Void) {
         enabled = current != nil
         _draft = State(initialValue: current ?? SuggestionPreferences())
         _answers = State(initialValue: current == nil ? [] : nil)
@@ -56,7 +56,7 @@ struct SuggestionSettingsView: View {
                     Menu("Personal picks", systemImage: "ellipsis.circle") {
                         Button("Turn off personal picks for my account", role: .destructive) {
                             guard social.revokeWhereNextAI(workspace: workspace) else { failed = true; return }
-                            didSave()
+                            didSave(false)
                             dismiss()
                         }.accessibilityIdentifier("revokeAI")
                     }.accessibilityIdentifier("pickOptions")
@@ -237,7 +237,7 @@ struct SuggestionSettingsView: View {
 
     private func commit(_ value: SuggestionPreferences?, grantAI: Bool = false) {
         guard social.saveWhereNext(value, workspace: workspace, grantAI: grantAI) else { failed = true; return }
-        didSave()
+        didSave(grantAI || (value != nil && social.isGeneratingWhereNext))
         dismiss()
     }
 }
@@ -245,33 +245,70 @@ struct SuggestionSettingsView: View {
 struct PersonalPicksPermission: View {
     @Environment(SocialStore.self) private var social
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var type
+    @State private var expanded = false
+    @State private var height: CGFloat = 226
     let allow: () -> Void
 
     var body: some View {
+        let links = type >= .xxLarge ? AnyLayout(VStackLayout(spacing: 0)) : AnyLayout(HStackLayout(spacing: 20))
+        let actions = type.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 10)) : AnyLayout(HStackLayout(spacing: 12))
         ScrollView {
-            VStack(spacing: 16) {
-                Text("Share your travel preferences, visits, rankings, ratings and reactions with OpenAI for personal picks?")
-                    .scaledFont(size: 23, design: .serif)
+            VStack(spacing: 10) {
+                Text("Picks just for you")
+                    .scaledFont(size: 27, design: .serif)
+                    .accessibilityAddTraits(.isHeader)
+                Text("Let our AI partner use your trips, rankings and tastes to suggest places?")
+                    .font(.body)
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("aiDisclosure")
-                if let url = social.privacyPolicyURL {
-                    Link("Privacy policy", destination: URL(string: "#where-next", relativeTo: url)?.absoluteURL ?? url)
-                        .font(.subheadline).accessibilityIdentifier("picksPrivacy")
+                links {
+                    Button.haptic {
+                        expanded.toggle()
+                    } label: {
+                        HStack(spacing: 5) {
+                            Text("AI partner & data")
+                            Image(systemName: expanded ? "chevron.up" : "chevron.down")
+                                .font(.caption2.bold()).accessibilityHidden(true)
+                        }.frame(minHeight: 44)
+                    }
+                    .accessibilityValue(expanded ? "Expanded" : "Collapsed")
+                    .accessibilityIdentifier("picksData")
+                    if let url = social.privacyPolicyURL {
+                        Link("Privacy policy", destination: URL(string: "#where-next", relativeTo: url)?.absoluteURL ?? url)
+                            .underline().frame(minHeight: 44).accessibilityIdentifier("picksPrivacy")
+                    }
                 }
-                Button.haptic(action: allow) {
-                    Text("Allow").font(.headline)
-                        .frame(maxWidth: .infinity, minHeight: 52)
-                        .background(Palette.forest, in: Capsule()).foregroundStyle(.white)
-                }.buttonStyle(.plain).accessibilityIdentifier("grantAI")
-                Button.haptic("Not now") { dismiss() }
-                    .frame(minHeight: 44).accessibilityIdentifier("cancelAI")
+                .font(.footnote.weight(.semibold))
+                if expanded {
+                    Text("With your permission, OpenAI can receive your travel style answers, interests, budget range, likes, passes, visited countries, rankings, repeat visits, rounded ratings and trip highlights. Turn off personal picks in Travel style to stop sharing updates.")
+                        .font(.footnote).foregroundStyle(Palette.muted)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.bottom, 6)
+                        .accessibilityIdentifier("picksDataDetails")
+                }
+                actions {
+                    Button.haptic { dismiss() } label: {
+                        Text("Not now").frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.glass).accessibilityIdentifier("cancelAI")
+                    Button.haptic(action: allow) {
+                        Text("Allow").frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.glassProminent).tint(Palette.forest).accessibilityIdentifier("grantAI")
+                }
+                .controlSize(.large).font(.headline)
             }
             .multilineTextAlignment(.center)
-            .padding(24).padding(.top, 12).frame(maxWidth: 500).frame(maxWidth: .infinity)
+            .padding(.horizontal, 22).padding(.top, 28).padding(.bottom, 16)
+            .frame(maxWidth: 500).frame(maxWidth: .infinity)
+            .onGeometryChange(for: CGFloat.self) { ceil($0.size.height) } action: { height = $0 }
         }
+        .frame(idealHeight: height)
         .scrollBounceBehavior(.basedOnSize)
         .background(Palette.paper).foregroundStyle(Palette.pine).tint(Palette.pine)
-        .presentationDetents([.medium, .large]).presentationDragIndicator(.visible)
+        .presentationSizing(.form.fitted(horizontal: false, vertical: true))
+        .presentationDetents([.height(height)]).presentationDragIndicator(.visible)
     }
 }
 

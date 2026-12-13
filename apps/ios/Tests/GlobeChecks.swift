@@ -178,6 +178,32 @@ struct GlobeChecks {
                    "Reduce Motion disables release inertia")
         }
 
+        let origin = GlobeOrientation(latitude: 32, longitude: 179)
+        let speed = GlobeOrientation.cruisingSpeed
+        for elapsed in [0.0, 0.03, 0.7, 2.4, 12.75, 18.0] {
+            let cruising = origin.rotated(horizontal: elapsed * speed, vertical: 0)
+            for longitude in [-179.0, -80, 0, 35, 179] {
+                let destination = GlobeOrientation(latitude: -25, longitude: longitude)
+                let duration = 1.8
+                func landing(_ t: Double) -> GlobeOrientation {
+                    cruising.interpolated(to: destination, fraction: t, extraTurn: 2 * .pi, initialTravel: speed * duration)
+                }
+                let step = 0.00001
+                let distance = (cruising.longitude - landing(step).longitude).remainder(dividingBy: 2 * .pi)
+                expect(abs(distance / (step * duration) - speed) < 0.001,
+                       "The first landing frame carries the speed of the ongoing spin")
+                var previous = cruising
+                for frame in 1...108 {
+                    let next = landing(Double(frame) / 108)
+                    expect((previous.longitude - next.longitude).remainder(dividingBy: 2 * .pi) > 0,
+                           "A result arriving at any longitude keeps turning in the same direction")
+                    previous = next
+                }
+                expect(abs(simd_dot(previous.quaternion.vector, destination.quaternion.vector)) > 0.99999,
+                       "The spin lands precisely on the selected country")
+            }
+        }
+
         var orientation = GlobeOrientation(latitude: 32, longitude: -5)
         for step in 0..<2_000 {
             orientation = orientation.rotated(horizontal: 0.2, vertical: step % 2 == 0 ? 0.1 : -0.1)

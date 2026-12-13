@@ -124,7 +124,10 @@ struct ExploreView: View {
     @State private var spinToken = 0
     @State private var globeResetToken = 0
     @State private var hasTouchedGlobe = false
-    @State private var isSpinning = false
+    @Environment(\.scenePhase) private var scenePhase
+    private enum SpinPhase { case idle, waiting, landing }
+    @State private var spinPhase = SpinPhase.idle
+    private var isSpinning: Bool { spinPhase != .idle }
     @State private var detail: Country?
     @State private var showAbout = false
     @State private var library: DiscoveryCollection?
@@ -224,9 +227,10 @@ struct ExploreView: View {
                     .id(social.travel.owner)
             }
             .sheet(isPresented: $suggestions) {
-                SuggestionSettingsView(current: savedStyle, workspace: social.travel.workspaceID) {
+                SuggestionSettingsView(current: savedStyle, workspace: social.travel.workspaceID) { showPick in
                     clearMatch()
                     deck = DiscoveryDeck()
+                    if showPick { spin() }
                 }
             }
             .onChange(of: social.travel.workspaceID) {
@@ -267,6 +271,7 @@ struct ExploreView: View {
                         }
                         clearMatch()
                         deck = DiscoveryDeck()
+                        spin()
                     } else {
                         respond(request == .like, settings: settings, grantAI: true)
                     }
@@ -346,8 +351,8 @@ struct ExploreView: View {
                     }
                     .padding(.horizontal, 12)
                     .frame(maxWidth: .infinity, minHeight: 57)
-                    .foregroundStyle(.white)
-                    .background(Palette.forest, in: Capsule())
+                    .foregroundStyle(isSpinning ? Color.primary : .white)
+                    .background(isSpinning ? Color(uiColor: .systemGray4) : Palette.forest, in: Capsule())
                 }
                 .buttonStyle(.plain)
                 .fixedSize(horizontal: false, vertical: true)
@@ -361,7 +366,7 @@ struct ExploreView: View {
                     .font(.subheadline.weight(.semibold)).frame(minHeight: 44)
                     .accessibilityIdentifier("useRankings")
             }
-            if match == nil || !social.whereNextAIEnabled, let status = social.whereNextAIStatus {
+            if !isSpinning, match == nil || !social.whereNextAIEnabled, let status = social.whereNextAIStatus {
                 Text(status)
                     .font(.caption).foregroundStyle(Palette.muted).multilineTextAlignment(.center)
                     .accessibilityIdentifier("personalPicksNotice")
@@ -371,12 +376,34 @@ struct ExploreView: View {
                 StoryPicker(country: match.country, settings: settings).id(match.id)
             }
         }
-        .task(id: spinToken) {
-            // A gesture can interrupt SceneKit before its completion callback.
-            guard isSpinning else { return }
-            try? await Task.sleep(for: .seconds(2))
-            if !Task.isCancelled { finishSpin() }
+        .task(id: spinDelay) {
+            guard let delay = spinDelay else { return }
+            if delay > .zero { try? await Task.sleep(for: delay) }
+            guard !Task.isCancelled else { return }
+            if spinPhase == .waiting { drawPick() }
+            else { finishSpin() }
         }
+        .onDisappear { cancelPendingSpin() }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .background { cancelPendingSpin() }
+        }
+        .onChange(of: suggestions || library != nil || showQuiz || showStreak || showAbout) { _, presented in
+            if presented { cancelPendingSpin() }
+        }
+    }
+
+    // A response restarts the wait task with no delay. Bound the wait even if
+    // the network stalls, and guard against a missed SceneKit completion.
+    private var spinDelay: Duration? {
+        switch spinPhase {
+        case .idle: nil
+        case .waiting: social.isGeneratingWhereNext ? .seconds(18) : .zero
+        case .landing: .seconds(2)
+        }
+    }
+
+    private func cancelPendingSpin() {
+        if spinPhase == .waiting { clearMatch() }
     }
 
     private func reaction(like: Bool) -> some View {
@@ -403,11 +430,22 @@ struct ExploreView: View {
             failedToSave = true
             return
         }
-        if !like || social.travel.visits.contains(where: { $0.countryId == match.id }) { spin() }
+        if grantAI || !like || social.travel.visits.contains(where: { $0.countryId == match.id }) { spin() }
     }
 
+    // Only an explicit request starts a spin. A background refresh, including
+    // one caused by a ranking change, can supply the next pick but never opens it.
     private func spin() {
         guard !isSpinning else { return }
+        if social.isGeneratingWhereNext {
+            clearMatch()
+            spinPhase = .waiting
+        } else {
+            drawPick()
+        }
+    }
+
+    private func drawPick() {
         let personal = social.whereNextAIIDs
         let ranked = TravelSuggestions.picks(preferences: preferences, visits: social.travel.visits,
                                               evidence: signals, modelIDs: personal, seed: seed)
@@ -420,7 +458,7 @@ struct ExploreView: View {
         lastOption = ranked.count == 1
         personalMatch = personal.contains(pick.id)
         match = pick
-        isSpinning = true
+        spinPhase = .landing
         selected = pick.country
         spinToken += 1
     }
@@ -429,12 +467,12 @@ struct ExploreView: View {
         personalMatch = false
         match = nil
         lastOption = false
-        isSpinning = false
+        spinPhase = .idle
     }
 
     private func finishSpin() {
-        guard isSpinning, let match else { return }
-        withAnimation(reduceMotion ? nil : .snappy(duration: 0.28)) { isSpinning = false }
+        guard spinPhase == .landing, let match else { return }
+        withAnimation(reduceMotion ? nil : .snappy(duration: 0.28)) { spinPhase = .idle }
         AccessibilityNotification.Announcement("\(match.country.name). \(match.reason)").post()
     }
 
@@ -533,12 +571,14 @@ struct ExploreView: View {
         ZStack(alignment: .bottom) {
             WorldGlobeView(countries: CountryRepository.countries, selectedCountry: selected,
                            spinToken: spinToken, resetToken: globeResetToken,
+                           awaitingPick: spinPhase == .waiting && !reduceMotion,
                            onInteraction: { hasTouchedGlobe = true },
                            onSpinFinished: finishSpin) { country in
                 clearMatch()
                 Telemetry.shared.record(.globeSelected)
                 selected = country
             }
+            .allowsHitTesting(!isSpinning)
             .accessibilityLabel("Interactive world globe")
             .accessibilityIdentifier("interactiveGlobe")
             .frame(minHeight: 160, idealHeight: preferredHeight, maxHeight: preferredHeight)

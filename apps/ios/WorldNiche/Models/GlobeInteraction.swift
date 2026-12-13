@@ -30,6 +30,19 @@ struct GlobeOrientation {
         return result
     }
 
+    static let cruisingSpeed = Double.pi
+
+    /// Blend a continuing turn into a landing without pausing or changing
+    /// direction. The additional term preserves the initial angular velocity
+    /// and drops to zero with zero slope at the destination.
+    func interpolated(to destination: Self, fraction t: Double, extraTurn: Double, initialTravel: Double) -> Self {
+        let eased = t * t * (3 - 2 * t)
+        let longitudeChange = (destination.longitude - longitude).remainder(dividingBy: 2 * .pi)
+        let carry = initialTravel * t * (1 - t) * (1 - t)
+        return rotated(horizontal: (extraTurn - longitudeChange) * eased + carry,
+                       vertical: (destination.latitude - latitude) * eased)
+    }
+
     /// Screen-distance rotation has independent axes and no surface-projection singularity.
     func dragging(from start: CGPoint, to end: CGPoint, in size: CGSize, viewport: GlobeViewport) -> Self {
         let diameter = min(size.width, size.height)

@@ -126,16 +126,26 @@ extension SocialStore {
         return cache.countries
     }
 
+    // A consent check with a valid cache and a withdrawal never block a spin.
+    var isGeneratingWhereNext: Bool {
+        guard whereNextOwner != nil else { return false }
+        switch whereNextSession.running {
+        case .enable(let workspace):
+            return workspace == travel.workspaceID
+        case .check(let workspace, let version, .some):
+            return workspace == travel.workspaceID && version == travel.whereNextAccount?.version && whereNextAIIDs.isEmpty
+        default:
+            return false
+        }
+    }
+
     var whereNextAIStatus: String? {
-        guard whereNextOwner != nil else { return nil }
-        if whereNextSession.running == .enable(travel.workspaceID) { return "Finding your picks…" }
+        guard whereNextOwner != nil, !isGeneratingWhereNext else { return nil }
         if let account = travel.whereNextAccount, account.version == nil {
             return "Personal picks will turn off across devices when you reconnect."
         }
         if !whereNextAIIDs.isEmpty { return "Your picks are ready" }
         if let notice = whereNextSession.notice, notice.workspace == travel.workspaceID { return notice.message }
-        guard whereNextAIEnabled else { return nil }
-        if case .check(_, _, .some) = whereNextSession.running { return "Finding your picks…" }
         return nil
     }
 

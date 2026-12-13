@@ -12,6 +12,7 @@ struct WorldGlobeView: UIViewRepresentable {
     let selectedCountry: Country?
     let spinToken: Int
     var resetToken = 0
+    var awaitingPick = false
     var allowsCountrySelection = true
     var mode: Mode = .explore
     var onInteraction: () -> Void = {}
@@ -48,7 +49,7 @@ struct WorldGlobeView: UIViewRepresentable {
         context.coordinator.mode = mode
         context.coordinator.onInteraction = onInteraction
         updateAccessibility(uiView)
-        context.coordinator.updateSelection(selectedCountry, spinToken: spinToken)
+        context.coordinator.updateSelection(selectedCountry, spinToken: spinToken, awaitingPick: awaitingPick)
         context.coordinator.resetIfNeeded(token: resetToken, country: selectedCountry)
     }
 
@@ -94,6 +95,7 @@ struct WorldGlobeView: UIViewRepresentable {
         private var gesturePoint = CGPoint.zero
         private var displayLink: CADisplayLink?
         private var animation: NavigationAnimation?
+        private var cruise: (started: TimeInterval, start: GlobeOrientation, viewport: GlobeViewport)?
         private var momentum: GlobeMomentum?
         private var borderGeometry: SCNGeometry?
 
@@ -105,6 +107,7 @@ struct WorldGlobeView: UIViewRepresentable {
             let viewport: GlobeViewport
             let destinationViewport: GlobeViewport
             let extraTurn: Double
+            let initialTravel: Double
         }
         private let atlas = GlobeAtlas.shared
 
@@ -174,14 +177,24 @@ struct WorldGlobeView: UIViewRepresentable {
             view.addGestureRecognizer(tap)
         }
 
-        func updateSelection(_ country: Country?, spinToken: Int) {
+        func updateSelection(_ country: Country?, spinToken: Int, awaitingPick: Bool) {
             let isFirstUpdate = lastSpinToken == nil
             let shouldSpin = !isFirstUpdate && lastSpinToken != spinToken
             let didChange = selectedID != country?.id
             lastSpinToken = spinToken
-            guard didChange || shouldSpin || isFirstUpdate else { return }
+            if awaitingPick && !UIAccessibility.isReduceMotionEnabled {
+                guard cruise == nil else { return }
+                stopAnimation()
+                markerNode.isHidden = true
+                cruise = (CACurrentMediaTime(), orientation, viewport)
+                startDisplayLink()
+                return
+            }
+            let wasCruising = cruise != nil
+            guard didChange || shouldSpin || isFirstUpdate || wasCruising else { return }
             selectedID = country?.id
             guard let country else {
+                stopAnimation()
                 markerNode.isHidden = true
                 return
             }
@@ -190,7 +203,7 @@ struct WorldGlobeView: UIViewRepresentable {
             markerNode.simdOrientation = simd_quatf(from: SIMD3<Float>(0, 1, 0), to: direction)
             markerNode.isHidden = false
             // Discovery browsing changes only the marker. Location previews follow their country.
-            guard isFirstUpdate || shouldSpin || mode == .location else { return }
+            guard isFirstUpdate || shouldSpin || wasCruising || mode == .location else { return }
             navigate(to: country, spinning: shouldSpin, animated: !isFirstUpdate)
         }
 
@@ -202,6 +215,7 @@ struct WorldGlobeView: UIViewRepresentable {
         }
 
         private func navigate(to country: Country?, spinning: Bool, animated: Bool) {
+            let continuing = spinning && cruise != nil
             stopAnimation()
             let destination = GlobeOrientation(latitude: country?.latitude ?? 22, longitude: country?.longitude ?? 18)
             guard animated && !UIAccessibility.isReduceMotionEnabled else {
@@ -212,15 +226,32 @@ struct WorldGlobeView: UIViewRepresentable {
                 if spinning { Task { @MainActor in onSpinFinished() } }
                 return
             }
-            animation = NavigationAnimation(started: CACurrentMediaTime(), duration: spinning ? 1.8 : 0.55,
+            let duration = spinning ? 1.8 : 0.55
+            animation = NavigationAnimation(started: CACurrentMediaTime(), duration: duration,
                 start: orientation, destination: destination, viewport: viewport,
-                destinationViewport: GlobeViewport(), extraTurn: spinning ? 2 * .pi : 0)
+                destinationViewport: GlobeViewport(), extraTurn: spinning ? 2 * .pi : 0,
+                initialTravel: continuing ? GlobeOrientation.cruisingSpeed * duration : 0)
+            startDisplayLink()
+        }
+
+        private func startDisplayLink() {
             let link = CADisplayLink(target: self, selector: #selector(animate(_:)))
             displayLink = link
             link.add(to: .main, forMode: .common)
         }
 
         @objc private func animate(_ link: CADisplayLink) {
+            if let cruise {
+                let elapsed = max(0, link.timestamp - cruise.started)
+                orientation = cruise.start.rotated(horizontal: GlobeOrientation.cruisingSpeed * elapsed, vertical: 0)
+                worldNode.simdOrientation = orientation.quaternion
+                if viewport.scale != GlobeViewport.initialScale || viewport.offset != .zero {
+                    let t = min(1, elapsed / 0.55)
+                    viewport = cruise.viewport.interpolated(to: GlobeViewport(), fraction: t * t * (3 - 2 * t))
+                    updateViewport()
+                }
+                return
+            }
             if let momentum {
                 orientation = momentum.orientation(at: link.timestamp)
                 worldNode.simdOrientation = orientation.quaternion
@@ -230,9 +261,8 @@ struct WorldGlobeView: UIViewRepresentable {
             guard let animation else { return }
             let t = min(1, max(0, (link.timestamp - animation.started) / animation.duration))
             let eased = t * t * (3 - 2 * t)
-            let longitudeChange = (animation.destination.longitude - animation.start.longitude).remainder(dividingBy: 2 * .pi)
-            orientation = animation.start.rotated(horizontal: (-longitudeChange + animation.extraTurn) * eased,
-                vertical: (animation.destination.latitude - animation.start.latitude) * eased)
+            orientation = animation.start.interpolated(to: animation.destination, fraction: t,
+                extraTurn: animation.extraTurn, initialTravel: animation.initialTravel)
             viewport = animation.viewport.interpolated(to: animation.destinationViewport, fraction: eased)
             worldNode.simdOrientation = orientation.quaternion
             updateViewport()
@@ -246,6 +276,7 @@ struct WorldGlobeView: UIViewRepresentable {
             displayLink?.invalidate()
             displayLink = nil
             animation = nil
+            cruise = nil
             momentum = nil
         }
 
@@ -320,11 +351,7 @@ struct WorldGlobeView: UIViewRepresentable {
                 momentum = GlobeMomentum(orientation: orientation, velocity: recognizer.releaseVelocity,
                     viewport: viewport, size: view.bounds.size, started: CACurrentMediaTime(),
                     reduceMotion: UIAccessibility.isReduceMotionEnabled)
-                if momentum != nil {
-                    let link = CADisplayLink(target: self, selector: #selector(animate(_:)))
-                    displayLink = link
-                    link.add(to: .main, forMode: .common)
-                }
+                if momentum != nil { startDisplayLink() }
             }
         }
 
