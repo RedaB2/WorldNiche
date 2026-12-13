@@ -282,12 +282,17 @@ final class CountryReadingUITests: XCTestCase {
     private func openCountry(_ country: String, in app: XCUIApplication, selectAtlas: Bool = true) {
         if selectAtlas {
             if app.buttons["closeLibrary"].exists { app.buttons["closeLibrary"].tap() }
-            app.buttons["Explore"].firstMatch.tap()
-            app.buttons["countrySearch"].tap()
+            // The tab can exist underneath the launch globe before it accepts taps.
+            let explore = app.buttons["Explore"].firstMatch
+            XCTAssertTrue(explore.wait(for: \.isHittable, toEqual: true, timeout: 10))
+            explore.tap()
+            let countries = app.buttons["countrySearch"]
+            XCTAssertTrue(countries.wait(for: \.isHittable, toEqual: true, timeout: 6))
+            countries.tap()
         }
         let search = app.searchFields.firstMatch
-        if !search.exists { app.scrollViews.firstMatch.swipeDown() }
-        XCTAssertTrue(search.waitForExistence(timeout: 5), app.debugDescription)
+        if !search.waitForExistence(timeout: 2) { app.scrollViews.firstMatch.swipeDown() }
+        XCTAssertTrue(search.waitForExistence(timeout: 5))
         if search.value as? String != country {
             search.tap()
             if let value = search.value as? String, !value.isEmpty, value != search.placeholderValue {
