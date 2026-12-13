@@ -99,6 +99,11 @@ enum SocialUITestFixture {
             _ = seed.save(TravelVisit(countryId: "JP", year: 2024, styles: ["Cities"], city: "Osaka"))
             _ = seed.save(TravelVisit(countryId: "GR"))
         }
+        if ["travel", "gate-guest", "gate-offline", "gate-expired", "gate-revoked"].contains(mode) {
+            let seed = TravelStore(defaults: defaults)
+            seed.activate(signedOut ? nil : owner)
+            seedTravel(seed)
+        }
         if mode == "travel-repeat" {
             let seed = TravelStore(defaults: defaults)
             seed.activate(owner)
@@ -107,11 +112,6 @@ enum SocialUITestFixture {
             seed.save(TravelVisit(countryId: "FR", year: 2024, city: "Nice"))
             seed.save(TravelVisit(countryId: "JP", year: 2023, city: "Kyoto"))
             seed.rankCountries(["FR", "JP"])
-        }
-        if ["travel", "gate-guest", "gate-offline", "gate-expired", "gate-revoked"].contains(mode) {
-            let seed = TravelStore(defaults: defaults)
-            seed.activate(signedOut ? nil : owner)
-            seedTravel(seed)
         }
         if mode == "gate-unconfigured" {
             return (journal, SocialStore(journal: journal, defaults: defaults, configuration: nil))
