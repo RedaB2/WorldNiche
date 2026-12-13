@@ -5,6 +5,13 @@ struct FriendInvitationView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var showSetup = false
 
+    private func invitationButton(_ title: LocalizedStringKey, action: @escaping () -> Void) -> some View {
+        Button.haptic(action: action) {
+            Text(title).foregroundStyle(.white)
+        }
+        .buttonStyle(.glassProminent).tint(Palette.forest)
+    }
+
     var body: some View {
         NavigationStack {
             VStack(spacing: 24) {
@@ -15,8 +22,7 @@ struct FriendInvitationView: View {
                         .scaledFont(size: 32, design: .serif).multilineTextAlignment(.center)
                     Text("Find their Passport in Profile → Friends.")
                         .font(.body).foregroundStyle(Palette.muted).multilineTextAlignment(.center)
-                    Button.haptic("Done") { social.dismissInvitation() }
-                        .buttonStyle(.glassProminent).tint(Palette.forest)
+                    invitationButton("Done") { social.dismissInvitation() }
                         .accessibilityIdentifier("friendInvitationDone")
                 } else if !social.isConfigured {
                     ContentUnavailableView("Invitations unavailable", systemImage: "person.2", description: Text("Try again later."))
@@ -28,8 +34,7 @@ struct FriendInvitationView: View {
                     } else {
                         Text("We couldn’t load your profile yet.")
                             .foregroundStyle(Palette.muted).multilineTextAlignment(.center)
-                        Button.haptic("Try again") { Task { await social.refresh() } }
-                            .buttonStyle(.glassProminent).tint(Palette.forest)
+                        invitationButton("Try again") { Task { await social.refresh() } }
                             .accessibilityIdentifier("retryInvitationProfile")
                     }
                 } else if social.needsProfileSetup && social.hasPendingInvitation {
@@ -37,8 +42,7 @@ struct FriendInvitationView: View {
                         .scaledFont(size: 32, design: .serif).multilineTextAlignment(.center)
                     Text("Choose a name to continue. A nickname is fine.")
                         .foregroundStyle(Palette.muted).multilineTextAlignment(.center)
-                    Button.haptic("Finish your profile") { showSetup = true }
-                        .buttonStyle(.glassProminent).tint(Palette.forest)
+                    invitationButton("Finish your profile") { showSetup = true }
                         .accessibilityIdentifier("finishProfileForInvitation")
                 } else if let preview = social.pendingInvitation, preview.sharesPassport,
                           !social.isConnectingInvitation, social.invitationMessage == nil {
@@ -48,8 +52,8 @@ struct FriendInvitationView: View {
                     Text("You’ll both see each other’s Passport countries and exploration count. Your Journal stays private.")
                         .foregroundStyle(Palette.muted).multilineTextAlignment(.center)
                         .accessibilityIdentifier("connectFriendDisclosure")
-                    Button.haptic("Connect") { Task { await social.connectFriend(previewID: preview.id) } }
-                        .buttonStyle(.glassProminent).tint(Palette.forest).controlSize(.large)
+                    invitationButton("Connect") { Task { await social.connectFriend(previewID: preview.id) } }
+                        .controlSize(.large)
                         .disabled(social.isBusy).accessibilityIdentifier("connectFriend")
                 } else if social.isConnectingInvitation || (social.hasPendingInvitation && social.invitationMessage == nil) {
                     ProgressView("Connecting you…").accessibilityIdentifier("connectingFriendInvitation")
@@ -58,11 +62,10 @@ struct FriendInvitationView: View {
                     Text(message).font(.callout).foregroundStyle(Palette.muted).multilineTextAlignment(.center)
                         .accessibilityIdentifier("invitationError")
                     if social.canRetryInvitation {
-                        Button.haptic("Try again") {
+                        invitationButton("Try again") {
                             Telemetry.shared.record(.inviteRetried)
                             Task { await social.acceptInvitation() }
                         }
-                            .buttonStyle(.glassProminent).tint(Palette.forest)
                             .disabled(social.isBusy)
                             .accessibilityIdentifier("retryFriendInvitation")
                     }
