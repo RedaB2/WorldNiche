@@ -25,20 +25,34 @@ The [public privacy policy](https://worldniche.app/privacy) describes account co
 
 Sources used for the classification: [Apple's App Privacy definitions](https://developer.apple.com/app-store/app-privacy-details/), [Supabase log documentation](https://supabase.com/docs/guides/platform/logs), and [Supabase log field reference](https://supabase.com/docs/guides/observability/log-field-reference). Revisit these answers whenever collection, providers or purposes change. Published labels do not replace the remaining release checks in [App Store readiness](app-store-readiness.md).
 
-## Next release review
+## WorldNiche 2.0 privacy review
 
-The integrated project links the PostHog SDK with collection disabled. The draft manifest and [analytics release gate](analytics.md#release-gate) need review alongside public disclosures and App Store answers before any approved build can offer opt-in analytics.
+The table above is historical. The 2.0 [privacy manifest](../apps/ios/WorldNiche/Resources/PrivacyInfo.xcprivacy) and [website policy](../apps/web/landing-site/privacy.html) describe the new build. Editing those files does not change App Store Connect. Before public submission, reconcile the archived privacy report with the [Apple data types and purposes](https://developer.apple.com/app-store/app-privacy-details/) and the [release copy checklist](account-ux-audit.md#before-release).
 
-The table above records the previous release. The account branch requires Apple sign-in for access and separates private sync from optional friend profiles. Review account fields, migration, private photos, sharing defaults and the [release copy checklist](account-ux-audit.md#before-release) before submission.
+The 2.0 beta links PostHog with collection disabled. The draft manifest also covers Analytics and Crash Data. Follow the [analytics release gate](analytics.md#release-gate) before enabling collection.
 
-Optional photo matching uses only permitted Photos metadata while the review is open. Source photo identifiers, coordinates, raw capture dates and unconfirmed suggestions stay on device.
+### Accounts, travel and sharing
+
+- Apple sign-in is required. Friend profiles remain optional. Earlier guests can choose to import their own data. Visits, photos and rankings then queue for private sync. Imported notes, bookmarks and reading history stay local until edited.
+- Photo matching runs locally. Source photo identifiers, coordinates, capture timestamps and unconfirmed suggestions stay on device. Selected countries and confirmed calendar dates, including corrections to existing visits, become ordinary private journal data. Explicitly attached photos sync separately and count under Photos or Videos.
+- The [Friends migration](travel.md#friend-passports) ends access to reading history even on older clients. New profiles begin with quiz and postcard sharing off. Preserve existing choices. A Passport stamp is a separate revocable selection for one friend. Signed-in readers can see a published review without the author’s name or photo. A moderator checks written tips.
+- [Passport link](passport-sharing.md) creation and previews start disabled. After activation, anyone with the URL can see the selected countries and design for up to seven days. Revocation stops new reads. Copies and cached previews may persist. Keep link tokens out of logs. Photos and selected memory excerpts can leave through the iOS share sheet and are excluded from friend stamps and link previews.
 
 Post-visit reminders require a chosen home country and explicit opt-in before requesting or using approximate location while the app is open. Background checks require a separate opt-in and Always access. On-device matching can suggest the country just left, excluding home. A Lock Screen preview may name the country. No visit is logged automatically.
 
 WorldNiche never saves or transmits the coordinates. Local reminder data includes an owner marker, home and current country codes, country changes and timing, and up to six unconfirmed reminders. Each is available for review for seven days from its due time. The next app run or check removes expired entries. Opting out or changing accounts clears this data.
 
-See [travel privacy and rollout checks](travel.md). Reassess the signed-in journal, rankings, photos, reviews and friend postcards for the next release before changing the published disclosures.
+### Where next?
 
-## Where next? activation review
+General OpenAI picks use the public country catalog by default. On-device personalization does not grant permission to send travel information to OpenAI. Following [Apple guideline 5.1.2(i)](https://developer.apple.com/app-store/review/guidelines/#data-use-and-sharing), the app discloses the recipient and asks separately before sending [personalized requests](where-next.md#privacy-and-refresh). Automatic profile checks also have their own permission.
 
-The quiz and ordinary globe spins work on device. Before enabling [optional AI picks](where-next.md#privacy-and-refresh), review the public moderation-only language, account-linked personalization purposes, Apple disclosures, retention and withdrawal. This feature needs its own consent. It sends a bounded profile through WorldNiche to OpenAI. Confirmed visits can contribute country codes, including visits added from Photos. Photo dates, unconfirmed suggestions, media, notes and other people’s shared stamps stay out of the profile. No public disclosures change with this branch.
+The manifest adds [Product Personalization](https://developer.apple.com/documentation/technotes/tn3184-adding-data-collection-details-to-your-privacy-manifest) to four linked categories. None is used for tracking.
+
+| Category | How personalization uses it |
+| --- | --- |
+| User ID | WorldNiche associates permission, usage limits and cached picks with the account. OpenAI receives no account, session or device ID. |
+| Coarse Location | Confirmed countries from visits, including those added from Photos, can influence the eligible country list. Recorded cities, photo coordinates and reminder locations stay out of recommendations. |
+| Other User Content | Travel style choices, interests, budget tier, rankings, repeat visits, rounded ratings and trip highlights can influence picks. Private notes, photos and exact dates stay out. |
+| Product Interaction | Likes and passes can influence ranking and exclusions. Daily quiz answers and friends’ stamps stay out. |
+
+Personal picks expire after seven days. Withdrawal clears them locally and at the service when connected. Another offline device may retain picks until reconnection or expiry. Attempts count toward a 24-hour limit even after deletion removes the account association. The provider request uses `store: false`. [OpenAI’s data controls](https://developers.openai.com/api/docs/guides/your-data) describe default abuse monitoring retention of up to 30 days and limited exceptions.
