@@ -24,8 +24,17 @@ final class AnalyticsUITests: XCTestCase {
         app.terminate()
         app.launchArguments = ["-worldniche-social-fixture", "signup", "-worldniche-intro-previews-fixture", "ready",
                                "-worldniche-intro-fixture", "resume", "-worldniche-analytics-fixture"]
+        withdrawConsent(in: app)
+        let restored = openUsageSettings(in: app)
+        XCTAssertEqual(restored.value as? String, "0", "Opt-out must survive another launch")
+        app.terminate()
+    }
+
+    @MainActor
+    private func openUsageSettings(in app: XCUIApplication) -> XCUIElement {
         app.launch()
-        XCTAssertTrue(profile.waitForExistence(timeout: 8))
+        let profile = app.buttons.matching(NSPredicate(format: "label == %@", "Profile")).firstMatch
+        XCTAssertTrue(profile.waitForExistence(timeout: 10))
         profile.tap()
         let settings = app.buttons["setupSettings"]
         XCTAssertTrue(settings.waitForExistence(timeout: 10))
@@ -35,6 +44,33 @@ final class AnalyticsUITests: XCTestCase {
         for _ in 0..<5 where !preferences.isHittable { app.collectionViews.firstMatch.swipeUp() }
         XCTAssertTrue(preferences.wait(for: \.isHittable, toEqual: true, timeout: 5))
         preferences.tap()
+        XCTAssertTrue(app.navigationBars["Usage & diagnostics"].waitForExistence(timeout: 10))
+        let row = app.switches["analyticsConsent"].firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 10))
+        return row
+    }
+
+    @MainActor
+    private func withdrawConsent(in app: XCUIApplication) {
+        let choice = openUsageSettings(in: app)
+        let control = choice.switches.firstMatch
+        if control.exists {
+            // On the hosted simulator a brief tap left the Settings switch on.
+            // Move the thumb once and verify that both accessibility values change.
+            XCTAssertEqual(choice.value as? String, "1")
+            XCTAssertTrue(control.wait(for: \.isHittable, toEqual: true, timeout: 10))
+            XCTAssertEqual(control.value as? String, "1")
+            let on = control.coordinate(withNormalizedOffset: CGVector(dx: 0.75, dy: 0.5))
+            let off = control.coordinate(withNormalizedOffset: CGVector(dx: 0.25, dy: 0.5))
+            on.press(forDuration: 0.35, thenDragTo: off, withVelocity: .slow, thenHoldForDuration: 0.2)
+            let changed = expectation(for: NSPredicate(format: "value == '0'"), evaluatedWith: choice)
+            wait(for: [changed], timeout: 10)
+            XCTAssertEqual(choice.value as? String, "0")
+            XCTAssertEqual(control.value as? String, "0")
+            app.terminate()
+            return
+        }
+        // Some OS versions expose only the row.
         XCTAssertTrue(choice.waitForExistence(timeout: 5))
         XCTAssertEqual(choice.value as? String, "1")
         toggle(choice, expecting: "0")

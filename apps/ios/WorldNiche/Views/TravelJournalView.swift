@@ -185,7 +185,7 @@ struct VisitCard: View {
             .sheet(isPresented: $editing) { VisitEditor(editing: visit) }
             .sheet(isPresented: $reviews) { CountryReviewsView(country: country, preferredVisitID: visit.id) }
             .sheet(isPresented: $album) { VisitAlbum(visit: visit) }
-            .sheet(isPresented: $postcard) { PostcardComposer(visit: visit, country: country) }
+            .fullScreenCover(isPresented: $postcard) { PostcardComposer(visit: visit, country: country) }
             .sheet(isPresented: $friendShare) { ShareWithFriendsView(visit: visit) }
         }
     }

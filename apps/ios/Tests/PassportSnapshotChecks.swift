@@ -1,0 +1,27 @@
+import Foundation
+
+@main struct PassportSnapshotChecks {
+    static func main() {
+        let token = String(repeating: "9a", count: 32)
+        let base = "https://worldniche.app/p/"
+        let url = base + token
+        precondition(PassportRoute(URL(string: url)!)?.token == token)
+        for bad in [base + token.uppercased(), url + "/", url + "?", url + "#x", url + "?invite=x",
+                    String(url.dropLast()), url + "b", base + "%39" + token.dropFirst(), base + "other/" + token,
+                    "worldniche://p/" + token, "https://www.worldniche.app/p/" + token,
+                    "http://worldniche.app/p/" + token, "https://worldniche.app:443/p/" + token,
+                    "https://user@worldniche.app/p/" + token, "https://worldniche.app.evil.example/p/" + token] {
+            precondition(PassportRoute(URL(string: String(bad))!)?.token == nil)
+        }
+        precondition(PassportRoute(URL(string: "https://worldniche.app/invite/" + token)!) == nil)
+        func check(_ ids: [String]) -> [String]? {
+            PassportSnapshot(countries: ids, design: .stamps, palette: .clay, format: .story).selection?.map(\.id)
+        }
+        let first = CountryRepository.countries.prefix(12).map(\.id).sorted()
+        precondition(check(first) == first && check(["JP"]) == ["JP"])
+        for bad in [[], first + ["US"], ["JP", "JP"], ["JP", "jp"], ["NZ", "JP"], ["ZZ"], ["Kyoto"]] {
+            precondition(check(bad) == nil)
+        }
+        print("PASS: canonical Passport URLs, invitation separation and selected country bounds")
+    }
+}

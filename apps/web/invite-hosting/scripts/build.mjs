@@ -3,7 +3,7 @@ import { resolve, dirname, extname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createHash } from "node:crypto";
 import { gzipSync } from "node:zlib";
-import { readConfiguration } from "./configuration.mjs";
+import { appRoutes, readConfiguration } from "./configuration.mjs";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const production = process.argv.includes("--production")
@@ -60,7 +60,7 @@ for (const name of ["style.css", "invite.js"]) add(`/${name}`, await readFile(re
 for (const name of ["logo.png", "logo-dark.png"]) routes[`/${name}`] = routes[`/landing/assets/${name}`];
 const parsedAssociation = production ? { applinks: { details: [{
   appIDs: [`${production.apple.teamID}.${production.apple.bundleID}`],
-  components: [{ "/": "/invite/*", comment: "WorldNiche friend invitations only" }],
+  components: appRoutes(),
 }] } } : await readConfiguration(root, "association");
 if (!parsedAssociation.applinks?.details?.some((detail) => detail.appIDs?.length && detail.components?.some((component) => component["/"] === "/invite/*"))) throw new Error("Association document must identify the app and invitation route");
 const associationBytes = Buffer.from(JSON.stringify(parsedAssociation));

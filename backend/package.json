@@ -8,7 +8,7 @@
   "scripts": {
     "test:edge": "node tests/delete_account.mjs && node --test tests/moderate_profile.mjs tests/quiz_reminders.mjs tests/where_next.mjs",
     "test:moderation": "node --test tests/moderate_profile.mjs",
-    "test:database": "sh tests/run_database.sh",
+    "test:database": "sh tests/run_database.sh && sh tests/run_database.sh --isolated python3 tests/passport_links.py",
     "test:invites": "python3 tests/invite_site.py"
   },
   "devDependencies": {
