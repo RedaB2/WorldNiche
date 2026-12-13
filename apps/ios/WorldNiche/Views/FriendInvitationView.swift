@@ -3,11 +3,12 @@ import SwiftUI
 struct FriendInvitationPresentation: ViewModifier {
     let owner: UUID
     @Environment(SocialStore.self) private var social
+    @Environment(\.isEnabled) private var isEnabled
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
 
     private var needsHelp: Bool {
-        guard social.activeOwner == owner, social.presentsInvitation, !social.invitationConnected else { return false }
+        guard isEnabled, social.activeOwner == owner, social.presentsInvitation, !social.invitationConnected else { return false }
         return social.invitationMessage != nil || social.needsProfileSetup || !social.isConfigured
             || (!social.hasLoadedProfile && social.errorMessage != nil)
     }
@@ -21,12 +22,12 @@ struct FriendInvitationPresentation: ViewModifier {
                 FriendInvitationView()
             }
             .overlay(alignment: .top) {
-                if social.activeOwner == owner, let friend = social.connectedFriend {
+                if isEnabled, social.activeOwner == owner, let friend = social.connectedFriend {
                     banner(friend)
                         .transition(reduceMotion ? .opacity : .move(edge: .top).combined(with: .opacity))
                 }
             }
-            .animation(.easeOut(duration: 0.25), value: social.invitationConnected)
+            .animation(.easeOut(duration: 0.25), value: isEnabled && social.invitationConnected)
     }
 
     private func banner(_ friend: FriendConnection) -> some View {
