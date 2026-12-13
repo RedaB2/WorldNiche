@@ -8,6 +8,7 @@ struct WorldNicheApp: App {
     @State private var social: SocialStore
     @StateObject private var factCatalog = HistoricalFactCatalog.shared
     @State private var catalogRefreshID = 0
+    @State private var sharedPassport: PassportRoute?
     @Environment(\.scenePhase) private var scenePhase
 
     init() {
@@ -91,10 +92,21 @@ struct WorldNicheApp: App {
                 .onChange(of: social.isBusy) { _, busy in
                     if !busy { Task { await social.resumeInvitation() } }
                 }
-                .onOpenURL { url in Task { await social.openInvitation(url) } }
-                .onContinueUserActivity(NSUserActivityTypeBrowsingWeb) { activity in
-                    if let url = activity.webpageURL { Task { await social.openInvitation(url) } }
+                .fullScreenCover(item: $sharedPassport) { route in
+                    SharedPassportView(route: route).id(route.id)
                 }
+                .onOpenURL(perform: open)
+                .onContinueUserActivity(NSUserActivityTypeBrowsingWeb) { activity in
+                    if let url = activity.webpageURL { open(url) }
+                }
+        }
+    }
+
+    private func open(_ url: URL) {
+        if let route = PassportRoute(url) {
+            sharedPassport = route
+        } else {
+            Task { await social.openInvitation(url) }
         }
     }
 

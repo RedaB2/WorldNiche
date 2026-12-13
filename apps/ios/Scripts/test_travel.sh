@@ -12,3 +12,9 @@ swiftc -swift-version 6 \
   "$project_dir/WorldNiche/Models/PassportSummary.swift" \
   "$project_dir/Tests/TravelChecks.swift" -o "$check_dir/travel-checks"
 TMPDIR="$check_dir/" "$check_dir/travel-checks"
+
+swiftc -swift-version 6 \
+  "$project_dir/WorldNiche/Models/Country.swift" \
+  "$project_dir/WorldNiche/Models/PassportSnapshot.swift" \
+  "$project_dir/Tests/PassportSnapshotChecks.swift" -o "$check_dir/passport-checks"
+"$check_dir/passport-checks"

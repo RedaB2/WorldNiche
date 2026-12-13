@@ -33,6 +33,7 @@ struct CountryDetailView: View {
     @State private var showVisit = false
     @State private var showReviews = false
     @State private var showNote = false
+    @State private var share = false
     @State private var refreshID = 0
     private static let feedService = DiscoveryFeedService()
 
@@ -103,9 +104,8 @@ struct CountryDetailView: View {
                         journal.toggleSaved(country)
                         Telemetry.shared.record(journal.savedIDs.contains(country.id) ? .bookmarkAdded : .bookmarkRemoved)
                     }.labelStyle(.iconOnly).accessibilityIdentifier("saveCountry")
-                    ShareLink(item: shareText) {
-                        Label("Share", systemImage: "square.and.arrow.up")
-                    }
+                    Button.haptic("Share", systemImage: "square.and.arrow.up") { share = true }
+                        .labelStyle(.iconOnly).accessibilityIdentifier("shareCountry")
                 }
             }
             .safeAreaInset(edge: .bottom) {
@@ -131,6 +131,9 @@ struct CountryDetailView: View {
             .sheet(isPresented: $showVisit) { VisitEditor(country: country) }
             .sheet(isPresented: $showReviews) { CountryReviewsView(country: country) }
             .sheet(isPresented: $showNote) { JournalNoteView(country: country) }
+            .fullScreenCover(isPresented: $share) {
+                CountryShareStudio(country: country, fact: displayedFact)
+            }
             .onChange(of: social.travel.workspaceID) {
                 showVisit = false
                 showReviews = false
@@ -173,11 +176,6 @@ struct CountryDetailView: View {
     private var isExplored: Bool { journal.visitedIDs.contains(country.id) }
     private var facts: [HistoricalFact] { factCatalog[country.id] }
     private var displayedFact: HistoricalFact? { journal.displayedFact(for: country, from: facts) }
-
-    private var shareText: String {
-        guard let fact = displayedFact else { return "I’m exploring \(country.name) with WorldNiche." }
-        return "\(country.name) · \(fact.title)\n\n\(fact.body)\n\n\(fact.sourceName): \(fact.sourceURL.absoluteString)"
-    }
 
     private var readingProgress: CountryReadingProgress {
         var progress = currentProgress

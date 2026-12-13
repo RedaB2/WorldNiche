@@ -9,6 +9,7 @@ struct PassportView: View {
     @State private var findingVisits = false
     @State private var preview = false
     @State private var map = false
+    @State private var manageLinks = false
 
     var body: some View {
         let summary = PassportSummary(social.travel.visits, year: year)
@@ -30,6 +31,9 @@ struct PassportView: View {
                             }
                             stamps(summary)
                         }
+                        Button("Manage Passport links", systemImage: "link") { manageLinks = true }
+                            .font(.subheadline).frame(maxWidth: .infinity, minHeight: 44)
+                            .accessibilityIdentifier("passportLinks")
                     }.padding(20).frame(maxWidth: 1024).frame(maxWidth: .infinity)
                 }
                 .accessibilityIdentifier("passportScroll")
@@ -44,20 +48,10 @@ struct PassportView: View {
             .sheet(item: $selected) { country in
                 PassportCountryView(country: country, year: summary.year)
             }
-            .sheet(isPresented: $preview) {
-                NavigationStack {
-                    ScrollView {
-                        VStack(spacing: 22) {
-                            Text(summary.shareText).multilineTextAlignment(.center).padding().editorialCard()
-                            ShareLink(item: summary.shareText) { Label("Share totals", systemImage: "square.and.arrow.up") }
-                                .buttonStyle(.borderedProminent).tint(Palette.forest).foregroundStyle(.white)
-                        }.padding().frame(maxWidth: 540).frame(maxWidth: .infinity)
-                    }
-                    .background(Palette.paper)
-                    .navigationTitle("Preview").navigationBarTitleDisplayMode(.inline)
-                    .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { preview = false } } }
-                }.presentationDetents([.medium, .large])
+            .fullScreenCover(isPresented: $preview) {
+                PassportStudio(summary: summary)
             }
+            .sheet(isPresented: $manageLinks) { PassportLinkManager() }
             .sheet(isPresented: $map) {
                 PassportMapDetail(summary: summary)
             }
@@ -84,7 +78,7 @@ struct PassportView: View {
                 }.buttonStyle(.glass).accessibilityIdentifier("passportPeriod")
             }
             if !summary.visits.isEmpty {
-                Button("Share totals", systemImage: "square.and.arrow.up") { preview = true }
+                Button("Share Passport", systemImage: "square.and.arrow.up") { preview = true }
                     .labelStyle(.iconOnly).buttonStyle(.glass).buttonBorderShape(.circle)
                     .accessibilityIdentifier("sharePassport")
             }
