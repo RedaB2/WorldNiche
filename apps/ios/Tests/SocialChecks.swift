@@ -1241,6 +1241,9 @@ private final class CheckSuite {
         await settle(store)
         check(!store.whereNextAIEnabled && store.whereNextAIIDs.isEmpty && requests("refresh").isEmpty,
               "Older backends fail closed without uploading a profile")
+        check(store.whereNextAIStatus?.contains("unavailable") == true, "Explain an unavailable personal service")
+        store.saveWhereNext(prefs, ai: false, workspace: workspace)
+        check(store.whereNextAIStatus == nil, "Device-only save clears an earlier connection notice")
         store.saveWhereNext(prefs, ai: true, workspace: workspace)
         store.scheduleWhereNextRefresh()
         check(requests("enable").isEmpty, "Saving a stale form cannot enable disclosure")

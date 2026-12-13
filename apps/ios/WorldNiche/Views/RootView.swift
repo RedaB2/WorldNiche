@@ -131,7 +131,7 @@ struct ExploreView: View {
     @State private var suggestions = false
     @State private var deck = DiscoveryDeck()
     @State private var match: PlaceSuggestion?
-    @State private var fromAI = false
+    @State private var pickSource: String?
     @State private var signals: [String: ReviewSignal] = [:]
     @State private var requestedFeedback: Bool?
     @State private var failedToSave = false
@@ -229,7 +229,7 @@ struct ExploreView: View {
                 selected = CountryRepository.country(id: "MA") ?? CountryRepository.countries[0]
             }
             .onChange(of: social.whereNextAIEnabled) { _, enabled in
-                if fromAI && !enabled { clearMatch() }
+                if !enabled && preferences != nil { clearMatch() }
             }
             .onChange(of: social.travel.visits) {
                 if let match, preferences != nil, lastOption || social.travel.visits.contains(where: { $0.countryId == match.id }) {
@@ -249,7 +249,7 @@ struct ExploreView: View {
                 Button("Personalize") { respond(liked, settings: SuggestionPreferences()) }
                 Button("Cancel", role: .cancel) {}
             } message: { _ in
-                Text("Use your feedback, visits, rankings, ratings and trip styles for future spins. AI stays off.")
+                Text("Use your feedback, visits, rankings, ratings and trip styles on this device. Nothing is sent to OpenAI.")
             }
             .alert("Couldn’t save feedback on this device.", isPresented: $failedToSave) {
                 Button("OK", role: .cancel) {}
@@ -335,9 +335,14 @@ struct ExploreView: View {
                 .sensoryFeedback(.impact(weight: .light), trigger: spinToken)
                 if match != nil && !isSpinning { reaction(like: true) }
             }
+            if let warning = social.whereNextAIStatus, !social.whereNextAIEnabled, preferences != nil {
+                Text(warning)
+                    .font(.caption).foregroundStyle(Palette.muted).multilineTextAlignment(.center)
+                    .accessibilityIdentifier("personalPicksNotice")
+            }
             if let match, !isSpinning {
-                if social.whereNextAIEnabled {
-                    Text(fromAI ? social.whereNextAIPickLabel : "On-device pick")
+                if let pickSource {
+                    Text(pickSource)
                         .font(.caption).foregroundStyle(Palette.muted)
                         .accessibilityIdentifier("pickSource")
                 }
@@ -384,9 +389,11 @@ struct ExploreView: View {
     private func spin() {
         guard !isSpinning else { return }
         let settings = preferences
-        let shortlist = settings == nil ? [] : social.whereNextAIIDs
+        let useDiscovery = settings == nil || social.whereNextAIEnabled
+        let shortlist = settings != nil && social.whereNextAIEnabled ? social.whereNextAIIDs : []
         let ranked = TravelSuggestions.ranked(preferences: settings, visits: social.travel.visits,
-            personalOrder: social.travel.rankedCountryIDs, evidence: signals, modelIDs: shortlist, seed: seed)
+            personalOrder: social.travel.rankedCountryIDs, evidence: signals, modelIDs: shortlist,
+            useDiscovery: useDiscovery, seed: seed)
         guard let pick = deck.draw(from: ranked, excluding: selected.id) else {
             clearMatch()
             exhausted = true
@@ -394,7 +401,14 @@ struct ExploreView: View {
         }
         Telemetry.shared.record(.globeSpun)
         lastOption = ranked.count == 1
-        fromAI = shortlist.contains(pick.id)
+        if shortlist.contains(pick.id) {
+            pickSource = social.whereNextAIPickLabel
+        } else if useDiscovery {
+            pickSource = TravelSuggestions.discoveryIDs(seed: seed).contains(pick.id)
+                ? "AI-curated collection" : "On-device pick"
+        } else {
+            pickSource = nil
+        }
         match = pick
         isSpinning = true
         selected = pick.country
@@ -403,6 +417,7 @@ struct ExploreView: View {
 
     private func clearMatch() {
         match = nil
+        pickSource = nil
         lastOption = false
         isSpinning = false
     }

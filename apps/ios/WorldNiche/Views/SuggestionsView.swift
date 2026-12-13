@@ -58,8 +58,8 @@ struct SuggestionSettingsView: View {
                 Button("Cancel", role: .cancel) {}
             } message: {
                 Text(social.whereNextAIEnabled
-                     ? "Clear this device’s style and feedback. Turn off AI for your account when connected."
-                     : "Clear this device’s style and feedback. Manage other devices in AI picks.")
+                     ? "Clear this device’s style and feedback. Turn off personal AI picks for your account when connected."
+                     : "Clear this device’s style and feedback. To stop personal AI picks on other devices, open Personalize with OpenAI.")
             }
             .alert("Couldn’t save preferences on this device.", isPresented: $failed) { Button("OK", role: .cancel) {} }
             .onChange(of: social.travel.workspaceID) { dismiss() }
@@ -152,41 +152,15 @@ struct SuggestionSettingsView: View {
         .font(.subheadline.weight(.semibold)).frame(minHeight: 44)
         .accessibilityIdentifier("retakeStyle")
 
-        VStack(spacing: 12) {
-            Text("On this device, use my choices, visits, rankings, ratings, trip styles and feedback.")
-                .font(.footnote).foregroundStyle(Palette.muted).multilineTextAlignment(.center)
-            Button.haptic { commit(draft) } label: {
-                Text(enabled ? "Save changes" : (draft.persona == nil ? "Personalize" : "Use this style"))
-                    .font(.headline)
-                    .frame(maxWidth: .infinity, minHeight: 54)
-                    .background(Palette.forest, in: Capsule()).foregroundStyle(.white)
-            }
-            .buttonStyle(.plain).accessibilityIdentifier("applySuggestions")
-        }
+        personalization
 
-        VStack(spacing: 12) {
-            DisclosureGroup(isExpanded: $showDetails) {
-                interests
-            } label: {
-                Label("Interests & budget", systemImage: "slider.horizontal.3")
-                    .font(.headline).frame(minHeight: 44)
-            }
-            .accessibilityIdentifier("showInterests")
-            Divider()
-            Button.haptic { showAI = true } label: {
-                HStack {
-                    Label("AI picks", systemImage: "sparkles")
-                    Spacer()
-                    Text(social.whereNextAIEnabled ? "On here" : "Off here").foregroundStyle(Palette.muted)
-                    Image(systemName: "chevron.right").font(.footnote)
-                }
-                .font(.headline).frame(minHeight: 44).contentShape(Rectangle())
-            }.buttonStyle(.plain).accessibilityIdentifier("aiPreferences")
-            if let status = social.whereNextAIStatus {
-                Text(status).font(.footnote).foregroundStyle(Palette.muted)
-                    .accessibilityIdentifier("aiStatus")
-            }
+        DisclosureGroup(isExpanded: $showDetails) {
+            interests
+        } label: {
+            Label("Interests & budget", systemImage: "slider.horizontal.3")
+                .font(.headline).frame(minHeight: 44)
         }
+        .accessibilityIdentifier("showInterests")
         .padding(18).background(Palette.card, in: RoundedRectangle(cornerRadius: 22))
         if !draft.feedback.isEmpty {
             Button("Clear feedback (\(draft.feedback.count))") { draft.feedback = [:] }
@@ -198,6 +172,42 @@ struct SuggestionSettingsView: View {
                     .contentShape(Rectangle())
             }.accessibilityIdentifier("resetStyle")
         }
+    }
+
+    private var personalization: some View {
+        let personalAI = social.whereNextAIEnabled
+        return VStack(spacing: 10) {
+            Text(personalAI
+                 ? "OpenAI uses your travel style and trip history to personalize your picks."
+                 : "Where next? starts with a collection curated with OpenAI. It uses no personal data.")
+                .font(.footnote).foregroundStyle(Palette.muted)
+                .accessibilityIdentifier("pickPrivacy")
+            if !personalAI {
+                Text("Choose how to use your preferences, visits, rankings, ratings, trip styles and feedback.")
+                    .font(.footnote).foregroundStyle(Palette.muted)
+            }
+            Button.haptic {
+                if personalAI { commit(draft) } else { showAI = true }
+            } label: {
+                Text(personalAI ? "Save changes" : "Personalize with OpenAI")
+                    .font(.headline)
+                    .frame(maxWidth: .infinity, minHeight: 54)
+                    .background(Palette.forest, in: Capsule()).foregroundStyle(.white)
+            }
+            .buttonStyle(.plain).accessibilityIdentifier(personalAI ? "applySuggestions" : "aiPreferences")
+            if personalAI {
+                Button.haptic("Manage OpenAI personalization") { showAI = true }
+                    .frame(minHeight: 44).accessibilityIdentifier("aiPreferences")
+            } else {
+                Button.haptic(enabled ? "Save changes on this device" : "Personalize on this device") { commit(draft) }
+                    .frame(minHeight: 44).accessibilityIdentifier("applySuggestions")
+            }
+            if let status = social.whereNextAIStatus {
+                Text(status).font(.footnote).foregroundStyle(Palette.muted)
+                    .accessibilityIdentifier("aiStatus")
+            }
+        }
+        .multilineTextAlignment(.center)
     }
 
     private var interests: some View {
@@ -233,10 +243,12 @@ struct SuggestionSettingsView: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
-                    Text(social.whereNextAIEnabled ? "AI picks are on" : "Let OpenAI pick countries?").scaledFont(size: 30, design: .serif)
-                    Text("Occasionally, WorldNiche can ask OpenAI to rank new places for you. Spins still work offline.")
-                    Text("This shares your quiz choices, interests, budget, likes, passes, visited and ranked countries, repeat trips, ratings and trip styles. Your name, account ID, cities, dates, notes and photos stay out of the request to OpenAI.")
-                    Text("Private picks expire after 7 days. Turning off AI clears online picks when connected. Sent requests can’t be recalled. OpenAI may keep security logs for up to 30 days, longer in limited cases.")
+                    Text(social.whereNextAIEnabled ? "Personal AI picks are on" : "Let OpenAI personalize your picks?")
+                        .scaledFont(size: 30, design: .serif)
+                    Text("With your permission, WorldNiche asks OpenAI to rank countries for you as your preferences and trips change. Spins still work offline.")
+                    Text("This shares your travel quiz choices, interests, budget, likes, passes, visited and ranked countries, repeat trips, ratings and trip styles. Your name, account ID, cities, dates, notes and photos stay out of the request to OpenAI.")
+                        .accessibilityIdentifier("aiDisclosure")
+                    Text("Private picks expire after 7 days. Turning off personal AI picks clears them online when connected. Sent requests can’t be recalled. OpenAI may keep security logs for up to 30 days, longer in limited cases.")
                         .font(.footnote).foregroundStyle(Palette.muted)
                     if !social.whereNextAIEnabled {
                         Button.haptic {
@@ -249,7 +261,7 @@ struct SuggestionSettingsView: View {
                         }
                         .buttonStyle(.plain).accessibilityIdentifier("grantAI")
                     }
-                    Button("Turn off AI for my account", role: .destructive) {
+                    Button("Turn off personal AI picks for my account", role: .destructive) {
                         showAI = false
                         guard social.revokeWhereNextAI(workspace: workspace) else { failed = true; return }
                         didSave()
@@ -259,7 +271,9 @@ struct SuggestionSettingsView: View {
             }
             .frame(maxWidth: .infinity).background(Palette.paper).foregroundStyle(Palette.pine)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { showAI = false } }
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { showAI = false }.accessibilityIdentifier("cancelAI")
+                }
             }
         }
     }

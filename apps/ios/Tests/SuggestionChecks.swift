@@ -21,6 +21,10 @@ import Foundation
         let low = ReviewSignal(count: 8, rating: 4, affordable: 5, moderate: 2, pricey: 0)
         let high = ReviewSignal(count: 8, rating: 4, affordable: 0, moderate: 1, pricey: 7)
         let cold = TravelSuggestions.ranked(preferences: nil, visits: read(), evidence: ["FR": low], seed: 1)
+        let discovery = TravelSuggestions.discoveryIDs(seed: 1)
+        check(discovery.count == 48 && Set(discovery).count == discovery.count, "Six disjoint discovery lists")
+        check(cold.prefix(discovery.count).map(\.id) == discovery, "Use the shared model order before any setup")
+        check(TravelSuggestions.discoveryIDs(seed: 2).first == discovery[8], "Rotate lists without re-scoring them")
         check(!opened && Set(cold.map(\.id)) == ids, "Cold start never reads the visit log")
         check(cold == TravelSuggestions.ranked(preferences: nil, visits: [], seed: 1), "Default ranking ignores review evidence")
         check(cold != TravelSuggestions.ranked(preferences: nil, visits: [], seed: 2), "Daily picks rotate")
@@ -74,6 +78,13 @@ import Foundation
         }
 
         let local = SuggestionPreferences()
+        let waiting = TravelSuggestions.ranked(preferences: local, visits: [], useDiscovery: true, seed: 1)
+        check(waiting.prefix(48).map(\.id) == discovery, "Empty profiles keep general picks while waiting")
+        let excluded = SuggestionPreferences(feedback: [discovery[1]: false])
+        let blended = TravelSuggestions.ranked(preferences: excluded, visits: [TravelVisit(countryId: discovery[0])],
+            modelIDs: [discovery[7]], useDiscovery: true, seed: 1)
+        check(blended.prefix(2).map(\.id) == [discovery[7], discovery[2]] && blended.count == 193,
+              "Personal picks lead, then shared picks without repeats, visits or passes")
         let unscored = TravelVisit(countryId: "JP")
         let single = TravelSuggestions.ranked(preferences: local, visits: [unscored], seed: 7)
         check(single.first?.reason.contains("visit to Japan") == true, "An unscored trip is enough to personalize")
