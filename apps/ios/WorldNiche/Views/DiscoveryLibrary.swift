@@ -199,7 +199,7 @@ struct CountryRow: View {
             Spacer()
             if !factCatalog[country.id].isEmpty {
                 Image(systemName: "sparkle").scaledFont(size: 12).foregroundStyle(Palette.clay)
-                    .accessibilityLabel("Includes a sourced historical fact")
+                    .accessibilityLabel("Includes a historical fact")
             }
             Image(systemName: "chevron.right").scaledFont(size: 11).foregroundStyle(Palette.muted)
         }.padding(.vertical, 16).contentShape(Rectangle())
@@ -289,12 +289,12 @@ struct AboutView: View {
                         Label("Privacy & your data", systemImage: "lock")
                             .frame(minHeight: 44)
                     }
-                    Text("Sources & credits").scaledFont(size: 24, design: .serif)
-                    Link("Natural Earth · public-domain map data", destination: URL(string: "https://www.naturalearthdata.com/about/terms-of-use/")!)
-                    Link("Country data · mledoze/countries · ODbL", destination: URL(string: "https://github.com/mledoze/countries")!)
-                    Link("Open Database License", destination: URL(string: "https://opendatacommons.org/licenses/odbl/1-0/")!)
-                    Text("Each country links to its history and population sources. Apple Music charts reflect local streams. Where unavailable, Tuneping charts reflect plays on monitored local radio stations.")
-                    Link("Radio chart data by Tuneping", destination: URL(string: "https://tuneping.com/")!)
+                    Link(destination: URL(string: "https://worldniche.app/sources")!) {
+                        Label("Sources & credits", systemImage: "arrow.up.right.square")
+                            .frame(minHeight: 44)
+                    }
+                    .accessibilityIdentifier("websiteSources")
+                    .recordLinkTap(.sourceTapped)
                     if let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String {
                         Text("WorldNiche · \(version)")
                             .scaledFont(size: 11, design: .monospaced).tracking(2).padding(.top, 12)

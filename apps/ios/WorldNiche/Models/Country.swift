@@ -113,11 +113,15 @@ struct Country: Codable, Identifiable, Hashable, Sendable {
     var overviewSourceName: String { introduction?.sourceName ?? "Country history" }
     var overviewSourceURL: URL { introduction?.sourceURL ?? URL(string: "https://www.un.org/en/about-us/member-states")! }
 
-    var populationLabel: String? {
+    private var populationCount: String? {
         guard let population2025, population2025 > 0, unPopulationLocation != nil else { return nil }
-        let count = population2025.formatted(.number.notation(.compactName).precision(.significantDigits(1...3)))
-        return "Population: \(count) · 2025 UN projection"
+        return population2025.formatted(.number.notation(.compactName).precision(.significantDigits(1...3)))
     }
+
+    var populationCaption: String? { populationCount.map { "\($0) people · 2025" } }
+
+    // Keep the provenance and projection type in the companion's reference notes.
+    var populationLabel: String? { populationCount.map { "Population: \($0) · 2025 UN projection" } }
 
     var populationSourceURL: URL {
         guard let unPopulationLocation else { return URL(string: "https://population.un.org/wpp/")! }

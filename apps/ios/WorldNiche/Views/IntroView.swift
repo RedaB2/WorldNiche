@@ -123,6 +123,21 @@ struct IntroView: View {
                 .font(.subheadline.weight(.medium))
                 .frame(minHeight: 44)
                 .accessibilityIdentifier("introAccountEntry")
+            } else if page == 0 && social.travel.visits.isEmpty {
+                Button.haptic { findingVisits = true } label: {
+                    Label("Find visits in Photos", systemImage: "photo.on.rectangle.angled")
+                        .fontWeight(.semibold)
+                        .multilineTextAlignment(.center)
+                        .frame(maxWidth: .infinity, minHeight: 30)
+                        .foregroundStyle(.white)
+                }
+                .buttonStyle(.glassProminent).tint(Palette.forest)
+                .controlSize(.large)
+                .accessibilityIdentifier("introFindVisits")
+                Button.haptic("Continue") { move(to: 1) }
+                    .font(.subheadline.weight(.medium))
+                    .frame(minWidth: 120, minHeight: 44)
+                    .accessibilityIdentifier("introContinue")
             } else {
                 Button.haptic { move(to: page + 1) } label: {
                     Text("Continue").frame(maxWidth: .infinity, minHeight: 30)
@@ -130,11 +145,6 @@ struct IntroView: View {
                 .buttonStyle(.glassProminent).tint(Palette.forest)
                 .controlSize(.large)
                 .accessibilityIdentifier("introContinue")
-                if page == 0 && social.travel.visits.isEmpty {
-                    Button.haptic("Find visits in Photos", systemImage: "photo.on.rectangle.angled") { findingVisits = true }
-                        .font(.subheadline.weight(.semibold)).frame(minHeight: 44)
-                        .accessibilityIdentifier("introFindVisits")
-                }
             }
         }
         .frame(maxWidth: 430)
@@ -183,7 +193,7 @@ struct IntroView: View {
             Label("PASSPORT", systemImage: "person.text.rectangle")
                 .font(.caption.monospaced().weight(.semibold)).tracking(2).foregroundStyle(Palette.clay)
             introduction(title: "Where have you been?",
-                         detail: "Find trips in Photos or log them one at a time. Each country gets a stamp. Rank your favorites in Journal.", index: 0)
+                         detail: "Turn past trips into Passport stamps. Choose the visits you want to keep, then rank your favorites.", index: 0)
         }
     }
 
@@ -375,10 +385,8 @@ struct IntroView: View {
             previewHeading(country.name, source: "At a glance")
             Text(country.overview).font(.subheadline)
                 .foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
-            Link(country.overviewSourceName, destination: country.overviewSourceURL)
-                .font(.caption.weight(.medium))
-            if let label = country.populationLabel {
-                Link(label, destination: country.populationSourceURL)
+            if let label = country.populationCaption {
+                Text(label)
                     .font(.subheadline.weight(.medium))
                     .accessibilityIdentifier("introCountryPopulation")
             }
@@ -395,7 +403,6 @@ struct IntroView: View {
                     previewHeading(fact.title, source: "United States")
                     Text(fact.body).font(.subheadline)
                         .foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
-                    Link(fact.sourceName, destination: fact.sourceURL).font(.caption.weight(.medium))
                     if facts.count > 1 {
                         Button.haptic("Next fact", systemImage: "arrow.right") {
                             guard workspace == social.travel.workspaceID, social.activeOwner != nil else { return }

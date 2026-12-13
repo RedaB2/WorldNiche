@@ -28,10 +28,16 @@ struct CompanionView: View {
                             if companion.availability.isAvailable {
                                 suggestions
                             }
-                            sources
+                            if let fact, !companion.availability.isAvailable {
+                                VStack(alignment: .leading, spacing: 10) {
+                                    Text(fact.title).scaledFont(size: 22, design: .serif)
+                                        .accessibilityIdentifier("companionFactTitle")
+                                    Text(fact.body).lineSpacing(4)
+                                }
+                                .editorialCard()
+                            }
                         } else {
                             conversation
-                            if !companion.isGenerating { sources }
                         }
                         if let error = companion.errorMessage {
                             VStack(alignment: .leading, spacing: 12) {
@@ -138,6 +144,7 @@ struct CompanionView: View {
                     .overlay(RoundedRectangle(cornerRadius: 17).stroke(pine.opacity(0.08)))
                 }
                 .buttonStyle(.plain)
+                .accessibilityIdentifier(suggestion == suggestedQuestions.first ? "companionFirstQuestion" : "companionQuestion")
                 .disabled(companion.isGenerating)
             }
         }
@@ -152,7 +159,7 @@ struct CompanionView: View {
         if music?.items.isEmpty == false {
             result.append("What does this chart tell us about \(country.name)’s music?")
         } else if result.isEmpty {
-            result.append("What can we learn from the sources here?")
+            result.append("What shaped this country’s history?")
         }
         return result
     }
@@ -248,81 +255,15 @@ struct CompanionView: View {
             .padding(5)
             .background(paper, in: RoundedRectangle(cornerRadius: 28))
             .overlay(RoundedRectangle(cornerRadius: 28).stroke(pine.opacity(0.1)))
-            Text(question.count > CompanionService.questionLimit
-                 ? "Please keep your question under \(CompanionService.questionLimit) characters."
-                 : "On-device AI · Check details with the sources.")
-                .font(.caption2)
-                .foregroundStyle(pine.opacity(0.6))
+            if question.count > CompanionService.questionLimit {
+                Text("Please keep your question under \(CompanionService.questionLimit) characters.")
+                    .font(.caption2).foregroundStyle(pine.opacity(0.6))
+            }
         }
         .padding(.horizontal, 20)
         .padding(.top, 12)
         .padding(.bottom, 8)
         .background(.ultraThinMaterial)
-    }
-
-    private var sources: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Text("SOURCES")
-                .font(.caption2.weight(.semibold))
-                .tracking(1.5)
-                .foregroundStyle(pine.opacity(0.55))
-            ForEach(sourceLinks) { source in
-                Link(destination: source.url) {
-                    HStack(alignment: .center, spacing: 12) {
-                        Image(systemName: source.symbol)
-                            .font(.subheadline)
-                            .frame(width: 20)
-                            .foregroundStyle(clay)
-                        VStack(alignment: .leading, spacing: 3) {
-                            Text(source.title)
-                                .font(.subheadline)
-                                .lineLimit(2)
-                            Text(source.subtitle)
-                                .font(.caption)
-                                .foregroundStyle(pine.opacity(0.55))
-                        }
-                        Spacer(minLength: 2)
-                    }
-                    .frame(minHeight: 44)
-                    .contentShape(Rectangle())
-                }
-                .accessibilityIdentifier(source.id)
-                .recordLinkTap(.sourceTapped)
-            }
-        }
-        .padding(.top, 2)
-    }
-
-    private struct SourceLink: Identifiable {
-        let id: String
-        let title: String
-        let subtitle: String
-        let symbol: String
-        let url: URL
-    }
-
-    private var sourceLinks: [SourceLink] {
-        var links = [SourceLink(id: "companionOverviewSource", title: "Country overview", subtitle: country.overviewSourceName,
-                                symbol: "globe", url: country.overviewSourceURL)]
-        if let population = country.populationLabel {
-            links.append(SourceLink(id: "companionPopulationSource", title: population, subtitle: "United Nations population data",
-                                    symbol: "person.2", url: country.populationSourceURL))
-        }
-        if let fact {
-            links.append(SourceLink(id: "companionHistoricalSource", title: fact.title, subtitle: fact.sourceName,
-                                    symbol: "book", url: fact.sourceURL))
-        }
-        links += music?.items.prefix(5).map { track in
-            let destination = track.provider == .tuneping ? "MusicBrainz recording" : track.provider.rawValue
-            return SourceLink(id: "companionTrack-\(track.id)", title: track.title, subtitle: "\(track.artist) · \(destination)",
-                              symbol: "music.note", url: track.url)
-        } ?? []
-        if music?.items.first?.provider == .tuneping {
-            links.append(SourceLink(id: "companionRadioSource", title: "Data by Tuneping", subtitle: "Radio chart",
-                                    symbol: "radio", url: URL(string: "https://tuneping.com")!))
-        }
-        var seen = Set<String>()
-        return links.filter { seen.insert($0.id).inserted }
     }
 
     private func send(_ text: String) {

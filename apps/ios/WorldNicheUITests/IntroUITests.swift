@@ -87,7 +87,10 @@ final class IntroUITests: XCTestCase {
         let apple = app.buttons.matching(NSPredicate(format: "identifier == 'accountApple' AND value == 'simulated'")).firstMatch
         XCTAssertTrue(apple.waitForExistence(timeout: 5))
         apple.tap()
-        XCTAssertTrue(app.buttons["introFindVisits"].waitForExistence(timeout: 12))
+        let photos = app.buttons["introFindVisits"]
+        XCTAssertTrue(photos.waitForExistence(timeout: 12))
+        XCTAssertLessThan(photos.frame.midY, app.buttons["introContinue"].frame.midY)
+        XCTAssertTrue(photos.isHittable)
         app.buttons["introContinue"].tap()
         app.buttons["introContinue"].tap()
         app.buttons["introContinueExploring"].tap()

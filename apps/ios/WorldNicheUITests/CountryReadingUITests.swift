@@ -24,14 +24,16 @@ final class CountryReadingUITests: XCTestCase {
             app.buttons["toggleCountryGlobe"].tap()
             XCTAssertLessThan(overview.frame.maxY, title.frame.minY)
             XCTAssertTrue((title.label + " " + body.label).localizedCaseInsensitiveContains(topic))
-            XCTAssertTrue(source.exists)
+            XCTAssertFalse(source.exists)
+            XCTAssertFalse(app.descendants(matching: .any)["countryOverviewSource"].firstMatch.exists)
+            XCTAssertFalse(population.label.contains("UN projection"))
             let firstTrack = app.descendants(matching: .any)["musicTrack-0"].firstMatch
             let fifthTrack = app.descendants(matching: .any)["musicTrack-4"].firstMatch
             XCTAssertTrue(fifthTrack.exists)
-            XCTAssertLessThan(source.frame.maxY, firstTrack.frame.minY)
-            for _ in 0..<10 where !source.isHittable { readStep(app) }
-            XCTAssertTrue(source.isHittable)
-            capture("\(country) historical fact and source", app)
+            XCTAssertLessThan(body.frame.maxY, firstTrack.frame.minY)
+            for _ in 0..<10 where !body.isHittable { readStep(app) }
+            XCTAssertTrue(body.isHittable)
+            capture("\(country) overview and historical fact", app)
             app.navigationBars["A little more local"].buttons["Close"].tap()
         }
     }
@@ -75,10 +77,12 @@ final class CountryReadingUITests: XCTestCase {
         let selected = title.label
         XCTAssertNotEqual(selected, original)
         app.buttons["askNiche"].tap()
-        let source = app.descendants(matching: .any)["companionHistoricalSource"].firstMatch
-        XCTAssertTrue(source.waitForExistence(timeout: 5))
-        XCTAssertTrue(source.label.contains(selected), source.label)
-        XCTAssertTrue(app.descendants(matching: .any)["companionPopulationSource"].firstMatch.exists)
+        let context = app.descendants(matching: .any).matching(NSPredicate(
+            format: "identifier IN %@ AND label CONTAINS %@", ["companionFactTitle", "companionFirstQuestion"], selected
+        )).firstMatch
+        XCTAssertTrue(context.waitForExistence(timeout: 6))
+        XCTAssertFalse(app.descendants(matching: .any)["companionHistoricalSource"].firstMatch.exists)
+        XCTAssertFalse(app.descendants(matching: .any)["companionPopulationSource"].firstMatch.exists)
         app.terminate()
         app.launchArguments = arguments(reset: false, mode: "unavailable")
         app.launch()

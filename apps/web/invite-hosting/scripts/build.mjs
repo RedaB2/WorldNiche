@@ -47,7 +47,7 @@ for (const media of requiredMedia) {
   const route = routes[`/landing/assets/${media}`];
   if (!route || !blobs[route.blob]?.size) throw new Error(`Missing actual app media: ${media}. Import it before publishing.`);
 }
-for (const page of ["privacy", "security", "support", "community", "delete-account"]) {
+for (const page of ["privacy", "security", "support", "community", "delete-account", "sources"]) {
   const route = routes[`/landing/${page}.html`];
   if (!route) throw new Error(`Missing public information page: ${page}`);
   routes[`/${page}`] = route;

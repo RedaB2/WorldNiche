@@ -13,12 +13,16 @@ struct WorldOpening: View {
 
     var body: some View {
         GeometryReader { proxy in
-            let diameter = min(280, min(proxy.size.width, proxy.size.height) * 0.58)
+            let diameter = max(1, min(320, min(proxy.size.width, proxy.size.height) * 0.66))
+            // The rendered sphere is smaller than its SceneKit viewport. Cover
+            // the longest diagonal even on the unfolded display.
+            let cover = hypot(proxy.size.width, proxy.size.height) * GlobeViewport.initialScale / diameter * 1.12
             VStack(spacing: 18) {
                 WorldGlobeView(countries: CountryRepository.countries, selectedCountry: nil,
                                spinToken: 0, allowsCountrySelection: false, mode: .opening, firstFrame: { rendered = true }, onSelect: { _ in })
                     .frame(width: diameter, height: diameter)
-                    .scaleEffect(zoom ? 5.5 : 1)
+                    .scaleEffect(zoom ? cover : 1)
+                    .offset(y: zoom ? 34 : 0)
                     .accessibilityHidden(true)
                 Text("WorldNiche")
                     .font(.system(size: 40, weight: .medium, design: .serif))
@@ -43,9 +47,10 @@ struct WorldOpening: View {
         }
         .task(id: phase == .active && ready && minimumMet) {
             guard phase == .active && ready && minimumMet else { return }
-            if !reduceMotion {
-                withAnimation(.easeIn(duration: 0.55)) { zoom = true }
-                do { try await Task.sleep(for: .milliseconds(295)) } catch { return }
+            if !reduceMotion && rendered {
+                withAnimation(.timingCurve(0.48, 0, 0.28, 1, duration: 0.84)) { zoom = true }
+                // Let the corners fill before the destination fades through.
+                do { try await Task.sleep(for: .milliseconds(910)) } catch { return }
             }
             finished()
         }
