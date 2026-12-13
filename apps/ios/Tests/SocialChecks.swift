@@ -166,6 +166,7 @@ private final class SocialFixture: @unchecked Sendable {
                      "refresh_token": refreshSecret, "expires_in": 3600,
                      "user": authUser]
         case "/rest/v1/rpc/ensure_private_account": value = account.uuidString
+        case "/rest/v1/rpc/supports_private_reading": value = true
         case "/rest/v1/rpc/get_my_profile": value = hasProfile ? profileJSON() : NSNull()
         case "/rest/v1/rpc/update_my_profile":
             name = body["p_display_name"] as? String ?? "Missing name"
@@ -509,6 +510,11 @@ private final class CheckSuite {
         var partialReading = CountryReadingProgress()
         partialReading.record(0.25)
         journal.saveReadingProgress(partialReading, for: CountryRepository.country(id: "MA")!)
+        fixture.respond("/rest/v1/rpc/export_my_data", json: """
+        {"user_id":"\(userA)","profile":{"share_exploration":false},"explorations":[{"country_id":"FR"}],
+         "friends":[{"id":"\(friendA)","display_name":"Jun","connected_at":1,
+                     "share_exploration":true,"country_ids":["MA"],"explored_count":1}]}
+        """)
         guard let exported = await store.exportData(), let data = try? Data(contentsOf: exported),
               let document = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
               let local = document["local"] as? [String: Any] else {
@@ -517,6 +523,11 @@ private final class CheckSuite {
         let account = document["account"] as? [String: Any]
         check(account?["user_id"] as? String == userA.uuidString && local["exploredCountryIDs"] as? [String] == ["FR"],
               "Export includes only the current account and its local journal")
+        let friend = (account?["friends"] as? [[String: Any]])?.first
+        check(Set(friend?.keys.map { $0 } ?? []) == ["id", "display_name", "connected_at"] &&
+              (account?["profile"] as? [String: Bool])?["share_exploration"] == false &&
+              (account?["explorations"] as? [[String: String]])?.first?["country_id"] == "FR",
+              "Strip legacy friend activity from exports while retaining the owner's profile and journal")
         check((local["savedCountryIDs"] as? [String]) == ["JP"], "Local export must contain private saved countries")
         check((local["readingProgress"] as? [String: Any])?["MA"] != nil, "Local export includes private partial reading")
         await store.clearLocalData()
@@ -1407,7 +1418,10 @@ private final class CheckSuite {
         await store.refresh()
         await store.synchronizeExploration()
         check(fixture.observed("/rest/v1/rpc/sync_explorations").isEmpty, "Private journal sync must not call the legacy sharing endpoint")
-        check(store.friendsWhoExplored("FR").map(\.id) == [friendA], "Private friend exploration must not appear in country social context")
+        let friends = try! JSONEncoder().encode(store.friends)
+        let profiles = try! JSONSerialization.jsonObject(with: friends) as! [[String: Any]]
+        check(profiles.count == 2 && profiles.allSatisfy { Set($0.keys) == ["id", "displayName", "avatar"] },
+              "Both private and sharing legacy friends decode without reading activity")
         await store.saveProfile(name: "Mira", avatar: "leaf", sharing: true)
         await store.saveProfile(name: "Mira", avatar: "globe", sharing: nil)
         check(fixture.observed("/rest/v1/rpc/update_my_profile").last?.json()["p_share_exploration"] is NSNull &&
@@ -2472,8 +2486,7 @@ private final class CheckSuite {
         await store.refreshVisibleProfiles(force: true)
         check(store.friends.first?.displayName == "Jun Updated" && store.friends.first?.avatarPath != nil,
               "Visible friends refresh replaces approved names and immutable photo references")
-        check(store.friends.count == 1 && store.friends.first?.countryIds == [],
-              "Refresh removes inaccessible friends and revoked exploration access")
+        check(store.friends.map(\.id) == [friendA], "Refresh removes inaccessible friends")
         check(fixture.observed("/rest/v1/rpc/sync_explorations").isEmpty && fixture.observed("/rest/v1/rpc/get_my_profile").isEmpty,
               "Visible friend refresh avoids journal uploads and unnecessary owner profile calls")
         responseGate.arm("/rest/v1/rpc/list_friends")
@@ -2684,6 +2697,177 @@ private final class CheckSuite {
               "Interrupted signup restores explicitly off sharing without inventing a profile")
     }
 
+    func friendPassports() async {
+        fixture.reset()
+        let api = api(vault: MemoryVault(savedSession()))
+        let read = "/rest/v1/rpc/friend_passports"
+        let write = "/rest/v1/rpc/share_passport_visit"
+        let revoke = "/rest/v1/rpc/revoke_passport_visit"
+        let version = UUID(), stamp = UUID(), prior = UUID()
+        let visit = TravelVisit(countryId: "PT", year: 2025, month: 6, day: 8, rating: 4, budget: 1,
+                                styles: ["Food", "Nature"], memory: "Only in the journal.", city: "Porto")
+        let first = """
+        {"passports":[{"friend_id":"\(friendA)","version":"\(version)",
+        "received":[{"id":"\(UUID())","country_id":"JP","styles":[]},
+                    {"id":"\(UUID())","country_id":"MA","year":2025,"styles":[]},
+                    {"id":"\(UUID())","country_id":"JP","year":2025,"month":4,"styles":["Art"]}],
+        "sent":[{"id":"\(stamp)","visit_id":"\(prior)","country_id":"PT","styles":[]}]}],
+        "more":true}
+        """
+        let last = """
+        {"passports":[{"friend_id":"\(friendB)","version":"\(UUID())","received":[],"sent":[]}],"more":false}
+        """
+        fixture.respond(read, json: first)
+        responseGate.arm(read)
+        let pages = Task { try? await api.friendPassports(owner: userA) }
+        guard await waitForHeldResponse() else {
+            responseGate.release(); pages.cancel(); check(false, "Hold first passport page"); return
+        }
+        fixture.respond(read, json: last)
+        responseGate.release()
+        guard let result = await pages.value, let pair = result.first else {
+            check(false, "Load both pages of passports"); return
+        }
+        let requests = fixture.observed(read)
+        check(requests.count == 2 && requests.allSatisfy {
+            $0.cacheControl == "no-store" && $0.json()["p_owner"] as? String == userA.uuidString
+        } && requests.last?.json()["p_after"] as? String == friendA.uuidString, "Page without caching and scope to the active account")
+        check(result.map(\.id) == [friendA, friendB] && result.last?.received.isEmpty == true, "Empty passports stay private")
+        check(pair.received.map(\.countryId) == ["JP", "MA", "JP"] && pair.received.map(\.year) == [2025, 2025, nil] &&
+              pair.received.map(\.month) == [4, nil, nil], "Keep returns and partial dates without inventing recency")
+        check(pair.received.allSatisfy { $0.visitId == nil } && pair.sent.first?.visitId == prior,
+              "Only the sender can identify the underlying journal entry")
+
+        fixture.respond(write, json: #"{"ok":true}"#)
+        fixture.respond(revoke, json: #"{"ok":true}"#)
+        do {
+            try await api.shareStamp(owner: userA, passport: pair, visit: visit, year: 2025, month: nil,
+                                     styles: ["Nature"])
+            try await api.revokeStamp(owner: userA, id: stamp)
+        } catch { check(false, "Share and revoke a selected visit") }
+        let selection = fixture.observed(write).first?.json() ?? [:]
+        check(Set(selection.keys) == ["p_owner", "p_friend", "p_version", "p_visit", "p_country",
+                                      "p_month", "p_year", "p_styles"] &&
+              selection["p_owner"] as? String == userA.uuidString && selection["p_friend"] as? String == friendA.uuidString &&
+              selection["p_visit"] as? String == visit.id.uuidString && selection["p_version"] as? String == version.uuidString &&
+              selection["p_year"] as? Int == 2025 && selection["p_month"] is NSNull &&
+              selection["p_country"] as? String == "PT" && selection["p_styles"] as? [String] == ["Nature"],
+              "Send only the exact approved selection and previewed relationship version")
+        check(fixture.observed(revoke).first?.json() as? [String: String] == ["p_owner": userA.uuidString, "p_stamp": stamp.uuidString],
+              "Revocation uses only the chosen grant and its owner")
+        fixture.clearRequests()
+        for (year, month, styles) in [(nil, 6, []), (2025, 5, []), (2024, nil, []),
+                                      (nil, nil, ["History"]), (nil, nil, ["Arbitrary text"])] as [(Int?, Int?, [String])] {
+            try? await api.shareStamp(owner: userA, passport: pair, visit: visit, year: year, month: month, styles: styles)
+        }
+        _ = try? await api.friendPassports(owner: userB)
+        try? await api.revokeStamp(owner: userB, id: stamp)
+        let other = self.api(vault: MemoryVault(savedSession(user: userB)))
+        try? await other.shareStamp(owner: userB, passport: pair, visit: visit, year: nil, month: nil, styles: [])
+        check(fixture.observed().isEmpty, "Reject mismatched identity, trip fields and arbitrary text before transport")
+
+        fixture.fail(read, statuses: [404, 503])
+        do {
+            _ = try await api.friendPassports(owner: userA)
+            check(false, "No synthetic passport on old service")
+        } catch PassportError.unsupported {} catch { check(false, "Distinguish old service") }
+        do {
+            _ = try await api.friendPassports(owner: userA)
+            check(false, "No cached passport on outage")
+        } catch SocialError.unavailable {} catch { check(false, "Distinguish network failure") }
+        check(fixture.observed().allSatisfy { $0.path == read }, "Never fall back to reading history")
+        let onePage = first.replacingOccurrences(of: "\"more\":true", with: "\"more\":false")
+        fixture.respond(read, json: onePage.replacingOccurrences(of: "\"month\":4", with: "\"month\":13"))
+        check((try? await api.friendPassports(owner: userA)) == nil, "Reject malformed months before formatting")
+        fixture.respond(read, json: onePage.replacingOccurrences(of: "\"month\":4", with: "\"month\":4,\"visit_id\":\"\(prior)\""))
+        check((try? await api.friendPassports(owner: userA)) == nil, "Reject sender-only fields on a received stamp")
+        fixture.respond(read, json: onePage.replacingOccurrences(of: "\"Art\"", with: "\"Arbitrary text\""))
+        check((try? await api.friendPassports(owner: userA)) == nil, "Only curated highlights are accepted")
+        fixture.respond(read, json: last)
+        responseGate.arm(read)
+        let held = Task { try? await api.friendPassports(owner: userA) }
+        guard await waitForHeldResponse() else {
+            responseGate.release(); held.cancel(); check(false, "Hold passport for sign-out"); return
+        }
+        try? await api.forgetSession()
+        responseGate.release()
+        check(await held.value == nil, "Discard a delayed response after sign-out")
+    }
+
+    func privateReadingSync() async {
+        let capability = "/rest/v1/rpc/supports_private_reading"
+        let sync = "/rest/v1/rpc/sync_journal"
+        for sharing in [true, false] {
+            fixture.reset(sharing: sharing)
+            let defaults = isolatedDefaults()
+            let journal = DiscoveryJournal(defaults: defaults)
+            let store = SocialStore(journal: journal, defaults: defaults, configuration: configuration,
+                                    api: api(vault: MemoryVault(savedSession())))
+            await store.refresh()
+            fixture.clearRequests()
+            let country = CountryRepository.country(id: "MA")!
+            journal.visit(country)
+            journal.toggleSaved(country)
+            journal.saveNote("On the train", for: country)
+            fixture.fail(capability, statuses: [404, 503])
+            responseGate.arm(sync)
+            let syncing = Task { await store.synchronizeExploration() }
+            guard await waitForHeldResponse() else {
+                responseGate.release(); syncing.cancel(); check(false, "Hold the private journal response"); return
+            }
+            journal.saveNote("On the ferry", for: country)
+            responseGate.release()
+            await syncing.value
+            let uploads = fixture.observed(sync)
+            let fields = uploads.flatMap { $0.json()["p_changes"] as? [[String: Any]] ?? [] }
+            check(uploads.count == 2 && fields.compactMap { $0["field"] as? String } == ["saved", "note", "note"]
+                  && fields.allSatisfy { $0["first_explored_at"] == nil && $0["last_explored_at"] == nil },
+                  "Old and unavailable capability checks never send reading dates, regardless of the cached preference")
+            check(store.journalSyncFailed && journal.pendingChanges.map(\.key) == ["MA.explored"] &&
+                  journal.savedIDs.contains("MA") && journal.note(for: "MA") == "On the ferry" &&
+                  DiscoveryJournal(defaults: defaults).pendingChanges == journal.pendingChanges,
+                  "Deferred reading persists while bookmarks and delayed private notes finish")
+            let trip = TravelVisit(countryId: "JP")
+            _ = store.travel.save(trip)
+            await store.syncTravel()
+            check(store.travel.isSynced(trip), "A deferred reading cannot block visit sync")
+            fixture.clearRequests()
+            fixture.respond(capability, json: "false")
+            await store.synchronizeExploration()
+            check(fixture.observed(sync).count == 1 && submittedJournalIDs().isEmpty && journal.hasPendingChanges,
+                  "A negative capability keeps a reading-only batch queued without a retry loop")
+            fixture.clearRequests()
+            fixture.respond(capability, json: "true")
+            await store.synchronizeExploration()
+            check(!store.journalSyncFailed && !journal.hasPendingChanges && submittedJournalIDs() == ["MA"] &&
+                  fixture.observed(capability).count == 1, "A compatible service receives the pending reading privately")
+        }
+    }
+
+    func privateReadingCapability() async {
+        for hasProfile in [true, false] {
+            fixture.reset(profile: hasProfile)
+            let defaults = isolatedDefaults()
+            let store = SocialStore(journal: DiscoveryJournal(defaults: defaults), defaults: defaults,
+                                    photoDirectory: photoDirectory, configuration: configuration,
+                                    api: api(vault: MemoryVault(savedSession())))
+            await store.refresh()
+            fixture.clearRequests()
+            fixture.fail("/rest/v1/rpc/supports_private_reading", statuses: [404])
+            if hasProfile {
+                await store.saveProfile(name: "Mira", avatar: "leaf", sharing: true, automaticChecks: true)
+            } else {
+                await store.completeProfileSetup(name: "Mira", sharing: true, automaticChecks: false)
+            }
+            check(store.errorMessage != nil && fixture.observed("/rest/v1/rpc/update_my_profile").isEmpty &&
+                  fixture.observed("/rest/v1/rpc/set_profile_check_consent").isEmpty,
+                  "An older server must not turn quiz and postcard permission into reading disclosure")
+            await store.saveProfile(name: "Mira", avatar: "leaf", sharing: false)
+            check(store.profile?.shareExploration == false && fixture.observed("/rest/v1/rpc/supports_private_reading").count == 1,
+                  "Keep opt-out available without the capability")
+        }
+    }
+
     func staleStoreRefresh() async {
         fixture.reset()
         let defaults = isolatedDefaults()
@@ -2761,6 +2945,9 @@ private final class CheckSuite {
         await suite.invitationRaces()
         await suite.authenticationRaces()
         await suite.accountIsolation()
+        await suite.friendPassports()
+        await suite.privateReadingSync()
+        await suite.privateReadingCapability()
         await suite.staleStoreRefresh()
         suite.cleanup()
         if suite.failures.isEmpty {

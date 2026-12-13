@@ -108,6 +108,10 @@ Link the CLI to the project, inspect remote migration history, then review `supa
 
 The November 24 production rollout compared the live schema and grants against the historical migrations, recorded the seven matching versions as applied, then installed the invitation metadata and two quiz migrations. Future dry runs should start from this ten-migration baseline. Review the five pending migrations in order. Travel visits, travel reviews, travel photos and friend postcards must precede the private account migration. Merging source does not apply them.
 
+**Friend Passports require a backend-first rollout.** Verify the 15 migrations through `20261212000100_private_account.sql`, including the review and export corrections. After authorization, apply only the new `20261212000200_friend_passports.sql` migration to that baseline. It removes friend access to readings for old clients too. Existing friendships start with zero shared visits. No storage, worker or Edge Function changes are needed.
+
+Verify `supports_private_reading`, the empty legacy friend projection, selected fields, revocation and cross-account isolation before distributing a client. Older services can still show previously shared readings to older apps until migration or opt-out. This client ignores those fields, holds new reading dates locally and disables new quiz and postcard opt-ins on an incompatible service. Keep the migration in place if reverting the app. Recheck public privacy disclosures before release. See [Friend Passports](travel.md#friend-passports).
+
 Deploy functions from `backend/` with `supabase functions deploy delete-account` or `supabase functions deploy moderate-profile`. Both have gateway JWT verification disabled in `config.toml`; their handlers verify the caller themselves. Keep that authentication intact. Local `[auth]` defaults and legacy email templates are not an authoritative snapshot of hosted Auth settings; do not push project-wide Auth configuration as part of a function deploy.
 
 Schedules are separate operational SQL, not ordinary migrations:

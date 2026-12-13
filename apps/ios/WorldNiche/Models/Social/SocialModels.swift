@@ -86,16 +86,13 @@ enum ProfileContentCheckState: String, Codable, Sendable {
     var shouldResume: Bool { self == .queued || self == .checking }
 }
 
+// Older list_friends responses include reading activity. Discard those fields
+// at the decoding boundary so they can never masquerade as travel.
 struct ExplorerFriend: Codable, Identifiable, Sendable {
     let id: UUID
     let displayName: String
     let avatar: String
-    let shareExploration: Bool
-    let countryIds: [String]
-    let exploredCount: Int
     var avatarPath: String? = nil
-    var exploredCountryIDs: [String] { countryIds }
-    var sharesExploration: Bool { shareExploration }
 }
 
 struct InvitationPreview: Identifiable, Sendable {

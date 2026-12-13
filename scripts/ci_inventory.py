@@ -65,6 +65,10 @@ def inventory(root: Path) -> dict[str, set[str]]:
         "testNoteSaveRelaunchEditCancelAndErase",
         "testNoteEditorAndJournalWorkWithLargeText")
     add("JournalUITests", "full profile friends smoke", "testMarketingProfileLoadsOwnerAndFriend")
+    add("FriendPassportUITests", "friends travel",
+        "testShareSelectedVisitPreviewExcerptAndStopSharing",
+        "testLegacyReaderHasNoTravelAndCanStillManageFriendship",
+        "testUnavailableServiceNeverFallsBackToReadings")
     add("ProfileSetupUITests", "full friends",
         "testAddFriendShowsPersonalInvitationPreview",
         "testFriendPreviewKeepsApprovedNameDuringProfileReview")
@@ -159,7 +163,7 @@ def inventory(root: Path) -> dict[str, set[str]]:
         "testHideShowAndCountryChangesRestoreTheCorrectLocation",
         "testLocationControlsAndPageScrollingWithLargeText")
     add("CountryReadingUITests", "local",
-        "testSharedExplorationFollowsChartAndShowsFriend",
+        "testOnlySharedVisitsAppearBelowTheChart",
         "testTakeMeSomewhereRequiresCompletionAndSharesProgressWithAtlas",
         "testScrollProgressOnlyIncreasesAndSurvivesRelaunch",
         "testReadHoldCancelCompleteAndReopen",

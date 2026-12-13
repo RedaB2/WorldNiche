@@ -1,6 +1,8 @@
 import Foundation
 import Security
 
+enum PassportError: Error { case unsupported }
+
 struct SocialSession: Codable, Sendable {
     struct User: Codable, Sendable {
         struct Identity: Codable, Sendable {
@@ -180,6 +182,10 @@ actor SocialAPI {
         try await rpc("get_my_profile", body: [:])
     }
 
+    func supportsPrivateReading() async throws -> Bool {
+        try await rpc("supports_private_reading", body: [:])
+    }
+
     func updateProfile(name: String, avatar: String, sharing: Bool?) async throws -> ExplorerProfile {
         try await rpc("update_my_profile", body: ["p_display_name": name, "p_avatar": avatar, "p_share_exploration": (sharing as Any?) ?? NSNull()])
     }
@@ -252,19 +258,23 @@ actor SocialAPI {
         _ = try await authenticated(path: "storage/v1/object/\(AvatarPhotoReference.bucket)", body: ["prefixes": [path]], method: "DELETE")
     }
 
-    struct ExplorationResult: Decodable, Sendable { let countryIds: [String]; let count: Int }
-    func syncJournal(owner: UUID, device: UUID, changes: [JournalChange]) async throws -> [JournalEntry] {
+    func syncJournal(owner: UUID, device: UUID, changes: [JournalChange]) async throws
+        -> (entries: [JournalEntry], sent: [JournalChange]) {
         guard session?.user.id == owner, !Task.isCancelled else { throw CancellationError() }
+        var sent = changes
+        if changes.contains(where: { $0.field == "explored" }) {
+            // A cached opt-out cannot guarantee that another device hasn't
+            // enabled the legacy projection. Confirm privacy on each upload.
+            let current = generation
+            let privateReading = (try? await supportsPrivateReading()) == true
+            guard current == generation, session?.user.id == owner, !Task.isCancelled else { throw CancellationError() }
+            if !privateReading { sent.removeAll { $0.field == "explored" } }
+        }
         let encoder = JSONEncoder()
         encoder.keyEncodingStrategy = .convertToSnakeCase
-        let changes = try JSONSerialization.jsonObject(with: encoder.encode(changes))
-        let result: JournalSyncResult = try await rpc("sync_journal", body: ["p_owner": owner.uuidString, "p_device": device.uuidString, "p_changes": changes])
-        return result.entries
-    }
-
-    func syncExplorations(_ ids: [String]) async throws -> [String] {
-        let response: ExplorationResult = try await rpc("sync_explorations", body: ["p_country_ids": ids])
-        return response.countryIds
+        let payload = try JSONSerialization.jsonObject(with: encoder.encode(sent))
+        let result: JournalSyncResult = try await rpc("sync_journal", body: ["p_owner": owner.uuidString, "p_device": device.uuidString, "p_changes": payload])
+        return (result.entries, sent)
     }
 
     func friends() async throws -> [ExplorerFriend] { try await rpc("list_friends", body: [:]) }
@@ -515,6 +525,8 @@ actor SocialAPI {
             // means the server rejected this session independently of JWT age.
             if error.status == 401 || error.code == "28000" { try await expireSession() }
             switch error.status {
+            case 404 where path == "rest/v1/rpc/friend_passports" || path == "rest/v1/rpc/supports_private_reading":
+                throw PassportError.unsupported
             case 429: throw SocialError.rateLimited
             case 500...599: throw SocialError.unavailable
             default: throw SocialError.rejected
