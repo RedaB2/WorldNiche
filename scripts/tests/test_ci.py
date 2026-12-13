@@ -39,15 +39,19 @@ class ChangeRoutingTests(unittest.TestCase):
         self.git("commit", "-qm", "fixture")
         return self.git("rev-parse", "HEAD")
 
-    def pr(self, head, action="opened", before=None, draft=True, base=None, branch="main", **overrides):
+    def pr(self, head, action="opened", before=None, draft=True, base=None, branch="main",
+           ref="feature", **overrides):
         event = {"action": action, "before": before, "after": head, "pull_request": {
             "draft": draft, "base": {"ref": branch, "sha": base or self.base},
-            "head": {"sha": head, "ref": "feature"},
+            "head": {"sha": head, "ref": ref},
         }}
         return CHANGES.route("pull_request", {**event, **overrides}, self.root)[0]
 
-    def broad(self, selected):
-        self.assertLessEqual(self.groups["full"], set(selected["ui"]))
+    def broad(self, selected, hosted=False):
+        self.assertTrue(selected["build"])
+        tests = set().union(*(ids for name, ids in self.groups.items() if name != "local"))
+        self.assertEqual(selected["ui"], sorted(tests) if hosted else [])
+        self.assertEqual(selected["deny"], sorted(self.groups["permission"]) if hosted else [])
         self.assertEqual(selected["swift"], sorted(swift_suites(ROOT)))
         self.assertFalse(selected["diagnostic"])
 
@@ -67,28 +71,44 @@ class ChangeRoutingTests(unittest.TestCase):
         self.add(UI + "JournalUITests.swift")
         head = self.add("apps/web/index.html")
         selected = self.pr(head, "synchronize", native)
-        self.assertLessEqual(self.groups["journal"] | self.groups["smoke"], set(selected["ui"]))
+        self.assertTrue(selected["build"])
+        self.assertFalse(selected["ui"] or selected["deny"])
         self.assertTrue(selected["diagnostic"])
         self.broad(self.pr(head, "ready_for_review", draft=False))
         push, _ = CHANGES.route("push", {"before": native, "after": head}, self.root)
-        self.assertEqual(selected["ui"], push["ui"])
+        self.assertEqual({**selected, "diagnostic": False}, push)
         self.assertFalse(push["diagnostic"])
 
-    def test_draft_method_fix_after_failure_still_requires_the_suite(self):
-        path = UI + "JournalUITests.swift"
-        source = ("final class JournalUITests: XCTestCase {\n"
-                  "    @MainActor func testNoteSaveRelaunchEditCancelAndErase() {\n"
-                  "        save()\n    }\n}")
-        before = self.add(path, source)
-        fixed = self.add(path, source.replace("save()", "waitForSave()"))
-        feedback = self.pr(fixed, "synchronize", before)
-        self.assertTrue(feedback["diagnostic"])
-        self.assertEqual(set(feedback["ui"]), self.groups["smoke"] |
-                         {"JournalUITests/testNoteSaveRelaunchEditCancelAndErase"})
-        ready = self.pr(fixed, "ready_for_review", draft=False)
-        self.assertLessEqual(self.groups["journal"] | self.groups["smoke"], set(ready["ui"]))
-        shared = self.add(path, source + "\nfunc helper() {}")
-        self.assertEqual(self.pr(shared, "synchronize", fixed)["ui"], ready["ui"])
+    def test_ui_test_edits_compile_without_booting_a_phone(self):
+        path = UI + "AnalyticsUITests.swift"
+        before = self.add(path)
+        head = self.add(path, "waitForSwitch()")
+        for selection in [self.pr(head, "synchronize", before),
+                          self.pr(head, "ready_for_review", draft=False),
+                          CHANGES.route("push", {"before": before, "after": head}, self.root)[0]]:
+            self.assertTrue(selection["build"])
+            self.assertFalse(selection["swift"] or selection["ui"] or selection["deny"])
+
+    def test_feature_internal_testflight_and_main_do_not_repeat_hosted_ui(self):
+        head = self.add("apps/ios/Config/Shared.xcconfig")
+        for ref in ("feature", "beta/preview", "release/2.0-internal-21", "release/2.0.1-internal-22"):
+            with self.subTest(ref=ref):
+                self.broad(self.pr(head, draft=False, ref=ref))
+        self.broad(CHANGES.route("push", {"before": self.base, "after": head}, self.root)[0])
+
+    def test_full_ui_for_ready_releases_and_manual_checks_only(self):
+        head = self.add("docs/update.md")
+        for ref in ("release/2.0", "release/v2.0.1", "release/2.0-internal-21-public"):
+            with self.subTest(ref=ref):
+                self.assertFalse(self.pr(head, ref=ref)["build"])
+                self.broad(self.pr(head, "ready_for_review", draft=False, ref=ref), hosted=True)
+                self.broad(self.pr(head, "synchronize", draft=False, ref=ref), hosted=True)
+                text = self.pr(head, "edited", draft=False, ref=ref, changes={"title": {}})
+                self.assertFalse(text["ui"] or text["build"])
+        manual, summary = CHANGES.route("workflow_dispatch", {}, self.root)
+        self.broad(manual, hosted=True)
+        self.assertIn("Full validation", summary)
+        self.assertIn(next(iter(self.groups["permission"])), summary)
 
     def test_stacked_pr_includes_parent_even_on_a_tiny_followup(self):
         self.git("update-ref", "refs/remotes/origin/main", self.base)
@@ -109,8 +129,14 @@ class ChangeRoutingTests(unittest.TestCase):
         self.broad(self.pr(head, "synchronize", self.base, forced=True))
         self.broad(self.pr(head, base="0" * 40))
         self.broad(self.pr(head, branch="missing-stack"))
-        for event in ("push", "workflow_dispatch", "merge_group", "unknown"):
+        for event in ("push", "merge_group"):
             self.broad(CHANGES.route(event, {}, self.root)[0])
+        self.broad(CHANGES.route("unknown", {}, self.root)[0], hosted=True)
+
+    def test_missing_release_metadata_falls_back_to_full_checks(self):
+        for pr in [None, {}, {"head": {"ref": "release/2.0"}}, {"head": {"ref": None}, "draft": False}]:
+            with self.subTest(pr=pr):
+                self.broad(CHANGES.route("pull_request", {"pull_request": pr}, self.root)[0], hosted=True)
 
     def test_deleted_or_renamed_native_inputs_and_changed_workflows(self):
         start = self.add(APP + "Views/IntroView.swift")
@@ -148,6 +174,8 @@ class ChangeRoutingTests(unittest.TestCase):
     def test_workflow_uses_distinct_always_running_gate_names(self):
         workflow = (ROOT / ".github/workflows/ci.yml").read_text()
         self.assertIn("ready_for_review", workflow)
+        self.assertIn("checks-${{ github.event_name }}-${{ github.ref }}", workflow)
+        self.assertIn("github.event_name == 'workflow_dispatch' && 'Full UI checks'", workflow)
         self.assertIn("draft == true && 'Draft feedback' || 'Required checks'", workflow)
         self.assertIn("if: always()\n    needs: [secrets, web, backend, swift, native]", workflow)
 
@@ -161,7 +189,14 @@ class SimulatorVerdictTests(unittest.TestCase):
         self.assertEqual(SIMULATOR.test_minutes(80), 90)
         workflow = (ROOT / ".github/workflows/ci.yml").read_text()
         native = workflow.split("\n  native:", 1)[1].split("\n  gate:", 1)[0]
-        self.assertIn("timeout-minutes: 120", native)
+        has_ui = "fromJSON(needs.secrets.outputs.plan).ui[0] != null"
+        self.assertIn("timeout-minutes: ${{ " + has_ui + " && 120 || 20 }}", native)
+        for flag in (" --check-environment", ""):
+            command = f"run: python3 scripts/ci_simulator.py{flag}\n"
+            self.assertIn(command, native)
+            step = native.split(command, 1)[0].rsplit("- name:", 1)[1]
+            self.assertIn(f"if: {has_ui}\n", step)
+        self.assertIn("mkdir -p outputs/ci\n          xcodebuild build-for-testing", native)
 
     def setUp(self):
         self.ui = ["JournalUITests/testExample", "DailyQuizUITests/testAnother"]

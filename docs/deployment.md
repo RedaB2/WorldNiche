@@ -78,27 +78,28 @@ The former apex A records were `162.159.143.30` and `172.66.3.26`. Do not restor
 
 ## Native CI
 
-[Checks](../.github/workflows/ci.yml) always runs the secret scan, private-file checks, website and listing checks, and isolated backend security, database and contract tests. The selection summary lists the comparison, reasons, Swift suites, compilation, exact UI identifiers and fresh permission runs. Inspect [the event comparison](../scripts/ci_changes.py), [input rules](../scripts/ci_plan.py) and [reviewed UI inventory](../scripts/ci_inventory.py) when adding dependencies.
+For a feature, fix or internal TestFlight build, test the affected UI on a phone and an unfolded Duo during development. [Checks](../.github/workflows/ci.yml) compiles the app and UI test target together and runs the selected Swift logic suites in parallel with compilation. GitHub skips simulator setup and execution on these PRs and on pushes to `main`. Every run keeps the secret scan, private file checks, website and listing validation, and isolated backend security and database tests. The selection summary lists the planned native checks.
 
-| Changed input | Additional checks |
+| Change or event | Native checks on GitHub |
 | --- | --- |
-| Documentation, listing, website content, backend tests and isolated server tooling | No Mac. Universal Links, the fact format and APNs payloads have explicit native consumers. |
-| Swift test source | Only its owning logic suites. |
-| Mapped logic such as globe math or feed models | Affected Swift suites and app compilation. No simulator boot. |
-| Journal, profile, friends, settings, onboarding, quiz, country, globe or travel UI | Union of the affected groups, related logic and two smoke cases. A draft test-body edit can target a single method plus smoke. Shared helpers use the suite. |
-| Reminder permissions | Exercise the real system prompt with Allow and Deny on separate fresh phones. Reuse one compilation. |
-| Auth, session, destructive operations, schema, shared navigation, SDK, CI or unknown dependencies | All Swift suites and the full hosted baseline plus affected groups. |
-| Manual Checks, release branches, merge queue or unverifiable history | All eligible hosted groups and Swift suites. |
+| Documentation, listing, website content, backend tests and isolated server tools | No Mac. Universal Links, the fact format and APNs payloads have explicit native checks. |
+| Standalone Swift test source | Owning Swift suites only. |
+| Mapped logic, views, assets or UI test source | Compile with `build-for-testing` and run any related Swift suites. |
+| Auth, session, destructive operations, schema, shared navigation, CI, unknown dependencies, unverifiable history or merge queue | Compile and run all Swift suites. |
+| Internal TestFlight PR such as `release/2.0-internal-21` | Same rules as a feature PR. Use `release/<version>-internal-<build>` with a numeric version and build, or keep the feature branch. |
+| Ready PR from any other `release/` branch, or **Actions → Checks → Run workflow** on any ref | Compile, run all Swift suites and run every hosted UI test, including Allow and Deny on separate fresh phones. |
 
-Draft updates compare the event's previous head with the verified PR head across every pushed commit. **Draft feedback** never satisfies the merge gate. A diagnostic pass lists outstanding cumulative work, even after a prior failed, cancelled or missing run. Opening, reopening, retargeting, marking ready and subsequent non-draft updates use the cumulative PR diff. A stack includes the parent branch's changes against main. Rewritten or missing history falls back to full coverage. Merges into a draft use cumulative validation. Title and body edits alone report **PR details** separately and leave the original run intact.
+Draft updates compare all pushed commits against the previous verified head. **Draft feedback** cannot satisfy **Required checks**. Marking ready runs the cumulative PR checks, including parent changes for a stack. A main push checks all commits in that push. Title and body edits report **PR details** separately and leave code checks intact.
 
-For branch protection, require only **Required checks** from GitHub Actions after the workflow is present on the target branch and the context has run. The always-running final job directly checks all five job results, intentional skips, compilation and exact test evidence. A missing, failed, cancelled or unexpectedly skipped check cannot pass. Keep the workflow triggered without top-level path filters. A main push checks all commits in that push independently. CI never reuses another run's artifacts or trusts a previous green status.
+For branch protection, require only **Required checks**. The final job verifies all five job outcomes, intentional skips, compilation and exact selected test results. Missing, failed, cancelled or unexpectedly skipped checks cannot pass. Manual runs report **Full UI checks** separately so a push to the same ref cannot cancel them or reuse their result.
 
-Use **Actions → Checks → Run workflow** on the intended ref for full hosted coverage. The app supports iOS 26 and compiles with Xcode 27.2 on the `xcode-27` runner. The disposable iPhone 17 Pro Max uses iOS 27.2 build 24B8117. The hosted baseline covers 40 tests plus affected groups. Permission checks use a separate fresh phone for Deny. Batches of up to 38 tests have 45 minutes. Larger batches get 90 seconds per test rounded up to the next whole minute, capped at 90 minutes. The native job allows 120 minutes for compilation, both simulator runs and result uploads. CI compiles once with `build-for-testing` and uses `test-without-building` with synthetic data. It does not sign, upload or release the app.
+### Full UI runs
 
-The simulator job preserves logs, environment, per-attempt summaries and result bundles for seven days. Only the known pre-test XCTest bootstrap stall can retry once on a fresh phone. Assertions, hangs after test start, missing results or unexpected IDs fail the job. For a focused diagnosis, correct the affected scenario on a draft and inspect its new evidence. Mark ready for cumulative verification. Do not retry failures to obtain a pass.
+For wider regression testing, run [Checks](https://github.com/RedaB2/WorldNiche/actions/workflows/ci.yml) on the intended ref. For public release candidates, use a ready `release/` PR or verify the manual full run on the candidate commit. CI never signs, uploads or releases the app.
 
-Run `bash scripts/check.sh private` for routing, inventory, gate and retry regression tests. Map every new UI method to a hosted group or explicitly to local coverage. Keep the Swift inventory aligned with `scripts/check.sh swift`. Native changes still require affected local phone and unfolded Duo tests. Keep release scenarios, live discovery, push and real authorization checks separate. Live Apple authorization and deletion need an authorized disposable account.
+The `xcode-27` runner uses Xcode 27.2. Compilation-only jobs have 20 minutes. Full jobs have 120 minutes for compilation, `test-without-building` on disposable iPhone 17 Pro Max simulators with iOS 27.2 build 24B8117, and result uploads. They use synthetic data and keep logs, summaries and result bundles for seven days. Only the known XCTest bootstrap stall before the first test can trigger one retry on a fresh phone. Assertions, hangs after test start, missing results and unexpected IDs fail the job.
+
+Run `bash scripts/check.sh private` for routing, inventory, gate and retry regression tests. Review the [event comparison](../scripts/ci_changes.py) and [input rules](../scripts/ci_plan.py) when adding dependencies. Assign each UI method to hosted or local coverage in the [inventory](../scripts/ci_inventory.py). Keep the Swift inventory aligned with `scripts/check.sh swift`.
 
 ## Deploy the backend
 
@@ -148,7 +149,9 @@ Open `/Users/rb/dev/WorldNiche/apps/ios/WorldNiche.xcodeproj`, scheme `WorldNich
 
 For a configured build, put the owner's app configuration in ignored `apps/ios/WorldNiche/Resources/SocialConfiguration.local.json` and signing overrides in ignored `apps/ios/Config/Signing.local.xcconfig`. The loader prefers the local JSON. Use the Supabase **publishable/anon client key**, never a service-role key or an OpenAI key. Set the production service URL and `appleSignInEnabled: true`. Use the existing resource JSON as the field template. Keep its tracked service URL and client key blank, with Apple sign-in disabled.
 
-Run the Swift suites and affected UI suites on phone and Duo, then live discovery, real Apple sign-in, friend access and account deletion checks when those paths change. Use a disposable account with the owner's authorization for deletion. Inspect the final bundle, privacy manifest, entitlements, source credits and release configuration with `apps/ios/Scripts/check_release_readiness.py` plus the release checklist.
+Run the Swift suites and affected UI suites on phone and Duo, then live discovery, real Apple sign-in, friend access and account deletion checks when those paths change. Live Apple authorization and deletion require the owner's consent and a disposable account. Inspect the final bundle, privacy manifest, entitlements, source credits and release configuration with `apps/ios/Scripts/check_release_readiness.py` plus the release checklist.
+
+For an authorized internal TestFlight build, you can archive the tested feature commit before merging. Use the same checkout, record the source commit and build number, and verify the affected phone and unfolded Duo scenarios. A full hosted UI run is optional for internal builds. Apple processing and distribution remain separate from GitHub checks.
 
 Archive/export using the owner's Apple Distribution certificate and WorldNiche App Store profile. The owner's export settings are in ignored `.local/ExportOptions.local.plist`; they export a local IPA rather than uploading automatically. Put archives, IPAs and validation evidence in `outputs/`. Upload via App Store Connect only for an authorized release, wait for processing and verify the exact build and intended TestFlight group. New uploads need a new build number in `apps/ios/Config/Shared.xcconfig`. Credentials and configured IPAs remain private. GitHub does not currently hold signing or App Store upload credentials, so iOS distribution is an operator-run release step.
 
