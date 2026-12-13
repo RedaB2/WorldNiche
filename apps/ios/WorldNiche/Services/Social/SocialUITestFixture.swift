@@ -208,6 +208,8 @@ private final class SocialUIResponses: @unchecked Sendable {
     private var rejectedPhoto = false
     private var automaticApprovalAt = Date.distantFuture
     private var consent: Bool?
+    private var whereNextVersion = UUID()
+    private var whereNextEnabled = false
     private var reviews = ReviewUIFixture()
     private var postcards = [[String: Any]]()
     private var travelRows = [String: [String: Any]]()
@@ -227,6 +229,8 @@ private final class SocialUIResponses: @unchecked Sendable {
     func reset(mode: String) {
         lock.lock(); defer { lock.unlock() }
         self.mode = mode
+        whereNextVersion = UUID()
+        whereNextEnabled = false
         reviews = ReviewUIFixture()
         postcards = []
         travelRows = [:]
@@ -280,6 +284,31 @@ private final class SocialUIResponses: @unchecked Sendable {
         let value: Any
         var delay: TimeInterval = 0
         switch request.url?.path {
+        case "/functions/v1/where-next" where mode == "where-next":
+            guard body["owner"] as? String == currentOwner.uuidString else { return (403, Data(), 0) }
+            let action = body["action"] as? String
+            switch action {
+            case "enable", "refresh":
+                guard body["version"] as? String == whereNextVersion.uuidString else { return (409, Data(), 0) }
+                if action == "enable" {
+                    whereNextVersion = UUID()
+                    whereNextEnabled = true
+                }
+            case "disable":
+                whereNextVersion = UUID()
+                whereNextEnabled = false
+            case "status": break
+            default: return (400, Data(), 0)
+            }
+            var reply: [String: Any] = ["owner": currentOwner.uuidString, "version": whereNextVersion.uuidString,
+                                        "enabled": whereNextEnabled]
+            if action == "refresh" {
+                guard whereNextEnabled, let profile = body["profile"] as? [String: Any] else { return (409, Data(), 0) }
+                let excluded = Set(profile["visited"] as? [String] ?? []).union(profile["passes"] as? [String] ?? [])
+                reply["countries"] = ["SI", "PT", "GE", "VN", "CO", "AT", "KR", "CR"].filter { !excluded.contains($0) }
+                reply["expiresAt"] = Int(Date().timeIntervalSince1970) + 3600
+            }
+            value = reply
         case "/auth/v1/logout": value = [:] as [String: String]
         case "/functions/v1/delete-account": value = ["deleted": true]
         case "/rest/v1/rpc/country_reviews", "/rest/v1/rpc/review_signals",

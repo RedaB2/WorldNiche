@@ -1,214 +1,302 @@
 import SwiftUI
 
-struct SuggestionsView: View {
+struct SuggestionSettingsView: View {
     @Environment(\.dismiss) private var dismiss
-    @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(SocialStore.self) private var social
-    @EnvironmentObject private var catalog: HistoricalFactCatalog
-    @State private var signals: [String: ReviewSignal] = [:]
-    @State private var edition = Int(Date.now.timeIntervalSince1970 / 86_400)
-    @State private var limit = 4
-    @State private var editing = false
-    @State private var detail: Country?
-    @State private var failedToSave = false
-    @State private var choosingStory = false
-    @State private var story: SuggestedStory?
-    @State private var usedFallback = false
+    @State private var draft: SuggestionPreferences
+    @State private var answers: [TravelChoice]?
+    @State private var failed = false
+    @State private var turningOff = false
+    @State private var showAI = false
+    @State private var showDetails = false
+    @AccessibilityFocusState private var focusTitle: Bool
+    let workspace: UUID
+    let didSave: () -> Void
+    let enabled: Bool
 
-    private var preferences: SuggestionPreferences? {
-        SuggestionPreferences.read(social.travel.suggestionSettings)
-    }
-
-    private var reviewOwner: UUID? {
-        guard preferences != nil, social.isSignedIn, !social.deletionPending else { return nil }
-        return social.travel.owner
+    init(current: SuggestionPreferences?, workspace: UUID, didSave: @escaping () -> Void) {
+        enabled = current != nil
+        _draft = State(initialValue: current ?? SuggestionPreferences())
+        _answers = State(initialValue: current == nil ? [] : nil)
+        self.workspace = workspace
+        self.didSave = didSave
     }
 
     var body: some View {
-        let owner = social.travel.owner
-        let settings = preferences
-        let ranked = TravelSuggestions.ranked(preferences: settings, visits: social.travel.visits,
-                                               personalOrder: social.travel.rankedCountryIDs, evidence: signals, seed: edition)
         NavigationStack {
             ScrollView {
-                VStack(alignment: .leading, spacing: 20) {
-                    introduction(settings)
-                    if ranked.isEmpty {
-                        ContentUnavailableView("No new places left", systemImage: "globe.americas",
-                            description: Text("You’ve visited or passed on every country. You can clear your feedback in Preferences."))
+                VStack(spacing: 22) {
+                    if let answers {
+                        question(answers).id(answers.count)
+                            .transition(.opacity)
                     } else {
-                        if let settings { companion(settings, places: Array(ranked.prefix(4))) }
-                        let columns = typeSize.isAccessibilitySize
-                            ? [GridItem(.flexible())] : [GridItem(.adaptive(minimum: 294), spacing: 16, alignment: .top)]
-                        LazyVGrid(columns: columns, spacing: 16) {
-                            ForEach(ranked.prefix(limit)) { place in
-                                card(place, settings: settings, owner: owner)
-                            }
-                        }
-                        if limit < ranked.count {
-                            Button.haptic("More ideas", systemImage: "arrow.down") { limit += 4 }
-                                .frame(maxWidth: .infinity, minHeight: 44).font(.subheadline.weight(.semibold))
-                        }
+                        profile
                     }
                 }
-                .padding(20).frame(maxWidth: 820).frame(maxWidth: .infinity)
+                .padding(22).frame(maxWidth: 540).frame(maxWidth: .infinity)
             }
+            .scrollBounceBehavior(.basedOnSize)
             .background(Palette.paper)
-            .navigationTitle("Where next?")
+            .foregroundStyle(Palette.pine)
+            .navigationTitle("Travel style")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button.haptic("Close", systemImage: "xmark") { dismiss() }.labelStyle(.iconOnly)
+                    if let answers, !answers.isEmpty {
+                        Button.haptic("Back", systemImage: "chevron.left") {
+                            step(Array(answers.dropLast()))
+                        }.labelStyle(.iconOnly)
+                    } else {
+                        Button.haptic("Cancel", systemImage: "xmark") { dismiss() }.labelStyle(.iconOnly)
+                    }
                 }
             }
-            .sheet(isPresented: $editing) {
-                SuggestionSettingsView(current: settings) { value in
-                    guard save(value, owner: owner) else { return false }
-                    limit = 4
-                    return true
-                }
+            .sheet(isPresented: $showAI) { permission }
+            .alert("Turn off personalization?", isPresented: $turningOff) {
+                Button("Turn off and erase", role: .destructive) { commit(nil) }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text(social.whereNextAIEnabled
+                     ? "Clear this device’s style and feedback. Turn off AI for your account when connected."
+                     : "Clear this device’s style and feedback. Manage other devices in AI picks.")
             }
-            .sheet(item: $detail) { country in CountryDetailView(country: country) }
-            .sheet(item: $story) { item in
-                storyReader(item)
-            }
-            .alert("Couldn’t save feedback on this device.", isPresented: $failedToSave) {
-                Button("OK", role: .cancel) {}
-            }
+            .alert("Couldn’t save preferences on this device.", isPresented: $failed) { Button("OK", role: .cancel) {} }
+            .onChange(of: social.travel.workspaceID) { dismiss() }
         }
         .tint(Palette.pine)
-        .foregroundStyle(Palette.pine)
-        .task(id: reviewOwner) {
-            signals = [:]
-            guard let id = reviewOwner, let api = social.api,
-                  let fresh = try? await api.reviewSignals(owner: id),
-                  !Task.isCancelled, reviewOwner == id else { return }
-            signals = fresh
-        }
+        .presentationDetents(enabled ? [.large] : [.fraction(0.78), .large])
+        .presentationDragIndicator(.visible)
     }
 
-    private func introduction(_ settings: SuggestionPreferences?) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
-            if let settings {
-                if let budget = settings.budget {
-                    let hasCosts = signals.values.contains { $0.costReport(budget: budget) != nil }
-                    Text(hasCosts
-                         ? "Costs reflect visits this year or last year."
-                         : "No recent costs. Picks use your other preferences.")
-                        .font(.footnote).foregroundStyle(Palette.muted)
-                }
+    private func step(_ values: [TravelChoice]) {
+        withAnimation(reduceMotion ? nil : .snappy(duration: 0.23)) {
+            if values.count == TravelQuestion.all.count {
+                draft.answers = values
+                answers = nil
             } else {
-                Text("New suggestions every day. Choose your travel interests.")
-                    .font(.subheadline).foregroundStyle(Palette.muted)
-            }
-            Button.haptic { editing = true } label: {
-                Label(settings == nil ? "Personalize picks" : "Preferences", systemImage: "slider.horizontal.3")
-                    .font(.subheadline.weight(.semibold)).padding(.horizontal, 18).frame(minHeight: 44)
-                    .foregroundStyle(settings == nil ? Color.white : Palette.pine)
-                    .background(settings == nil ? Palette.forest : Palette.pine.opacity(0.08), in: Capsule())
-            }
-            .buttonStyle(.plain)
-            .accessibilityIdentifier("suggestionPreferences")
-        }
-    }
-
-    private func card(_ place: PlaceSuggestion, settings: SuggestionPreferences?, owner: UUID?) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Button.haptic { detail = place.country } label: {
-                VStack(alignment: .leading, spacing: 12) {
-                    HStack(alignment: .firstTextBaseline, spacing: 10) {
-                        Text(place.country.flag).font(.title2).accessibilityHidden(true)
-                        Text(place.country.name).scaledFont(size: 24, design: .serif)
-                            .fixedSize(horizontal: false, vertical: true)
-                        Spacer(minLength: 0)
-                        Image(systemName: "chevron.right").font(.caption).foregroundStyle(Palette.muted)
-                    }
-                    if let first = place.themes.first {
-                        Label(place.themes.prefix(3).map(\.rawValue).joined(separator: " · "), systemImage: first.symbol)
-                            .font(.footnote.weight(.semibold))
-                    }
-                    Text(place.reason).font(.subheadline).foregroundStyle(Palette.muted)
-                    if let cost = place.cost {
-                        Text(cost).font(.footnote.weight(.medium))
-                    }
-                }
-                .multilineTextAlignment(.leading)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityIdentifier("suggestedCountry_\(place.id)")
-            if let settings {
-                Divider()
-                let liked = settings.feedback[place.id] == true
-                HStack(spacing: 12) {
-                    Button.haptic {
-                        respond(to: place, with: liked ? nil : true, settings: settings, owner: owner)
-                    } label: {
-                        Label(liked ? "Liked" : "More like this", systemImage: liked ? "hand.thumbsup.fill" : "hand.thumbsup")
-                            .frame(minHeight: 44)
-                    }
-                    .accessibilityIdentifier("moreLike_\(place.id)")
-                    Spacer(minLength: 0)
-                    Button.haptic {
-                        respond(to: place, with: false, settings: settings, owner: owner)
-                    } label: {
-                        Label("Pass", systemImage: "hand.thumbsdown").frame(minHeight: 44)
-                    }
-                    .accessibilityIdentifier("pass_\(place.id)")
-                }
-                .font(.subheadline.weight(.medium)).buttonStyle(.plain)
-                .padding(.vertical, -6)
+                answers = values
             }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .editorialCard()
     }
 
-    private func respond(to place: PlaceSuggestion, with feedback: Bool?,
-                         settings: SuggestionPreferences, owner: UUID?) {
-        var next = settings
-        next.feedback[place.id] = feedback
-        if !save(next, owner: owner) { failedToSave = true }
-    }
-
-    private func save(_ value: SuggestionPreferences?, owner: UUID?) -> Bool {
-        guard owner == social.travel.owner, !social.deletionPending else { return false }
-        guard let value else { return social.travel.setSuggestionSettings(nil) }
-        guard let data = try? JSONEncoder().encode(value) else { return false }
-        return social.travel.setSuggestionSettings(data)
-    }
-
-    @ViewBuilder private func companion(_ settings: SuggestionPreferences, places: [PlaceSuggestion]) -> some View {
-        if !settings.interests.isEmpty && SuggestionCompanion.available {
-            let options = places.flatMap { place in
-                catalog[place.id].prefix(2).map { SuggestedStory(country: place.country, fact: $0) }
+    private func question(_ values: [TravelChoice]) -> some View {
+        let question = TravelQuestion.all[values.count]
+        return VStack(spacing: 24) {
+            HStack(spacing: 7) {
+                ForEach(TravelQuestion.all.indices, id: \.self) { index in
+                    Capsule().fill(index <= values.count ? Palette.clay : Palette.line)
+                        .frame(height: 4)
+                }
             }
-            if !options.isEmpty {
-                Button.haptic { choosingStory = true } label: {
-                    HStack(spacing: 12) {
-                        if choosingStory { ProgressView() } else { Image(systemName: "sparkles") }
-                        VStack(alignment: .leading, spacing: 3) {
-                            Text(choosingStory ? "Finding a story…" : "Pick a story for me")
-                                .font(.subheadline.weight(.semibold))
-                            Text("Apple Intelligence · On this device").font(.caption).foregroundStyle(Palette.muted)
+            .accessibilityHidden(true)
+            VStack(spacing: 12) {
+                Eyebrow(text: "Choice \(values.count + 1) of \(TravelQuestion.all.count)")
+                Text(question.title).scaledFont(size: 34, design: .serif).tracking(-0.8)
+                    .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
+            }
+            .padding(.vertical, 12)
+            .accessibilityElement(children: .combine)
+            .accessibilityFocused($focusTitle)
+            .accessibilityAddTraits(.isHeader)
+            .onAppear { focusTitle = true }
+            VStack(spacing: 14) {
+                ForEach(question.choices) { choice in
+                    Button.haptic { step(values + [choice]) } label: {
+                        HStack(spacing: 15) {
+                            Image(systemName: choice.symbol)
+                                .font(.title2).foregroundStyle(Palette.clay)
+                                .frame(width: 44, height: 44)
+                                .background(Palette.clay.opacity(0.09), in: Circle())
+                            VStack(alignment: .leading, spacing: 5) {
+                                Text(choice.title).font(.headline)
+                                Text(choice.detail).font(.subheadline).foregroundStyle(Palette.muted)
+                            }.fixedSize(horizontal: false, vertical: true)
+                            Spacer(minLength: 0)
                         }
+                        .multilineTextAlignment(.leading)
+                        .editorialCard()
+                        .contentShape(Rectangle())
                     }
-                    .multilineTextAlignment(.leading)
-                    .frame(minHeight: 44)
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("choose_\(choice.id)")
                 }
-                .buttonStyle(.plain).disabled(choosingStory)
+            }
+            Button.haptic(enabled ? "Back to preferences" : "Skip to preferences") { answers = nil }
+                .font(.subheadline.weight(.medium)).frame(minHeight: 44)
+                .accessibilityIdentifier("skipStyle")
+        }
+    }
+
+    @ViewBuilder private var profile: some View {
+        if let persona = draft.persona {
+            VStack(spacing: 10) {
+                Image(systemName: persona.symbol)
+                    .font(.system(size: 32, weight: .medium))
+                    .foregroundStyle(Palette.clay)
+                    .frame(width: 80, height: 80)
+                    .background(Palette.clay.opacity(0.07), in: Circle())
+                    .overlay(Circle().inset(by: 5).stroke(Palette.clay.opacity(0.6),
+                        style: StrokeStyle(lineWidth: 1, dash: [2, 3])))
+                    .accessibilityHidden(true)
+                Text(persona.title).scaledFont(size: 34, design: .serif).tracking(-1)
+                    .accessibilityIdentifier("travelPersona")
+                    .accessibilityFocused($focusTitle)
+                    .onAppear { focusTitle = true }
+                Text(persona.detail).font(.body)
+            }.multilineTextAlignment(.center)
+        }
+        Button.haptic(draft.persona == nil ? "Find my style" : "Retake the quiz", systemImage: "safari") {
+            step([])
+        }
+        .font(.subheadline.weight(.semibold)).frame(minHeight: 44)
+        .accessibilityIdentifier("retakeStyle")
+
+        VStack(spacing: 12) {
+            Text("On this device, use my choices, visits, rankings, ratings, trip styles and feedback.")
+                .font(.footnote).foregroundStyle(Palette.muted).multilineTextAlignment(.center)
+            Button.haptic { commit(draft) } label: {
+                Text(enabled ? "Save changes" : (draft.persona == nil ? "Personalize" : "Use this style"))
+                    .font(.headline)
+                    .frame(maxWidth: .infinity, minHeight: 54)
+                    .background(Palette.forest, in: Capsule()).foregroundStyle(.white)
+            }
+            .buttonStyle(.plain).accessibilityIdentifier("applySuggestions")
+        }
+
+        VStack(spacing: 12) {
+            DisclosureGroup(isExpanded: $showDetails) {
+                interests
+            } label: {
+                Label("Interests & budget", systemImage: "slider.horizontal.3")
+                    .font(.headline).frame(minHeight: 44)
+            }
+            .accessibilityIdentifier("showInterests")
+            Divider()
+            Button.haptic { showAI = true } label: {
+                HStack {
+                    Label("AI picks", systemImage: "sparkles")
+                    Spacer()
+                    Text(social.whereNextAIEnabled ? "On here" : "Off here").foregroundStyle(Palette.muted)
+                    Image(systemName: "chevron.right").font(.footnote)
+                }
+                .font(.headline).frame(minHeight: 44).contentShape(Rectangle())
+            }.buttonStyle(.plain).accessibilityIdentifier("aiPreferences")
+            if let status = social.whereNextAIStatus {
+                Text(status).font(.footnote).foregroundStyle(Palette.muted)
+                    .accessibilityIdentifier("aiStatus")
+            }
+        }
+        .padding(18).background(Palette.card, in: RoundedRectangle(cornerRadius: 22))
+        if !draft.feedback.isEmpty {
+            Button("Clear feedback (\(draft.feedback.count))") { draft.feedback = [:] }
+                .accessibilityIdentifier("clearFeedback")
+        }
+        if enabled {
+            Button(role: .destructive) { turningOff = true } label: {
+                Text("Turn off personalization").frame(maxWidth: .infinity, minHeight: 44)
+                    .contentShape(Rectangle())
+            }.accessibilityIdentifier("resetStyle")
+        }
+    }
+
+    private var interests: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 125))], alignment: .leading) {
+                ForEach(TravelStyle.allCases) { style in
+                    let selected = draft.interests.contains(style)
+                    Button.haptic {
+                        if !draft.interests.insert(style).inserted { draft.interests.remove(style) }
+                    } label: {
+                        Label(style.rawValue, systemImage: selected ? "checkmark" : style.symbol)
+                            .font(.subheadline.weight(.medium)).frame(maxWidth: .infinity, minHeight: 44)
+                            .foregroundStyle(selected ? .white : Palette.pine)
+                            .background(selected ? Palette.forest : Palette.line, in: Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("interest_\(style.rawValue)")
+                    .accessibilityAddTraits(selected ? .isSelected : [])
+                }
+            }
+            Picker("Preferred cost", selection: $draft.budget) {
+                Text("Any").tag(Int?.none)
+                Text("$").tag(Int?.some(1))
+                Text("Up to $$").tag(Int?.some(2))
+            }
+            .pickerStyle(.segmented)
+            Text("Local picks use your budget when at least three recent travelers report costs.")
+                .font(.footnote).foregroundStyle(Palette.muted)
+        }.padding(.top, 12)
+    }
+
+    private var permission: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 18) {
+                    Text(social.whereNextAIEnabled ? "AI picks are on" : "Let OpenAI pick countries?").scaledFont(size: 30, design: .serif)
+                    Text("Occasionally, WorldNiche can ask OpenAI to rank new places for you. Spins still work offline.")
+                    Text("This shares your quiz choices, interests, budget, likes, passes, visited and ranked countries, repeat trips, ratings and trip styles. Your name, account ID, cities, dates, notes and photos stay out of the request to OpenAI.")
+                    Text("Private picks expire after 7 days. Turning off AI clears online picks when connected. Sent requests can’t be recalled. OpenAI may keep security logs for up to 30 days, longer in limited cases.")
+                        .font(.footnote).foregroundStyle(Palette.muted)
+                    if !social.whereNextAIEnabled {
+                        Button.haptic {
+                            showAI = false
+                            commit(draft, grantAI: true)
+                        } label: {
+                            Text("Allow OpenAI and save").font(.headline)
+                                .frame(maxWidth: .infinity, minHeight: 54)
+                                .background(Palette.forest, in: Capsule()).foregroundStyle(.white)
+                        }
+                        .buttonStyle(.plain).accessibilityIdentifier("grantAI")
+                    }
+                    Button("Turn off AI for my account", role: .destructive) {
+                        showAI = false
+                        guard social.revokeWhereNextAI(workspace: workspace) else { failed = true; return }
+                        didSave()
+                    }.frame(maxWidth: .infinity, minHeight: 44).accessibilityIdentifier("revokeAI")
+                }
+                .padding(24).frame(maxWidth: 520)
+            }
+            .frame(maxWidth: .infinity).background(Palette.paper).foregroundStyle(Palette.pine)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { showAI = false } }
+            }
+        }
+    }
+
+    private func commit(_ value: SuggestionPreferences?, grantAI: Bool = false) {
+        guard social.saveWhereNext(value, ai: grantAI || social.whereNextAIEnabled,
+                                   workspace: workspace, grantAI: grantAI) else { failed = true; return }
+        didSave()
+        dismiss()
+    }
+}
+
+struct StoryPicker: View {
+    @EnvironmentObject private var catalog: HistoricalFactCatalog
+    @State private var choosingStory = false
+    @State private var story: SuggestedStory?
+    @State private var usedFallback = false
+    let country: Country
+    let settings: SuggestionPreferences
+
+    var body: some View {
+        let options = catalog[country.id].map { SuggestedStory(country: country, fact: $0) }
+        if !options.isEmpty {
+            Button.haptic(choosingStory ? "Finding a story…" : "Pick a story · Apple Intelligence",
+                          systemImage: "book") { choosingStory = true }
+                .font(.footnote).frame(minHeight: 44).disabled(choosingStory)
                 .task(id: choosingStory) {
                     guard choosingStory else { return }
                     let selected = await SuggestionCompanion.choose(interests: settings.interests, options: options)
                     guard !Task.isCancelled else { return }
                     choosingStory = false
-                    guard preferences == settings, detail == nil, !editing else { return }
                     let current = options.filter { catalog[$0.country.id].contains($0.fact) }
                     let picked = current.first { $0.id == selected?.id }
                     usedFallback = picked == nil
                     story = picked ?? current.first
                 }
-            }
+                .sheet(item: $story) { storyReader($0) }
         }
     }
 
@@ -216,7 +304,7 @@ struct SuggestionsView: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
-                    Eyebrow(text: usedFallback ? "From your shortlist" : "Picked by Apple Intelligence")
+                    Eyebrow(text: usedFallback ? "From the country reading" : "Picked by Apple Intelligence")
                     Text(item.country.flag + "  " + item.country.name).font(.headline)
                     Text(item.fact.title).scaledFont(size: 32, design: .serif)
                     Text(item.fact.body).lineSpacing(5)
@@ -233,84 +321,5 @@ struct SuggestionsView: View {
             }
         }
         .presentationDetents([.medium, .large])
-    }
-}
-
-private struct SuggestionSettingsView: View {
-    @Environment(\.dismiss) private var dismiss
-    @State private var draft: SuggestionPreferences
-    @State private var failed = false
-    @State private var turningOff = false
-    let enabled: Bool
-    let save: (SuggestionPreferences?) -> Bool
-
-    init(current: SuggestionPreferences?, save: @escaping (SuggestionPreferences?) -> Bool) {
-        enabled = current != nil
-        _draft = State(initialValue: current ?? SuggestionPreferences())
-        self.save = save
-    }
-
-    var body: some View {
-        NavigationStack {
-            Form {
-                Section {
-                    Text("Picks use your visits, rankings, ratings, trip styles and feedback on this device. Notes, cities and photos are excluded.")
-                        .font(.subheadline)
-                }
-                Section("Interests") {
-                    ForEach(TravelStyle.allCases) { style in
-                        Button.haptic {
-                            if !draft.interests.insert(style).inserted { draft.interests.remove(style) }
-                        } label: {
-                            HStack {
-                                Label(style.rawValue, systemImage: style.symbol)
-                                Spacer()
-                                if draft.interests.contains(style) { Image(systemName: "checkmark") }
-                            }.frame(minHeight: 32).contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityIdentifier("interest_\(style.rawValue)")
-                        .accessibilityAddTraits(draft.interests.contains(style) ? .isSelected : [])
-                    }
-                }
-                Section {
-                    Picker("Preferred cost", selection: $draft.budget) {
-                        Text("Any").tag(Int?.none)
-                        Text("$").tag(Int?.some(1))
-                        Text("Up to $$").tag(Int?.some(2))
-                    }
-                    .pickerStyle(.segmented)
-                } header: {
-                    Text("Budget")
-                } footer: {
-                    Text("Picks favor your budget when at least three recent travelers report costs.")
-                }
-                if enabled {
-                    Section {
-                        if !draft.feedback.isEmpty {
-                            Button("Clear feedback (\(draft.feedback.count))") { draft.feedback = [:] }
-                        }
-                        Button("Turn off personalization", role: .destructive) { turningOff = true }
-                    }
-                }
-            }
-            .scrollContentBackground(.hidden).background(Palette.paper)
-            .navigationTitle("Travel preferences").navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button(enabled ? "Save" : "Personalize") { commit(draft) }
-                        .accessibilityIdentifier("applySuggestions")
-                }
-            }
-            .confirmationDialog("Erase your interests, budget and feedback on this device?", isPresented: $turningOff, titleVisibility: .visible) {
-                Button("Turn off and erase", role: .destructive) { commit(nil) }
-            }
-            .alert("Couldn’t save preferences on this device.", isPresented: $failed) { Button("OK", role: .cancel) {} }
-        }
-    }
-
-    private func commit(_ value: SuggestionPreferences?) {
-        if save(value) { dismiss() } else { failed = true }
     }
 }

@@ -57,10 +57,17 @@ struct SuggestionPreferences: Codable, Equatable, Sendable {
     var interests = Set<TravelStyle>()
     var budget: Int?
     var feedback: [String: Bool] = [:]
+    var answers: [TravelChoice]?
+
+    var persona: TravelPersona? {
+        guard let answers else { return nil }
+        return TravelPersona.all.first { $0.answers == answers }
+    }
 
     static func read(_ data: Data?) -> Self? {
         guard let data, let value = try? JSONDecoder().decode(Self.self, from: data),
-              (1...3).contains(value.budget ?? 1) else { return nil }
+              (1...3).contains(value.budget ?? 1),
+              value.answers == nil || value.persona != nil else { return nil }
         return value
     }
 }
@@ -73,12 +80,31 @@ struct PlaceSuggestion: Identifiable, Equatable, Sendable {
     var id: String { country.id }
 }
 
-/// The only network input is a country-wide aggregate of recent visible reviews.
+/// Keep only draw history. Re-filter the current ranking on every spin so a pass,
+/// a newly logged visit or a fresher shortlist takes effect immediately.
+struct DiscoveryDeck: Sendable {
+    private var drawn = Set<String>()
+    private var last: String?
+
+    mutating func draw(from ranked: [PlaceSuggestion], excluding focused: String? = nil) -> PlaceSuggestion? {
+        guard !ranked.isEmpty else { return nil }
+        let fresh = ranked.filter { $0.id != last && $0.id != focused }
+        let choices = fresh.isEmpty ? ranked.filter { $0.id != last } : fresh
+        let next = choices.first { !drawn.contains($0.id) }
+        if next == nil { drawn.removeAll() }
+        let pick = next ?? choices.first ?? ranked[0]
+        drawn.insert(pick.id)
+        last = pick.id
+        return pick
+    }
+}
+
+/// Country-wide aggregate of recent visible reviews.
 /// Never infer a country's affordability from the cost of a trip elsewhere.
 extension ReviewSignal {
     var hasRatings: Bool { count >= 3 && (1...5).contains(rating) }
 
-    func costReport(budget: Int?) -> (score: Int, detail: String)? {
+    func costReport(budget: Int?) -> (matches: Bool?, detail: String)? {
         guard hasRatings, [affordable, moderate, pricey].allSatisfy({ (0...count).contains($0) }),
               count <= Int.max / 10 else { return nil }
         let total = affordable + moderate + pricey
@@ -91,118 +117,162 @@ extension ReviewSignal {
         let label = String(repeating: "$", count: level) + (ceiling != nil && level > 1 ? " or less" : "")
         let detail = "\(votes) of \(total) recent cost reports were \(label)."
         // A clear majority is required before promoting or demoting a country on cost.
-        let score = votes * 3 >= total * 2 ? 24 : (votes * 3 <= total ? -24 : 0)
-        return (ceiling == nil ? 0 : score, detail)
+        let matches: Bool? = votes * 3 >= total * 2 ? true : (votes * 3 <= total ? false : nil)
+        return (ceiling == nil ? nil : matches, detail)
     }
 }
 
 enum TravelSuggestions {
-    private struct Affinity {
-        var score = 0
-        var example: String?
+    // The same country can suit different people with a different outing.
+    private static let outings = Dictionary(uniqueKeysWithValues: TravelPersona.all.flatMap { persona in
+        persona.outings.map { ($0.key, (choices: Set(persona.answers), outing: $0.value)) }
+    })
 
-        mutating func learn(_ weight: Int, example: String) {
-            score += weight
-            if weight > 0 && self.example == nil { self.example = example }
+    /// A country gets one voice even if it has many visits or many matching themes.
+    /// Direct choices take precedence over weaker inferences, in declaration order.
+    private enum Basis: Comparable {
+        case avoided, unknown, visited, highlighted, rated(Int), returned, liked, favorite(Int)
+    }
+
+    private struct Example {
+        let country: Country
+        let styles: Set<TravelStyle>
+        let basis: Basis
+        let detail: String
+    }
+
+    private static func examples(groups: [String: [TravelVisit]], order: [String],
+                                 feedback: [String: Bool]) -> [Example] {
+        let ranked = order.filter { groups[$0] != nil }
+        let favorites = ranked.prefix(min(3, (ranked.count + 1) / 2))
+        func highlights(_ id: String) -> Set<TravelStyle> {
+            Set(groups[id, default: []].flatMap(\.styles).compactMap(TravelStyle.init(rawValue:)))
         }
+        func themes(_ id: String) -> Set<TravelStyle> {
+            let chosen = highlights(id)
+            return chosen.isEmpty ? Set(TravelStyle.byCountry[id, default: []]) : chosen
+        }
+        return Set(groups.keys).union(feedback.keys).sorted().compactMap { id in
+            guard let country = CountryRepository.country(id: id), country.id == id else { return nil }
+            guard let visits = groups[id] else {
+                return Example(country: country, styles: themes(id), basis: feedback[id] == true ? .liked : .avoided,
+                               detail: "your pick of \(country.name)")
+            }
+            if let rank = favorites.firstIndex(of: id) {
+                // Look for what distinguished this favorite from the next one.
+                // A lower rank alone never counts as a dislike.
+                let all = themes(id)
+                let next = ranked.dropFirst(rank + 1).first
+                let distinct = all.subtracting(next.map(themes) ?? [])
+                return Example(country: country, styles: distinct.isEmpty ? all : distinct, basis: .favorite(-rank),
+                               detail: "\(country.name), your No. \(rank + 1) country")
+            }
+            let styles = highlights(id)
+            let ratings = visits.compactMap(\.rating)
+            if visits.count > 1, ratings.allSatisfy({ $0 > 3 }) {
+                let rated = ratings.max().map { "your \($0)-star visit to \(country.name)" }
+                return Example(country: country, styles: styles, basis: .returned,
+                               detail: rated ?? "your return trips to \(country.name)")
+            }
+            if !ratings.isEmpty {
+                let mean = Double(ratings.reduce(0, +)) / Double(ratings.count)
+                let stars = Int(mean.rounded())
+                let detail = visits.count == 1 ? "your \(stars)-star visit to \(country.name)" : "your visits to \(country.name)"
+                return Example(country: country, styles: styles, basis: stars < 3 ? .avoided : .rated(stars), detail: detail)
+            }
+            return Example(country: country, styles: styles, basis: styles.isEmpty ? .visited : .highlighted,
+                           detail: "your visit to \(country.name)")
+        }
+    }
 
-        var weight: Int { min(6, max(-6, score)) }
+    private struct Candidate {
+        let place: PlaceSuggestion
+        let model: Int
+        let budgetMatch: Bool?
+        let fit: Int
+        let interests: Int
+        let example: Basis
+        let support: Int
+        let rating: Double
+        let tie: UInt64
+
+        // The model orders its own shortlist. Offline, compare the actual
+        // tradeoffs first. One strong signal can beat many broad theme matches.
+        static func preferred(_ a: Self, _ b: Self) -> Bool {
+            if a.model != b.model { return a.model < b.model }
+            if (a.budgetMatch == false) != (b.budgetMatch == false) { return b.budgetMatch == false }
+            if a.fit != b.fit { return a.fit > b.fit }
+            if a.budgetMatch != b.budgetMatch { return a.budgetMatch == true }
+            if a.interests != b.interests { return a.interests > b.interests }
+            if a.example != b.example { return a.example > b.example }
+            if a.support != b.support { return a.support > b.support }
+            if a.rating != b.rating { return a.rating > b.rating }
+            return a.tie < b.tie
+        }
     }
 
     static func ranked(preferences: SuggestionPreferences?,
                        visits: @autoclosure () -> [TravelVisit],
                        personalOrder: @autoclosure () -> [String] = [],
                        evidence: [String: ReviewSignal] = [:],
+                       modelIDs: [String] = [],
                        seed: Int) -> [PlaceSuggestion] {
-        var visited = Set<String>()
-        var styleAffinity: [TravelStyle: Affinity] = [:]
-        var regionAffinity: [String: Affinity] = [:]
-        let countries = CountryRepository.countries
-        let byID = Dictionary(uniqueKeysWithValues: countries.map { ($0.id, $0) })
-
+        var groups: [String: [TravelVisit]] = [:]
+        var history: [Example] = []
+        let answers = Set(preferences?.persona?.answers ?? [])
+        var modelOrder: [String: Int] = [:]
         if let preferences {
-            for visit in visits() {
-                guard let country = byID[visit.countryId] else { continue }
-                visited.insert(country.id)
-                let weight = visit.rating.map { $0 - 3 } ?? 0
-                let source = visit.rating.map { "your \($0)-star visit to \(country.name)" } ?? "your visit to \(country.name)"
-                if weight != 0 {
-                    regionAffinity[country.region, default: Affinity()].learn(weight, example: source)
-                }
-                for style in visit.styles.compactMap(TravelStyle.init(rawValue:)) {
-                    styleAffinity[style, default: Affinity()].learn(visit.rating == nil ? 1 : weight * 2, example: source)
-                }
-            }
-            // Only a deliberately ranked favorite earns this boost. Unranked
-            // countries are neutral, even when the person has many visits.
-            for (position, id) in personalOrder().prefix(3).enumerated() {
-                guard visited.contains(id), let country = byID[id] else { continue }
-                let weight = 3 - position
-                let source = "\(country.name), your No. \(position + 1) country"
-                regionAffinity[country.region, default: Affinity()].learn(weight, example: source)
-                for style in TravelStyle.byCountry[id, default: []] {
-                    styleAffinity[style, default: Affinity()].learn(weight, example: source)
-                }
-            }
-            for id in preferences.feedback.keys.sorted() {
-                guard let country = byID[id] else { continue }
-                let weight = preferences.feedback[id] == true ? 2 : -2
-                let source = "your pick of \(country.name)"
-                regionAffinity[country.region, default: Affinity()].learn(weight, example: source)
-                for style in TravelStyle.byCountry[id, default: []] {
-                    styleAffinity[style, default: Affinity()].learn(weight, example: source)
-                }
+            groups = Dictionary(grouping: visits(), by: \.countryId)
+            history = examples(groups: groups, order: personalOrder(), feedback: preferences.feedback)
+            for (position, id) in modelIDs.enumerated() where modelOrder[id] == nil {
+                modelOrder[id] = position
             }
         }
 
-        var ranked: [(place: PlaceSuggestion, score: Int, tie: UInt64)] = []
-        for country in countries {
+        let cold = answers.isEmpty && history.isEmpty && preferences?.interests.isEmpty != false && preferences?.budget == nil
+        var ranked: [Candidate] = []
+        for country in CountryRepository.countries {
             let id = country.id
-            guard !visited.contains(id), preferences?.feedback[id] != false else { continue }
+            guard groups[id] == nil, preferences?.feedback[id] != false else { continue }
             let tags = TravelStyle.byCountry[id, default: []]
-            var matches: [TravelStyle] = []
-            var score = tags.isEmpty ? -1 : 0
-            var reason: String?
-            for tag in tags {
-                let chosen = preferences?.interests.contains(tag) == true
-                let learned = styleAffinity[tag]
-                if chosen { score += 8 }
-                score += learned?.weight ?? 0
-                if chosen || (learned?.weight ?? 0) > 0 { matches.append(tag) }
-                if reason == nil, let learned, learned.weight > 0, let name = learned.example {
-                    reason = "\(tag.rawValue) picks inspired by \(name)."
-                }
-            }
-            if let region = regionAffinity[country.region] {
-                score += region.weight
-                if reason == nil, region.weight > 0, let name = region.example {
-                    reason = "More of \(country.region), like \(name)."
-                }
-            }
-            if preferences?.feedback[id] == true {
-                score += 1
-                reason = "You liked this idea."
+            let chosen = tags.filter { preferences?.interests.contains($0) == true }
+            var support = 0
+            var closest = Basis.unknown
+            var inspiration: String?
+            for example in history where example.country.id != id {
+                let shared = tags.first(where: example.styles.contains)
+                guard shared != nil || example.country.region == country.region else { continue }
+                support += example.basis == .avoided ? -1 : 1
+                guard example.basis > closest else { continue }
+                closest = example.basis
+                inspiration = example.detail
             }
             let reviews = preferences == nil ? nil : evidence[id]
             let cost = reviews?.costReport(budget: preferences?.budget)
-            score += cost?.score ?? 0
-            if let reviews, reviews.hasRatings {
-                score += Int((reviews.rating - 3).rounded())
-                if reason == nil && reviews.rating >= 4 {
-                    reason = "\(reviews.rating.formatted(.number.precision(.fractionLength(1)))) stars from \(reviews.count) recent reviews."
-                }
+            let idea = outings[id]
+            let fit = idea?.choices.intersection(answers).count ?? 0
+            let tie = order(id, seed: seed)
+            let text: String
+            if let idea, fit == answers.count, !answers.isEmpty || (inspiration == nil && chosen.isEmpty) {
+                text = idea.outing.invitation
+            } else if let topic = TravelTopic.byCountry[id] {
+                text = topic.invitation(answers: answers, interests: chosen, inspiration: inspiration, variation: tie)
+            } else {
+                text = "Start with a look at \(country.capital) in \(country.region)."
             }
-
-            let themes = matches.isEmpty ? tags : matches
-            let text = reason ?? (matches.isEmpty ? country.region : "Matches your interests.")
-            let suggestion = PlaceSuggestion(country: country, themes: themes, reason: text, cost: cost?.detail)
-            ranked.append((suggestion, score, order(id, seed: seed)))
+            let suggestion = PlaceSuggestion(country: country, themes: chosen.isEmpty ? tags : chosen,
+                                             reason: text, cost: cost?.detail)
+            // After exhausting close matches, open up the entire catalog.
+            let priority = cold && idea != nil ? 1 : (fit >= answers.count - 1 ? fit : 0)
+            let rating = reviews.flatMap { $0.hasRatings ? $0.rating : nil } ?? 0
+            ranked.append(Candidate(place: suggestion, model: modelOrder[id] ?? Int.max, budgetMatch: cost?.matches,
+                                    fit: priority, interests: chosen.count, example: closest, support: support,
+                                    rating: rating, tie: tie))
         }
-        ranked.sort { $0.score != $1.score ? $0.score > $1.score : $0.tie < $1.tie }
-        return ranked.map(\.place)
+        return ranked.sorted(by: Candidate.preferred).map(\.place)
     }
 
-    // Mix the edition and ISO code so ties rotate each day and remain stable while scrolling.
+    // Mix the seed and country code to vary equal matches between sessions.
     private static func order(_ id: String, seed: Int) -> UInt64 {
         var value = id.utf8.reduce(UInt64(truncatingIfNeeded: seed)) { ($0 &* 257) &+ UInt64($1) }
         value = (value ^ (value >> 30)) &* 0xbf58476d1ce4e5b9

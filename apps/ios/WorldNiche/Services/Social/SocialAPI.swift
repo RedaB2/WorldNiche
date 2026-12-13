@@ -189,6 +189,13 @@ actor SocialAPI {
         return try Self.decoder().decode(ExplorerProfile.self, from: data)
     }
 
+    func whereNext(owner: UUID, request: Data) async throws -> Data {
+        guard session?.user.id == owner, !Task.isCancelled,
+              let body = try JSONSerialization.jsonObject(with: request) as? [String: Any],
+              body["owner"] as? String == owner.uuidString else { throw CancellationError() }
+        return try await authenticated(path: "functions/v1/where-next", body: body)
+    }
+
     func setProfileCheckConsent(enabled: Bool) async throws -> ExplorerProfile {
         try await rpc("set_profile_check_consent", body: ["p_enabled": enabled])
     }

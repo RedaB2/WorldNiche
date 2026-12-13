@@ -86,6 +86,9 @@ private final class SocialFixture: @unchecked Sendable {
     private var pendingPhoto: String?
     private var losePhotoCommitResponse = false
     private var profileCheckConsent: Bool?
+    private var whereNextVersion = UUID()
+    private var whereNextEnabled = false
+    private var whereNextCountries = ["SI", "PT", "GE", "VN", "CO", "AT", "KR", "CR"]
     private var nextPhotoUploadFailure: (Int, Data)?
 
     func reset(user: UUID = userA, profile: Bool = true, sharing: Bool = false) {
@@ -97,6 +100,8 @@ private final class SocialFixture: @unchecked Sendable {
         syncedIDs = ["JP"]; deletionAcknowledged = true; overrides = [:]; appleAccount = false
         moderatingPhotos = false; approvedPhoto = nil; pendingPhoto = nil; losePhotoCommitResponse = false
         profileCheckConsent = profile ? false : nil; nextPhotoUploadFailure = nil
+        whereNextVersion = UUID()
+        whereNextEnabled = false
     }
     func reviewPhotos(approved: String?, pending: String? = nil, loseCommitResponse: Bool = false) {
         lock.lock(); defer { lock.unlock() }
@@ -129,6 +134,7 @@ private final class SocialFixture: @unchecked Sendable {
         return requests.filter { path == nil || $0.path == path }
     }
     func clearRequests() { lock.lock(); defer { lock.unlock() }; requests = [] }
+    func picks(_ ids: [String]) { lock.lock(); defer { lock.unlock() }; whereNextCountries = ids }
 
     func response(to request: URLRequest) -> (Int, Data) {
         let observed = ObservedRequest(path: request.url!.path, query: request.url!.query,
@@ -154,6 +160,24 @@ private final class SocialFixture: @unchecked Sendable {
         let body = observed.json()
         let value: Any
         switch observed.path {
+        case "/functions/v1/where-next":
+            guard body["owner"] as? String == account.uuidString else { return (403, Data()) }
+            let action = body["action"] as? String
+            if action == "enable" || action == "refresh" {
+                guard body["version"] as? String == whereNextVersion.uuidString else { return (409, Data()) }
+            }
+            if action == "enable" || action == "disable" {
+                whereNextEnabled = action == "enable"
+                whereNextVersion = UUID()
+            }
+            var result: [String: Any] = ["owner": account.uuidString, "enabled": whereNextEnabled,
+                                         "version": whereNextVersion.uuidString]
+            if action == "refresh" {
+                guard whereNextEnabled else { return (409, Data()) }
+                result["countries"] = whereNextCountries
+                result["expiresAt"] = Int(Date().timeIntervalSince1970) + 3600
+            }
+            value = result
         case "/auth/v1/logout": value = [:] as [String: String]
         case "/auth/v1/token":
             if observed.query == "grant_type=id_token" { appleAccount = true }
@@ -275,11 +299,16 @@ private let fixture = SocialFixture()
 private final class ResponseGate: @unchecked Sendable {
     private let lock = NSLock()
     private var path: String?
+    private var requiredField: String?
     private var held: (SocialProtocol, Int, Data)?
-    func arm(_ path: String) { lock.lock(); defer { lock.unlock() }; self.path = path; held = nil }
+    func arm(_ path: String, requiring field: String? = nil) {
+        lock.lock(); defer { lock.unlock() }
+        self.path = path; requiredField = field; held = nil
+    }
     func capture(_ request: SocialProtocol, status: Int, data: Data) -> Bool {
         lock.lock(); defer { lock.unlock() }
         guard request.request.url?.path == path, held == nil else { return false }
+        if let requiredField, !String(decoding: data, as: UTF8.self).contains(requiredField) { return false }
         path = nil
         held = (request, status, data)
         return true
@@ -1167,6 +1196,170 @@ private final class CheckSuite {
         check(journal.note(for: "MA").isEmpty && !store.isSignedIn, "Late account sync cannot expose a note after sign-out")
         await store.signInWithApple(identityToken: appleIdentityToken, nonce: appleNonce, name: nil)
         check(journal.note(for: "MA") == "Before signing out", "Returning to the account restores its own private note")
+    }
+
+    func whereNextDiscovery() async {
+        fixture.reset()
+        let endpoint = "/functions/v1/where-next"
+        let defaults = isolatedDefaults()
+        let service = api(vault: MemoryVault(savedSession()))
+        func makeStore(_ defaults: UserDefaults) -> SocialStore {
+            let store = SocialStore(journal: DiscoveryJournal(defaults: defaults), defaults: defaults,
+                                    configuration: configuration, api: service)
+            store.whereNextSession.debounce = .milliseconds(30)
+            return store
+        }
+        func settle(_ store: SocialStore) async {
+            while let task = store.travel.whereNextTask { await task.value }
+        }
+        func requests(_ action: String) -> [ObservedRequest] {
+            fixture.observed(endpoint).filter { $0.json()["action"] as? String == action }
+        }
+        let store = makeStore(defaults)
+        await store.refresh()
+        let workspace = store.travel.workspaceID
+        var prefs = SuggestionPreferences(interests: [.history, .food], budget: 2,
+                                          answers: [.linger, .plan, .quiet, .streets])
+        check(store.saveWhereNext(prefs, ai: false, workspace: workspace),
+              "Personalization works without cloud access")
+        store.scheduleWhereNextRefresh()
+        check(!store.whereNextAIEnabled && fixture.observed(endpoint).isEmpty,
+              "Sign-in and local quiz never grant AI access")
+        fixture.fail(endpoint, statuses: [404])
+        store.saveWhereNext(prefs, ai: true, workspace: workspace, grantAI: true)
+        await settle(store)
+        check(!store.whereNextAIEnabled && store.whereNextAIIDs.isEmpty && requests("refresh").isEmpty,
+              "Older backends fail closed without uploading a profile")
+        store.saveWhereNext(prefs, ai: true, workspace: workspace)
+        store.scheduleWhereNextRefresh()
+        check(requests("enable").isEmpty, "Saving a stale form cannot enable disclosure")
+
+        fixture.clearRequests()
+        store.saveWhereNext(prefs, ai: true, workspace: workspace, grantAI: true)
+        await settle(store)
+        check(store.whereNextAIEnabled && store.whereNextAIIDs.first == "SI" && requests("refresh").count == 1,
+              "One explicit grant gets a quiz-based shortlist with zero visits")
+        let first = requests("refresh").first
+        let quiz = first?.json()["profile"] as? [String: Any]
+        check(first?.authorization == "Bearer " + accessSecret && first?.cacheControl == "no-store" &&
+              first?.apiKey == configuration.publicAPIKey && first?.json()["owner"] as? String == userA.uuidString,
+              "Private Edge requests are authenticated, scoped and uncached")
+        check(quiz?["answers"] as? [String] == ["linger", "plan", "quiet", "streets"] &&
+              quiz?["visited"] as? [String] == [] && quiz?["interests"] as? [String] == ["Food", "History"] &&
+              requests("status").allSatisfy { $0.json()["profile"] == nil } &&
+              requests("enable").allSatisfy { $0.json()["profile"] == nil },
+              "Only an authorized refresh carries choices")
+        let restored = makeStore(defaults)
+        check(restored.whereNextAIIDs.isEmpty, "An unresolved sign-in cannot open a shortlist")
+        await restored.refresh()
+        fixture.fail(endpoint, statuses: [503])
+        restored.scheduleWhereNextRefresh()
+        await settle(restored)
+        check(restored.whereNextAIIDs == store.whereNextAIIDs && requests("refresh").count == 1,
+              "Reopening offline uses the same account’s fresh cache")
+        let export = await store.exportData()
+        let text = export.flatMap { try? String(contentsOf: $0, encoding: .utf8) } ?? ""
+        check(text.contains("suggestionPreferences") && text.contains("whereNextCountries") &&
+              text.contains("whereNextAIEnabled"), "Private export includes choices, consent and valid picks")
+
+        var trip = TravelVisit(countryId: "JP", year: 2025, month: 5, day: 8, durationDays: 12, rating: 5,
+                               styles: ["Art", "private-freeform"], memory: "private-memory", city: "private-city")
+        store.travel.save(trip)
+        store.travel.save(TravelVisit(countryId: "JP", rating: 3, styles: ["Art"]))
+        store.travel.save(TravelVisit(countryId: "FR", rating: 2))
+        store.travel.rankCountries(["JP", "FR"])
+        await store.syncTravel()
+        check(store.whereNextAIIDs.isEmpty, "A meaningful trip change invalidates the previous picks immediately")
+        for id in ["IT", "MX", "ES"] {
+            prefs.feedback[id] = id != "ES"
+            prefs.feedback["private-freeform"] = true
+            store.saveWhereNext(prefs, ai: true, workspace: workspace)
+            store.scheduleWhereNextRefresh()
+        }
+        await settle(store)
+        let last = requests("refresh").last
+        let profile = last?.json()["profile"] as? [String: Any]
+        let summaries = profile?["visits"] as? [[String: Any]]
+        let repeatTrip = summaries?.first { $0["country"] as? String == "JP" }
+        check(requests("refresh").count == 2 && profile?["likes"] as? [String] == ["IT", "MX"] &&
+              profile?["passes"] as? [String] == ["ES"], "A burst of edits coalesces into one new shortlist")
+        check(profile?["favorites"] as? [String] == ["JP"] && profile?["bottom"] as? [String] == ["FR"] &&
+              repeatTrip?["repeated"] as? Bool == true && repeatTrip?["rating"] as? Int == 4 &&
+              repeatTrip?["styles"] as? [String] == ["Art"], "Rank contrasts and repeat visits use only closed signals")
+        let wire = String(decoding: try! JSONSerialization.data(withJSONObject: profile ?? [:]), as: UTF8.self)
+        check(!["private-", "2025", "duration", "city", "memory", trip.id.uuidString].contains(where: wire.contains),
+              "No visit UUID, dates, duration, city, journal text or free-form fields in the profile")
+        let previous = store.whereNextRefreshID
+        trip.memory = "different memory"
+        store.travel.save(trip)
+        await store.syncTravel()
+        check(store.whereNextRefreshID == previous && !store.whereNextAIIDs.isEmpty,
+              "A note change leaves the cache and refresh identity untouched")
+        fixture.picks(["JP", "JP", "ZZ", "ES"])
+        prefs.budget = 3
+        store.saveWhereNext(prefs, ai: true, workspace: workspace)
+        await settle(store)
+        check(store.whereNextAIIDs.isEmpty && store.whereNextAIEnabled, "Bad, duplicate and excluded IDs fail closed")
+        fixture.picks(["SI", "PT", "GE", "VN", "CO", "AT", "KR", "CR"])
+        responseGate.arm(endpoint, requiring: "countries")
+        store.scheduleWhereNextRefresh()
+        check(await waitForHeldResponse(), "Expected an in-flight shortlist")
+        fixture.fail(endpoint, statuses: [503])
+        store.saveWhereNext(nil, ai: false, workspace: workspace)
+        responseGate.release()
+        await settle(store)
+        check(!store.whereNextAIEnabled && store.travel.suggestionSettings == nil &&
+              store.travel.whereNextAccount?.cache == nil && store.whereNextAIIDs.isEmpty,
+              "Reset discards pending replies, settings and picks even when the server is offline")
+        let resumed = makeStore(defaults)
+        await resumed.refresh()
+        resumed.scheduleWhereNextRefresh()
+        await settle(resumed)
+        check(requests("disable").count == 2 && resumed.travel.whereNextAccount == nil,
+              "Pending withdrawal survives relaunch and retries without disclosing a profile")
+
+        let otherDevice = makeStore(isolatedDefaults())
+        await otherDevice.refresh()
+        resumed.saveWhereNext(prefs, ai: true, workspace: resumed.travel.workspaceID, grantAI: true)
+        await settle(resumed)
+        check(!resumed.whereNextAIIDs.isEmpty && !otherDevice.whereNextAIEnabled,
+              "New installations cannot inherit consent to send their own profile")
+        let before = requests("refresh").count
+        otherDevice.revokeWhereNextAI(workspace: otherDevice.travel.workspaceID)
+        await settle(otherDevice)
+        resumed.scheduleWhereNextRefresh()
+        await settle(resumed)
+        check(!resumed.whereNextAIEnabled && resumed.whereNextAIIDs.isEmpty && requests("refresh").count == before,
+              "A fresh device can revoke, the first device checks consent before any new disclosure")
+
+        let old = resumed.travel.workspaceID
+        responseGate.arm(endpoint, requiring: #""enabled":true"#)
+        resumed.saveWhereNext(prefs, ai: true, workspace: old, grantAI: true)
+        check(await waitForHeldResponse(), "Hold the server grant before the device can commit it")
+        resumed.revokeWhereNextAI(workspace: old)
+        responseGate.release()
+        await settle(resumed)
+        check(!resumed.whereNextAIEnabled && resumed.travel.whereNextAccount == nil &&
+              requests("refresh").count == before, "A late grant cannot undo withdrawal or disclose a profile")
+
+        responseGate.arm(endpoint, requiring: "countries")
+        resumed.saveWhereNext(prefs, ai: true, workspace: old, grantAI: true)
+        check(await waitForHeldResponse(), "Expected a pending shortlist before changing accounts")
+        await resumed.signOut()
+        fixture.switchAccount(to: userB)
+        await resumed.signInWithApple(identityToken: appleIdentityToken, nonce: appleNonce, name: nil)
+        responseGate.release()
+        check(!resumed.whereNextAIEnabled && resumed.whereNextAIIDs.isEmpty &&
+              !resumed.saveWhereNext(prefs, ai: true, workspace: old, grantAI: true) &&
+              !resumed.revokeWhereNextAI(workspace: old), "No late response, grant or reset crosses accounts")
+        await resumed.signOut()
+        fixture.switchAccount(to: userA)
+        await resumed.signInWithApple(identityToken: appleIdentityToken, nonce: appleNonce, name: nil)
+        await resumed.deleteAccountAndData()
+        let erased = TravelStore(defaults: defaults)
+        erased.activate(userA)
+        check(erased.whereNextAccount == nil && erased.suggestionSettings == nil,
+              "Confirmed account deletion removes local consent, cache and choices")
     }
 
     func privateTravelRecovery() async {
@@ -2688,6 +2881,7 @@ private final class CheckSuite {
         await suite.reportContract()
         await suite.privateJournalRecovery()
         await suite.privateTravelRecovery()
+        await suite.whereNextDiscovery()
         await suite.independentRankingRefresh()
         await suite.travelSessionExpiry()
         await suite.sharingAndDeletion()

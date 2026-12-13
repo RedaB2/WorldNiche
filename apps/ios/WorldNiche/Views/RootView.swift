@@ -43,7 +43,9 @@ struct RootView: View {
                 }
             }
         }
+        .task(id: social.whereNextRefreshID) { social.scheduleWhereNextRefresh() }
         .task(id: scenePhase) {
+            if scenePhase == .active { social.scheduleWhereNextRefresh() }
             // A newly attached scene can still be inactive on its first appearance.
             if scenePhase != .background { await notifications.refresh(social) }
         }
@@ -123,6 +125,25 @@ struct ExploreView: View {
     @State private var showAbout = false
     @State private var library: DiscoveryCollection?
     @State private var suggestions = false
+    @State private var deck = DiscoveryDeck()
+    @State private var match: PlaceSuggestion?
+    @State private var fromAI = false
+    @State private var signals: [String: ReviewSignal] = [:]
+    @State private var requestedFeedback: Bool?
+    @State private var failedToSave = false
+    @State private var exhausted = false
+    @State private var lastOption = false
+    @State private var seed = Int.random(in: 1...1_000_000)
+
+    private var preferences: SuggestionPreferences? {
+        SuggestionPreferences.read(social.travel.suggestionSettings)
+    }
+
+    private var reviewOwner: UUID? {
+        guard preferences != nil, social.isSignedIn, !social.deletionPending else { return nil }
+        return social.travel.owner
+    }
+
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
 
     private var usesColumns: Bool { (verticalSizeClass == .compact || horizontalSizeClass == .regular) && !dynamicTypeSize.isAccessibilitySize }
@@ -133,18 +154,7 @@ struct ExploreView: View {
                 ScrollView {
                     sections {
                         masthead
-                        Text("The world is full\nof little wonders.")
-                            .scaledFont(size: 34, weight: .regular, design: .serif)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .tracking(-1.5)
-                            .lineSpacing(-2)
-                            .multilineTextAlignment(.center)
-                            .foregroundStyle(Palette.pine)
-                            .accessibilityAddTraits(.isHeader)
-                            .accessibilityIdentifier("discoverHeadline")
-                            .frame(maxWidth: .infinity)
-                            .padding(.top, 12)
-
+                        heading.padding(.top, 12)
                         searchControls.padding(.top, 16)
                         quickActions.padding(.top, 6)
                         if completedQuizDay == social.quiz.day, detail == nil, !showQuiz, !showStreak,
@@ -168,35 +178,7 @@ struct ExploreView: View {
                             .padding(.horizontal, usesColumns ? 0 : -26)
                             .padding(.top, 2)
 
-                        Button {
-                            guard !isSpinning else { return }
-                            Telemetry.shared.record(.globeSpun)
-                            isSpinning = true
-                            selected = CountryRepository.random(excluding: selected.id)
-                            spinToken += 1
-                        } label: {
-                            HStack(spacing: 10) {
-                                Image(systemName: "shuffle")
-                                Text(isSpinning ? "Finding your somewhere…" : "Take me somewhere")
-                                    .scaledFont(size: 15, weight: .semibold)
-                            }
-                            .padding(.horizontal, 23)
-                            .frame(maxWidth: .infinity, minHeight: 57)
-                            .foregroundStyle(.white)
-                            .background(Palette.forest, in: Capsule())
-                        }
-                        .buttonStyle(.plain)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .disabled(isSpinning)
-                        .accessibilityIdentifier("spinButton")
-                        .sensoryFeedback(.impact(weight: .light), trigger: spinToken)
-                        .task(id: spinToken) {
-                            guard isSpinning else { return }
-                            try? await Task.sleep(for: .seconds(reduceMotion ? 0.2 : 1.8))
-                            if !Task.isCancelled { isSpinning = false }
-                        }
-
-                        .padding(.bottom, usesColumns ? 8 : 24)
+                        spinControls.padding(.bottom, usesColumns ? 8 : 24)
                     }
                     .frame(idealHeight: dynamicTypeSize.isAccessibilitySize ? nil : geometry.size.height)
                     .padding(.horizontal, 26)
@@ -213,7 +195,7 @@ struct ExploreView: View {
                 if open { Telemetry.shared.record(.quizOpened) }
             }
             .sheet(isPresented: $showQuiz, onDismiss: {
-                if let country = nextCountry { selected = country; detail = country; nextCountry = nil }
+                if let country = nextCountry { clearMatch(); selected = country; detail = country; nextCountry = nil }
                 // The answer first takes you to its country. Offer a reminder
                 // inline on return, without interrupting that transition.
                 completedQuizDay = social.quiz.today?.day
@@ -226,10 +208,54 @@ struct ExploreView: View {
             .onChange(of: social.quiz.owner) { completedQuizDay = nil }
             .sheet(isPresented: $showAbout) { AboutView() }
             .sheet(item: $library) { initial in
-                DiscoveryLibrary(initial: initial) { selected = $0 }
+                DiscoveryLibrary(initial: initial) { clearMatch(); selected = $0 }
                     .id(social.travel.owner)
             }
-            .sheet(isPresented: $suggestions) { SuggestionsView().id(social.travel.owner) }
+            .sheet(isPresented: $suggestions) {
+                SuggestionSettingsView(current: preferences, workspace: social.travel.workspaceID) {
+                    clearMatch()
+                    deck = DiscoveryDeck()
+                }
+            }
+            .onChange(of: social.travel.workspaceID) {
+                suggestions = false
+                requestedFeedback = nil
+                deck = DiscoveryDeck()
+                clearMatch()
+                selected = CountryRepository.country(id: "MA") ?? CountryRepository.countries[0]
+            }
+            .onChange(of: social.whereNextAIEnabled) { _, enabled in
+                if fromAI && !enabled { clearMatch() }
+            }
+            .onChange(of: social.travel.visits) {
+                if let match, preferences != nil, lastOption || social.travel.visits.contains(where: { $0.countryId == match.id }) {
+                    clearMatch()
+                }
+            }
+            .task(id: reviewOwner) {
+                signals = [:]
+                guard let owner = reviewOwner, let api = social.api,
+                      let fresh = try? await api.reviewSignals(owner: owner),
+                      !Task.isCancelled, reviewOwner == owner else { return }
+                signals = fresh
+            }
+            .alert("Personalize on this device?", isPresented: Binding(
+                get: { requestedFeedback != nil }, set: { if !$0 { requestedFeedback = nil } }
+            ), presenting: requestedFeedback) { liked in
+                Button("Personalize") { respond(liked, settings: SuggestionPreferences()) }
+                Button("Cancel", role: .cancel) {}
+            } message: { _ in
+                Text("Use your feedback, visits, rankings, ratings and trip styles for future spins. AI stays off.")
+            }
+            .alert("Couldn’t save feedback on this device.", isPresented: $failedToSave) {
+                Button("OK", role: .cancel) {}
+            }
+            .alert("No new places left", isPresented: $exhausted) {
+                Button("Travel style") { suggestions = true }
+                Button("Close", role: .cancel) {}
+            } message: {
+                Text("You’ve visited or passed on every country. Clear feedback in Travel style or explore the globe by hand.")
+            }
         }
     }
 
@@ -244,6 +270,143 @@ struct ExploreView: View {
             VStack(spacing: 0, content: destination)
                 .frame(maxWidth: .infinity)
         }
+    }
+
+    @ViewBuilder private var heading: some View {
+        if let match, !isSpinning {
+            VStack(spacing: 5) {
+                Text(match.country.name)
+                    .scaledFont(size: 30, design: .serif)
+                    .tracking(-0.6)
+                    .accessibilityAddTraits(.isHeader)
+                Text(match.reason)
+                    .scaledFont(size: 16)
+                    .accessibilityIdentifier("matchReason")
+                if let cost = match.cost, preferences?.budget != nil {
+                    Text(cost).font(.footnote).foregroundStyle(Palette.muted)
+                }
+            }
+            .multilineTextAlignment(.center)
+            .fixedSize(horizontal: false, vertical: true)
+            .foregroundStyle(Palette.pine)
+            .frame(maxWidth: .infinity, minHeight: 80)
+            .transition(.opacity)
+        } else {
+            Text("The world is full\nof little wonders.")
+                .scaledFont(size: 34, weight: .regular, design: .serif)
+                .fixedSize(horizontal: false, vertical: true)
+                .tracking(-1.5)
+                .lineSpacing(-2)
+                .multilineTextAlignment(.center)
+                .foregroundStyle(Palette.pine)
+                .accessibilityAddTraits(.isHeader)
+                .accessibilityIdentifier("discoverHeadline")
+                .frame(maxWidth: .infinity)
+        }
+    }
+
+    private var spinControls: some View {
+        VStack(spacing: 6) {
+            HStack(spacing: 10) {
+                if match != nil && !isSpinning { reaction(like: false) }
+                Button {
+                    if lastOption && !isSpinning { suggestions = true }
+                    else { spin() }
+                } label: {
+                    HStack(spacing: 10) {
+                        Image(systemName: isSpinning ? "globe.europe.africa" : (lastOption ? "safari" : "shuffle"))
+                            .accessibilityHidden(true)
+                        Text(isSpinning ? "Spinning…" : (lastOption ? "Edit style" : (match == nil ? "Where next?" : "Spin again")))
+                            .scaledFont(size: 17, weight: .semibold)
+                    }
+                    .padding(.horizontal, 12)
+                    .frame(maxWidth: .infinity, minHeight: 57)
+                    .foregroundStyle(.white)
+                    .background(Palette.forest, in: Capsule())
+                }
+                .buttonStyle(.plain)
+                .fixedSize(horizontal: false, vertical: true)
+                .disabled(isSpinning)
+                .accessibilityIdentifier("spinButton")
+                .sensoryFeedback(.impact(weight: .light), trigger: spinToken)
+                if match != nil && !isSpinning { reaction(like: true) }
+            }
+            if let match, !isSpinning {
+                if social.whereNextAIEnabled {
+                    Text(fromAI ? social.whereNextAIPickLabel : "On-device pick")
+                        .font(.caption).foregroundStyle(Palette.muted)
+                        .accessibilityIdentifier("pickSource")
+                }
+                if let settings = preferences, !settings.interests.isEmpty, SuggestionCompanion.available {
+                    StoryPicker(country: match.country, settings: settings).id(match.id)
+                }
+            }
+        }
+        .task(id: spinToken) {
+            // A gesture can interrupt SceneKit before its completion callback.
+            guard isSpinning else { return }
+            try? await Task.sleep(for: .seconds(2))
+            if !Task.isCancelled { finishSpin() }
+        }
+    }
+
+    private func reaction(like: Bool) -> some View {
+        let liked = like && preferences?.feedback[selected.id] == true
+        return Button.haptic {
+            if let settings = preferences { respond(like, settings: settings) }
+            else { requestedFeedback = like }
+        } label: {
+            Image(systemName: like ? (liked ? "heart.fill" : "heart") : "hand.thumbsdown")
+                .font(.title3)
+                .foregroundStyle(liked ? Palette.clay : Palette.pine)
+                .frame(width: 48, height: 48)
+        }
+        .buttonStyle(.glass).buttonBorderShape(.circle)
+        .accessibilityLabel(like ? (liked ? "Undo like" : "More like this") : "Pass and spin again")
+        .accessibilityIdentifier(like ? "likePick" : "passPick")
+    }
+
+    private func respond(_ like: Bool, settings: SuggestionPreferences) {
+        guard let match else { return }
+        var next = settings
+        next.feedback[match.id] = like && settings.feedback[match.id] == true ? nil : like
+        guard social.saveWhereNext(next, ai: social.whereNextAIEnabled, workspace: social.travel.workspaceID) else {
+            failedToSave = true
+            return
+        }
+        if !like || social.travel.visits.contains(where: { $0.countryId == match.id }) { spin() }
+    }
+
+    private func spin() {
+        guard !isSpinning else { return }
+        let settings = preferences
+        let shortlist = settings == nil ? [] : social.whereNextAIIDs
+        let ranked = TravelSuggestions.ranked(preferences: settings, visits: social.travel.visits,
+            personalOrder: social.travel.rankedCountryIDs, evidence: signals, modelIDs: shortlist, seed: seed)
+        guard let pick = deck.draw(from: ranked, excluding: selected.id) else {
+            clearMatch()
+            exhausted = true
+            return
+        }
+        Telemetry.shared.record(.globeSpun)
+        lastOption = ranked.count == 1
+        fromAI = shortlist.contains(pick.id)
+        match = pick
+        isSpinning = true
+        selected = pick.country
+        spinToken += 1
+    }
+
+    private func clearMatch() {
+        match = nil
+        lastOption = false
+        isSpinning = false
+    }
+
+    private func finishSpin() {
+        guard isSpinning, let match else { return }
+        withAnimation(reduceMotion ? nil : .snappy(duration: 0.28)) { isSpinning = false }
+        AccessibilityNotification.Announcement("\(match.country.name). \(match.reason)").post()
     }
 
     private var searchControls: some View {
@@ -292,9 +455,12 @@ struct ExploreView: View {
                 if !dynamicTypeSize.isAccessibilitySize { Divider().frame(height: 16) }
             }
             Button.haptic { suggestions = true } label: {
-                Label("Where next?", systemImage: "sparkles").frame(minHeight: 44)
+                let persona = preferences?.persona
+                Label(persona?.title ?? "Travel style", systemImage: persona?.symbol ?? "safari")
+                    .frame(minHeight: 44)
             }
-            .accessibilityIdentifier("whereNext")
+            .accessibilityIdentifier("suggestionPreferences")
+            .accessibilityHint("Edit your travel style and private recommendations.")
         }
         .buttonStyle(.plain).foregroundStyle(Palette.pine)
         .scaledFont(size: 15, weight: .semibold)
@@ -338,7 +504,9 @@ struct ExploreView: View {
         ZStack(alignment: .bottom) {
             WorldGlobeView(countries: CountryRepository.countries, selectedCountry: selected,
                            spinToken: spinToken, resetToken: globeResetToken,
-                           onInteraction: { hasTouchedGlobe = true }) { country in
+                           onInteraction: { hasTouchedGlobe = true },
+                           onSpinFinished: finishSpin) { country in
+                clearMatch()
                 Telemetry.shared.record(.globeSelected)
                 selected = country
             }
@@ -354,7 +522,7 @@ struct ExploreView: View {
                     Text(selected.flag).scaledFont(size: 26)
                     VStack(alignment: .leading, spacing: 3) {
                         Text(selected.name).scaledFont(size: 16, weight: .semibold, design: .serif)
-                        Text(selected.region.uppercased())
+                        Text(match == nil ? selected.region.uppercased() : "EXPLORE  ↗")
                             .scaledFont(size: 11, weight: .medium, design: .monospaced).tracking(1.5)
                     }
                 }
@@ -364,12 +532,15 @@ struct ExploreView: View {
                 .contentShape(Capsule())
             }
             .buttonStyle(.plain)
+            .opacity(isSpinning ? 0 : 1)
+            .allowsHitTesting(!isSpinning)
+            .accessibilityHidden(isSpinning)
             .accessibilityIdentifier("landingCountry")
             .accessibilityHint("Opens discoveries from \(selected.name).")
             .padding(.bottom, 13)
         }
         .overlay(alignment: .topTrailing) {
-            if hasTouchedGlobe {
+            if hasTouchedGlobe && !isSpinning {
                 Button.haptic {
                     hasTouchedGlobe = false
                     globeResetToken += 1
