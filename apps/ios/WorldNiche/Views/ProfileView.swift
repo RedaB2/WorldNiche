@@ -928,7 +928,7 @@ struct ProfilePrivacyView: View {
                 }
                 DisclosureGroup("Photos") {
                     Text("Find visits in Photos checks dates and locations on this device. Choose selected photos or your library. Change access in iOS Settings.")
-                    Text("The scan never opens, uploads or attaches images. Results aren’t saved. Only confirmed countries and optional years become private visits.")
+                    Text("The scan never opens, uploads or attaches images. Results aren’t saved. Only confirmed countries and optional visit dates become private visits.")
                     Text("To add a profile or Journal photo, use Apple’s picker. It shares only what you choose and needs no library access.")
                 }
                 DisclosureGroup("Post-visit reminders") {
