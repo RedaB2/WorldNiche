@@ -100,9 +100,12 @@ final class PhotoImportUITests: XCTestCase {
         XCTAssertEqual(app.buttons["photoDate_JP"].value as? String, "8 Apr 2025")
         capture("Review selected countries", app)
         add.tap()
-        XCTAssertTrue(app.buttons["favorite_JP"].waitForExistence(timeout: 6))
-        let favorite = app.buttons["favorite_JP"].isEnabled ? "JP" : "FR"
-        app.buttons["favorite_" + favorite].tap()
+        let japan = app.descendants(matching: .any)["rankHandle_JP"].firstMatch
+        let france = app.descendants(matching: .any)["rankHandle_FR"].firstMatch
+        XCTAssertTrue(japan.waitForExistence(timeout: 6))
+        XCTAssertTrue(france.waitForExistence(timeout: 6))
+        let favorite = japan.frame.midY > france.frame.midY ? "JP" : "FR"
+        RankingGesture.move(favorite, before: favorite == "JP" ? "FR" : "JP", in: app)
         XCTAssertTrue(app.descendants(matching: .any)["proposedRank_1_" + favorite].firstMatch.waitForExistence(timeout: 6))
         capture("Choose a favorite after importing", app)
         app.buttons["saveNewRanking"].tap()

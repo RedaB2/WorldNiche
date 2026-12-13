@@ -59,9 +59,8 @@ struct SwipeableVisit: View {
     var body: some View {
         VisitCard(visit: visit)
             .buttonStyle(.borderless)
-            .listRowBackground(Color.clear)
-            .listRowSeparator(.hidden)
-            .listRowInsets(EdgeInsets(top: 7, leading: 20, bottom: 7, trailing: 20))
+            .listRowBackground(Palette.card)
+            .listRowInsets(EdgeInsets(top: 12, leading: 16, bottom: 12, trailing: 16))
             .swipeActions(edge: .trailing, allowsFullSwipe: false) {
                 // Only the confirmation is destructive. Keep the row visible until then.
                 Button {
@@ -108,6 +107,71 @@ struct TravelSyncNotice: View {
     }
 }
 
+/// Keep List in its normal interaction mode so a long press can start a
+/// native reorder anywhere on the row and a horizontal swipe reveals actions.
+struct RankedCountryRow: View {
+    let country: Country
+    let position: Int
+    let total: Int
+    let move: (IndexSet, Int) -> Void
+    let unrank: () -> Void
+    var visits: Int?
+    var canRank = true
+    var deleteVisits: (() -> Void)?
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Text(String(position)).font(.title2.monospacedDigit()).fontDesign(.serif)
+                .foregroundStyle(position == 1 ? Palette.clay : Palette.pine)
+                .frame(minWidth: 24).contentTransition(.numericText())
+            Text(country.flag).font(.title2).accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(country.name).font(.headline)
+                if let visits {
+                    Text(visits == 1 ? "1 visit" : "\(visits) visits")
+                        .font(.caption).foregroundStyle(Palette.muted)
+                }
+            }
+            Spacer(minLength: 0)
+            if canRank && total > 1 {
+                Image(systemName: "line.3.horizontal")
+                    .font(.title3.weight(.medium)).foregroundStyle(Palette.muted)
+                    .frame(width: 52, height: 52).contentShape(Rectangle())
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel("Reorder \(country.name)")
+                    .accessibilityValue("\(position) of \(total)")
+                    .accessibilityIdentifier("rankHandle_\(country.id)")
+                    .accessibilityAdjustableAction { direction in
+                        switch direction {
+                        case .increment where position < total: move([position - 1], position + 1)
+                        case .decrement where position > 1: move([position - 1], position - 2)
+                        default: break
+                        }
+                    }
+            }
+        }
+        .frame(maxWidth: .infinity, minHeight: 52, alignment: .leading)
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .contain)
+        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+            if canRank {
+                Button(action: unrank) {
+                    Label("Unrank", systemImage: "minus.circle")
+                }
+                .tint(Palette.forest)
+                .accessibilityIdentifier("unrank_\(country.id)")
+            }
+            if let deleteVisits {
+                Button(action: deleteVisits) {
+                    Label("Delete visits", systemImage: "trash")
+                }
+                .tint(.red)
+                .accessibilityIdentifier("deleteCountry_\(country.id)")
+            }
+        }
+    }
+}
+
 /// The visit has already been saved. Only the proposed order is provisional.
 struct RankNewCountries: View {
     @Environment(SocialStore.self) private var social
@@ -128,10 +192,14 @@ struct RankNewCountries: View {
         onFinish()
     }
 
+    private func reorder(_ source: IndexSet, _ destination: Int) {
+        order.move(fromOffsets: source, toOffset: destination)
+    }
+
     private var headline: String {
         if invitation.added.count == 1, let id = invitation.added.first,
            let country = CountryRepository.country(id: id) {
-            return order.count == 1 ? "Start with \(country.name)?" : "Where does \(country.name) rank?"
+            return invitation.proposed.count == 1 ? "Start with \(country.name)?" : "Where does \(country.name) rank?"
         }
         return "Which place comes first?"
     }
@@ -142,34 +210,16 @@ struct RankNewCountries: View {
                 Section {
                     ForEach(order, id: \.self) { id in
                         if let country = CountryRepository.country(id: id), let index = order.firstIndex(of: id) {
-                            HStack(spacing: 12) {
-                                Text("\(index + 1)").font(.title2.monospacedDigit()).fontDesign(.serif)
-                                    .foregroundStyle(index == 0 ? Palette.clay : Palette.muted)
-                                    .contentTransition(.numericText())
-                                Text(country.flag).font(.title2).accessibilityHidden(true)
-                                Text(country.name).font(.headline)
-                                Spacer(minLength: 0)
-                                Button {
-                                    withAnimation(reduceMotion ? nil : .snappy) {
-                                        order = [id] + order.filter { $0 != id }
-                                    }
-                                } label: {
-                                    Image(systemName: index == 0 ? "crown.fill" : "crown")
-                                        .foregroundStyle(index == 0 ? Palette.clay : Palette.muted)
-                                        .frame(width: 44, height: 44)
-                                }
-                                .buttonStyle(.plain)
-                                .disabled(index == 0)
-                                .accessibilityLabel(index == 0 ? "First place" : "Move \(country.name) to first")
-                                .accessibilityIdentifier("favorite_\(id)")
-                            }
+                            RankedCountryRow(country: country, position: index + 1, total: order.count,
+                                             move: reorder, unrank: {
+                                withAnimation(reduceMotion ? nil : .snappy) { order.removeAll { $0 == id } }
+                            })
                             .listRowBackground(Palette.card)
-                            .accessibilityElement(children: .contain)
                             .accessibilityIdentifier("proposedRank_\(index + 1)_\(id)")
                         }
                     }
-                    .onMove { order.move(fromOffsets: $0, toOffset: $1) }
-                    .moveDisabled(order.count == 1)
+                    .onMove(perform: reorder)
+                    .moveDisabled(order.count < 2)
                 } header: {
                     VStack(alignment: .leading, spacing: 9) {
                         Label(invitation.added.count == 1 ? "Visit saved" : "\(invitation.added.count) visits saved",
@@ -177,15 +227,33 @@ struct RankNewCountries: View {
                             .foregroundStyle(Palette.clay)
                         Text(headline).scaledFont(size: 30, design: .serif)
                             .accessibilityIdentifier("rankInvitation")
-                        Text(order.count == 1
+                        Text(invitation.proposed.count == 1
                              ? "Start your list of favorite countries. You can change it anytime in Journal."
-                             : "Tap a crown to choose your favorite. Drag the handles to put the rest in order.")
+                             : "Hold and drag a country to reorder. Swipe left to unrank it and keep your visits.")
                             .font(.body).foregroundStyle(Palette.muted)
                     }
                     .foregroundStyle(Palette.pine).textCase(nil).padding(.bottom, 12)
                 }
+                let omitted = invitation.proposed.filter { !order.contains($0) }
+                if !omitted.isEmpty {
+                    Section("Unranked") {
+                        ForEach(omitted, id: \.self) { id in
+                            if let country = CountryRepository.country(id: id) {
+                                HStack {
+                                    Text("\(country.flag)  \(country.name)").font(.headline)
+                                    Spacer()
+                                    Button("Rank", systemImage: "plus") {
+                                        withAnimation(reduceMotion ? nil : .snappy) { order.append(id) }
+                                    }
+                                    .buttonStyle(.bordered)
+                                    .accessibilityIdentifier("rankCountry_\(id)")
+                                }
+                                .listRowBackground(Palette.card)
+                            }
+                        }
+                    }
+                }
             }
-            .environment(\.editMode, .constant(.active))
             .scrollContentBackground(.hidden)
             .frame(maxWidth: 680)
             .safeAreaInset(edge: .bottom) {
@@ -194,7 +262,7 @@ struct RankNewCountries: View {
                           social.travel.rankCountries(order, replacing: invitation.snapshot) else { failed = true; return }
                     finish()
                 } label: {
-                    Text(order.count == 1 ? "Make it #1" : "Save ranking")
+                    Text(invitation.proposed.count == 1 && order.count == 1 ? "Make it #1" : "Save ranking")
                         .font(.headline).frame(maxWidth: .infinity, minHeight: 36)
                 }
                 .buttonStyle(.borderedProminent).tint(Palette.forest).foregroundStyle(.white)

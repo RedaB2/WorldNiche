@@ -39,17 +39,19 @@ Each account has a separate protected local log. Earlier guest data stays separa
 
 Pull down on the timeline, ranking or Passport to refresh. A profile or friend request cannot block the travel refresh. Pending changes, errors, conflicts and photo transfers show their own status. The status clears after sync succeeds.
 
+Tap the place or date in a Journal entry to view or edit the visit. **My rating** stays private. Tap any of the five **Review** stars to start or update your country review. Only **Publish review** or **Publish changes** makes that choice public. Changing the public stars leaves your private rating alone. The Journal shows the last public rating you viewed during this session. Opening a review checks the latest version.
+
 ## Ranking new countries
 
-After a manual visit or a confirmed photo import, you can rank the newly added countries. Choose **Make it #1** to start your list. Later additions appear below the existing order. Tap a crown to move a country to first place, drag the handles to arrange the rest, then tap **Save ranking**. **Not now** keeps the visits and leaves the ranking unchanged. Editing visits, filling missing dates or revisiting an already ranked country skips this step.
+After a manual visit or a confirmed photo import, you can rank the newly added countries. Choose **Make it #1** to start your list. Later additions appear below the existing order. Press and hold a row or its handle, glide to the new position and release. Tap **Save ranking** when ready. **Not now** keeps the visits and leaves the ranking unchanged. Editing visits, filling missing dates or revisiting an already ranked country skips this step.
 
-Use **Rank countries** in Journal or Passport to review the full list. Hold and drag to reorder favorites. Use **Rank** or **Rank all** to include unranked countries. **Remove from ranking** keeps all visits. The ranking stays private and independent of a Passport year filter.
+Use **Rank countries** in Journal or Passport to review the full list. Hold and drag to reorder favorites. Use **Rank** or **Rank all** to include unranked countries. Swipe left and choose **Unrank** to keep the visits and remove only the ranking. The ranking stays private and independent of a Passport year filter.
 
 The existing `sync_travel_visits` RPC reads and writes one private `wn_private.travel_rankings` row per account. Ranking revisions can change without a new visit. Repeated trips keep one spot until the last matching visit is deleted. If two devices reorder offline, compare both orders before choosing which to keep. Importing an older ranking preserves the account’s existing order.
 
 ## Removing visits and stamps
 
-Swipe left on a Journal visit to delete it. For a return trip, you can choose that visit or all visits to the country, including ones hidden by a search. Swipe left on a country in **Rank countries** to delete all its visits. In Passport, press and hold a stamp to delete it or tap to review individual visits. **Lifetime** includes all visits. A yearly stamp applies only to that year.
+Swipe left on a Journal visit to delete it. For a return trip, you can choose that visit or all visits to the country, including ones hidden by a search. To delete all visits from **Rank countries**, swipe left and choose **Delete visits**. In Passport, press and hold a stamp to delete it or tap to review individual visits. **Lifetime** includes all visits. A yearly stamp applies only to that year.
 
 Confirm the country, visit count and any year filter before deleting. You’ll have to add deleted visits again manually. Country notes and other visits stay. The app checks that the selected visits and account are unchanged, then saves all local deletions together. A country keeps its ranking until the last visit is gone.
 

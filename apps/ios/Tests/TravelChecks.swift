@@ -106,6 +106,13 @@ struct TravelChecks {
         precondition(phone.rankCountries(second.proposed, replacing: second.snapshot))
         phone.finishRankingInvitation(second)
         precondition(!phone.isChoosingRanking)
+        phone.updatePublicStars(for: "FR", visit: lyon.id, stars: 4, workspace: phone.workspaceID)
+        precondition(phone.publicStars(for: lyon) == 4 && phone.publicStars(for: paris) == nil)
+        precondition(phone.visits.first(where: { $0.id == lyon.id })?.rating == nil)
+        phone.updatePublicStars(for: "FR", visit: paris.id, stars: 2, workspace: UUID())
+        precondition(phone.publicStars(for: lyon) == 4)
+        phone.updatePublicStars(for: "FR", visit: nil, stars: nil, workspace: phone.workspaceID)
+        precondition(phone.publicStars(for: lyon) == nil)
         let changed = phone.removal(ofCountry: "FR", year: 2025)
         var edited = paris
         edited.memory = "New details"

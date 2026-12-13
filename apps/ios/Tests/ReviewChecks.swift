@@ -52,6 +52,7 @@ private final class ReviewTransport: URLProtocol, @unchecked Sendable {
             precondition(Set(body.keys) == ["p_owner","p_country","p_visit","p_previous","p_rating","p_trip",
                 "p_highlight","p_budget","p_year","p_tip"])
             precondition(body["p_previous"] as? String == revision.uuidString)
+            precondition(body["p_rating"] as? Int == 3)
             precondition(body["p_visit"] as? String == visit.uuidString)
             precondition(body["p_year"] is NSNull && body["p_budget"] is NSNull)
             precondition(body["p_tip"] as? String == "Two lines\nwith a tip.")
@@ -91,7 +92,13 @@ private final class ReviewTransport: URLProtocol, @unchecked Sendable {
         precondition(fresh.tip.isEmpty && !fresh.ready && fresh.budget == nil && fresh.year == nil && fresh.rating == 0)
         let feed = try await api.reviews(owner: owner, country: "MA")
         precondition(feed.mine?.tipStatus == "pending" && feed.rating == 5.0 && feed.count == 1)
-        var draft = ReviewDraft(visit: visit, editing: feed.mine)
+        let newDraft = ReviewDraft(visit: visit, selectedRating: 4)
+        precondition(newDraft.rating == 4 && !newDraft.ready && newDraft.previous == nil && newDraft.tip.isEmpty)
+        let invalid = ReviewDraft(visit: visit, selectedRating: 6)
+        precondition(invalid.rating == 0 && !invalid.ready)
+        var draft = ReviewDraft(visit: visit, editing: feed.mine, selectedRating: 2)
+        precondition(draft.rating == 2 && draft.tip == "Listen to live music.")
+        draft.rating = 3
         precondition(draft.ready && draft.highlight == .music && draft.trip == .friends && draft.previous == revision)
         for invalid in ["www.example.invalid", "Hi\u{202e}!", String(repeating: "a", count: 501)] {
             draft.tip = invalid

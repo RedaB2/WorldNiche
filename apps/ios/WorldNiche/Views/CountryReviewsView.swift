@@ -5,13 +5,15 @@ struct CountryReviewsView: View {
     @Environment(\.dismiss) private var dismiss
     let country: Country
     var preferredVisitID: UUID? = nil
+    var selectedRating: Int? = nil
 
     var body: some View {
         NavigationStack {
             Group {
                 if let api = social.api, let owner = social.activeOwner, social.travel.owner == owner {
-                    CountryReviews(country: country, preferredVisitID: preferredVisitID, owner: owner, api: api)
-                        .id(owner)
+                    CountryReviews(country: country, preferredVisitID: preferredVisitID,
+                                   selectedRating: selectedRating, owner: owner, api: api)
+                        .id(social.travel.workspaceID)
                 } else {
                     ContentUnavailableView("Reviews unavailable", systemImage: "star.bubble",
                                            description: Text("Check your connection and try again."))
@@ -28,6 +30,7 @@ private struct CountryReviews: View {
     @Environment(SocialStore.self) private var social
     let country: Country
     let preferredVisitID: UUID?
+    let selectedRating: Int?
     let owner: UUID
     let api: SocialAPI
 
@@ -35,7 +38,8 @@ private struct CountryReviews: View {
     @State private var working = false
     @State private var error: String?
     @State private var message: String?
-    @State private var composing = false
+    @State private var composing: ReviewDraft?
+    @State private var handledStar = false
     @State private var deleting = false
     @State private var blocking: CountryReview?
     @State private var reporting: CountryReview?
@@ -72,7 +76,7 @@ private struct CountryReviews: View {
                             Label("Log a visit in your journal to write a review.", systemImage: "book.closed")
                                 .font(.callout)
                         } else {
-                            Button.haptic("Write a review", systemImage: "square.and.pencil") { composing = true }
+                            Button.haptic("Write a review", systemImage: "square.and.pencil") { editReview() }
                                 .buttonStyle(.borderedProminent).controlSize(.large)
                                 .tint(Palette.forest).foregroundStyle(.white).accessibilityIdentifier("writeReview")
                         }
@@ -91,13 +95,10 @@ private struct CountryReviews: View {
         .task { await reload() }
         .refreshable { await reload() }
         .refreshLiveContent { Task { await reload() } }
-        .sheet(isPresented: $composing) {
-            if let visit = startingVisit {
-                ReviewComposer(country: country, owner: owner, api: api,
-                               draft: ReviewDraft(visit: visit, editing: feed?.mine)) {
-                    composing = false
-                    Task { await reload(after: "Review submitted.") }
-                }
+        .sheet(item: $composing) { draft in
+            ReviewComposer(country: country, owner: owner, api: api, draft: draft) {
+                composing = nil
+                Task { await reload(after: "Review submitted.") }
             }
         }
         .sheet(item: $reporting) { review in
@@ -170,7 +171,7 @@ private struct CountryReviews: View {
                 }
                 HStack {
                     if !restricted && review.hidden != true && visits.contains(where: { $0.id == review.visitId }) {
-                        Button.haptic("Edit") { composing = true }.accessibilityIdentifier("editReview")
+                        Button.haptic("Edit") { editReview() }.accessibilityIdentifier("editReview")
                     }
                     Button.haptic("Delete", role: .destructive) { deleting = true }
                         .accessibilityIdentifier("deleteReview")
@@ -188,14 +189,31 @@ private struct CountryReviews: View {
         return fields.joined(separator: "  ·  ")
     }
 
+    private func editReview(stars: Int? = nil) {
+        let visit = stars == nil ? startingVisit : preferredVisitID
+        guard !restricted, let feed, feed.mine?.hidden != true,
+              let visit, visits.contains(where: { $0.id == visit }) else { return }
+        if let mine = feed.mine, !visits.contains(where: { $0.id == mine.visitId }) { return }
+        composing = ReviewDraft(visit: visit, editing: feed.mine, selectedRating: stars)
+    }
+
     private func reload(after confirmation: String? = nil) async {
-        guard !working, !composing || confirmation != nil, social.activeOwner == owner else { return }
+        guard !working, composing == nil || confirmation != nil, social.activeOwner == owner else { return }
+        let workspace = social.travel.workspaceID
         working = true
         defer { working = false }
         message = confirmation
         error = nil
         do {
-            feed = try await api.reviews(owner: owner, country: country.id)
+            let result = try await api.reviews(owner: owner, country: country.id)
+            guard !Task.isCancelled, social.activeOwner == owner, social.travel.workspaceID == workspace else { return }
+            feed = result
+            let visible = result.mine?.hidden == true ? nil : result.mine
+            social.travel.updatePublicStars(for: country.id, visit: visible?.visitId, stars: visible?.rating, workspace: workspace)
+            if !handledStar, let selectedRating {
+                handledStar = true
+                editReview(stars: selectedRating)
+            }
         } catch is CancellationError {
         } catch {
             feed = nil
@@ -205,13 +223,17 @@ private struct CountryReviews: View {
 
     private func perform(_ action: ReviewAction, review: CountryReview) async {
         guard !working, social.activeOwner == owner else { return }
+        let workspace = social.travel.workspaceID
         working = true
         message = nil
         do {
             try await api.reviewAction(action, owner: owner, revision: review.id)
+            guard social.activeOwner == owner, social.travel.workspaceID == workspace else { return }
             let confirmation: String
             switch action {
-            case .delete: confirmation = "Review deleted."
+            case .delete:
+                social.travel.updatePublicStars(for: country.id, visit: nil, stars: nil, workspace: workspace)
+                confirmation = "Review deleted."
             case .block: confirmation = "Traveler blocked."
             case .report(_, let block): confirmation = block ? "Reported and blocked." : "Reported and hidden."
             }
@@ -285,6 +307,9 @@ private struct ReviewComposer: View {
                 } header: {
                     Text(country.name)
                 } footer: {
+                    if draft.previous != nil {
+                        Text("Publishing changes replaces your current review for this country.").bold()
+                    }
                     Text("Publishing shares the details below with other travelers, even with friend sharing off. Your name, photo and Journal stay private.")
                 }
                 Section("Your public review") {
@@ -381,10 +406,13 @@ private struct ReviewComposer: View {
     private func publish() async {
         guard !working, visitSynced, social.activeOwner == owner, social.travel.owner == owner,
               social.profile?.communityRestricted != true else { return }
+        let workspace = social.travel.workspaceID
         working = true
         defer { working = false }
         do {
             try await api.publishReview(owner: owner, country: country.id, draft: draft)
+            guard social.activeOwner == owner, social.travel.workspaceID == workspace else { return }
+            social.travel.updatePublicStars(for: country.id, visit: draft.visit, stars: draft.rating, workspace: workspace)
             published()
         } catch SocialError.rateLimited {
             self.error = "You’ve reached the review limit. Try again later."

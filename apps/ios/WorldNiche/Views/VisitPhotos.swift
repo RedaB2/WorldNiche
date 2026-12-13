@@ -10,27 +10,16 @@ struct VisitPhotoStrip: View {
         let photos = social.travel.photos.items(for: visit.id)
         if let cover = photos.first {
             Button(action: open) {
-                GeometryReader { proxy in
-                    let side = photos.count == 1 ? CGFloat(0) : proxy.size.width * 0.32
-                    HStack(spacing: 3) {
-                        VisitThumbnail(id: cover.id)
-                            .frame(width: proxy.size.width - (side > 0 ? side + 3 : 0), height: proxy.size.height)
-                        if side > 0 {
-                            VStack(spacing: 3) {
-                                ForEach(photos.dropFirst().prefix(2)) { photo in
-                                    VisitThumbnail(id: photo.id)
-                                        .frame(width: side, height: photos.count > 2 ? (proxy.size.height - 3) / 2 : proxy.size.height)
-                                        .overlay {
-                                            if photos.count > 3 && photo.id == photos[2].id {
-                                                Text("+\(photos.count - 3)").font(.headline).foregroundStyle(.white)
-                                                    .padding(8).background(.black.opacity(0.5), in: Capsule())
-                                            }
-                                        }
-                                }
-                            }
+                VisitThumbnail(id: cover.id)
+                    .frame(width: 56, height: 56)
+                    .clipShape(RoundedRectangle(cornerRadius: 12))
+                    .overlay(alignment: .bottomTrailing) {
+                        if photos.count > 1 {
+                            Text("\(photos.count)").font(.caption2.bold()).foregroundStyle(.white)
+                                .padding(.horizontal, 6).padding(.vertical, 3)
+                                .background(.black.opacity(0.6), in: Capsule()).padding(3)
                         }
                     }
-                }.frame(height: 184).contentShape(Rectangle())
             }.buttonStyle(.plain)
                 .accessibilityLabel("View \(photos.count) photos")
                 .accessibilityIdentifier("albumCover_\(visit.countryId)")

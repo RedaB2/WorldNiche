@@ -284,6 +284,24 @@ final class TravelStore {
         return commit(next)
     }
 
+    // Public stars are learned only when the owner opens a review. They never
+    // change private visit ratings, sync with the journal or feed suggestions.
+    private var reviewStars = [String: (visit: UUID, stars: Int)]()
+
+    func publicStars(for visit: TravelVisit) -> Int? {
+        guard let review = reviewStars[visit.countryId], review.visit == visit.id else { return nil }
+        return review.stars
+    }
+
+    func updatePublicStars(for country: String, visit: UUID?, stars: Int?, workspace: UUID) {
+        guard workspace == workspaceID, isAvailable, owner != nil else { return }
+        guard let visit, let stars, (1...5).contains(stars), log.records[visit]?.payload?.countryId == country else {
+            reviewStars[country] = nil
+            return
+        }
+        reviewStars[country] = (visit, stars)
+    }
+
     // Keep this in memory only. Each sheet can release just its own invitation.
     private var activeRankingInvitations = Set<UUID>()
     var isChoosingRanking: Bool { !activeRankingInvitations.isEmpty }
@@ -372,6 +390,7 @@ final class TravelStore {
         whereNextTask?.cancel()
         whereNextTask = nil
         activeRankingInvitations.removeAll()
+        reviewStars.removeAll()
         photos.suspend()
         worker?.cancel()
         worker = nil

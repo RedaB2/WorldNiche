@@ -369,7 +369,7 @@ private struct PassportCountryView: View {
                 Button("Log another visit", systemImage: "plus") { logging = true }
                     .buttonStyle(.bordered).listRowSeparator(.hidden).listRowBackground(Color.clear)
             }
-            .listStyle(.plain).scrollContentBackground(.hidden)
+            .listStyle(.insetGrouped).scrollContentBackground(.hidden)
             .refreshable { await social.syncTravel() }
             .confirmVisitRemoval($removal)
             .onChange(of: visits.isEmpty) { if visits.isEmpty { dismiss() } }

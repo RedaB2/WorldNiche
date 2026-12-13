@@ -104,19 +104,22 @@ struct TravelJournalView: View {
             }
             ForEach(groups.keys.sorted(by: >), id: \.self) { year in
                 let rows = groups[year] ?? []
-                HStack(spacing: 12) {
-                    Text(year == 0 ? "Undated" : String(year)).scaledFont(size: 23, design: .serif)
-                    Rectangle().fill(Palette.line).frame(height: 1)
-                    Text(rows.count == 1 ? "1 visit" : "\(rows.count) visits").font(.caption)
-                }
-                .foregroundStyle(Palette.muted).accessibilityAddTraits(.isHeader)
-                .listRowSeparator(.hidden).listRowBackground(Color.clear)
-                ForEach(rows) { visit in
-                    SwipeableVisit(visit: visit, group: countries[visit.countryId] ?? [], year: nil, removal: $removal)
+                Section {
+                    ForEach(rows) { visit in
+                        SwipeableVisit(visit: visit, group: countries[visit.countryId] ?? [], year: nil, removal: $removal)
+                    }
+                } header: {
+                    HStack(spacing: 12) {
+                        Text(year == 0 ? "Undated" : String(year)).scaledFont(size: 23, design: .serif)
+                        Spacer()
+                        Text(rows.count == 1 ? "1 visit" : "\(rows.count) visits").font(.caption)
+                    }
+                    .textCase(nil).foregroundStyle(Palette.muted).accessibilityAddTraits(.isHeader)
                 }
             }
         }
-        .listStyle(.plain)
+        .listStyle(.insetGrouped)
+        .listSectionSpacing(10)
         .scrollContentBackground(.hidden)
         .frame(maxWidth: 800)
         .scrollDismissesKeyboard(.interactively)
@@ -127,78 +130,131 @@ struct TravelJournalView: View {
 
 struct VisitCard: View {
     @Environment(SocialStore.self) private var social
+    @Environment(\.horizontalSizeClass) private var width
+    @Environment(\.dynamicTypeSize) private var type
     let visit: TravelVisit
     @State private var editing = false
-    @State private var reviews = false
+    @State private var review: StarChoice?
     @State private var postcard = false
     @State private var album = false
     @State private var friendShare = false
-    @State private var expanded = false
+
+    private struct StarChoice: Identifiable {
+        let id: Int
+    }
 
     var body: some View {
         if let country = CountryRepository.country(id: visit.countryId) {
-            VStack(alignment: .leading, spacing: 0) {
-                VisitPhotoStrip(visit: visit) { album = true }
-                VStack(alignment: .leading, spacing: 10) {
-                    HStack(alignment: .top, spacing: 12) {
-                        Text(country.flag).font(.title)
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(country.name).scaledFont(size: 24, design: .serif)
-                            if !visit.city.isEmpty { Text(visit.city).font(.subheadline.weight(.medium)) }
-                            Text(visit.travelDate + (visit.durationDays.map { $0 == 1 ? " · 1 day" : " · \($0) days" } ?? ""))
-                                .font(.footnote).foregroundStyle(Palette.muted)
-                        }
-                        Spacer(minLength: 0)
-                        Button("Edit", systemImage: "pencil") { editing = true }
-                            .labelStyle(.iconOnly).buttonStyle(.bordered).buttonBorderShape(.circle)
-                            .accessibilityIdentifier("editVisit_\(country.id)")
+            let wide = width == .regular && !type.isAccessibilitySize
+            let controls = wide ? AnyLayout(HStackLayout(spacing: 20)) : AnyLayout(VStackLayout(spacing: 4))
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(spacing: 12) {
+                    Button { editing = true } label: {
+                        summary(country)
                     }
-                    if visit.rating != nil || visit.budget != nil || !visit.styles.isEmpty {
-                        HStack {
-                            if let rating = visit.rating {
-                                Label("\(rating)", systemImage: "star.fill").foregroundStyle(Palette.clay)
-                            }
-                            if let budget = visit.budget { Text(String(repeating: "$", count: budget)) }
-                            if !visit.styles.isEmpty { Text(visit.styles.joined(separator: " · ")) }
-                        }.font(.footnote.weight(.medium))
-                    }
-                    if !visit.memory.isEmpty {
-                        Button { expanded.toggle() } label: {
-                            Text(visit.memory).font(.body).fontDesign(.serif).lineSpacing(3)
-                                .lineLimit(expanded ? nil : 3).multilineTextAlignment(.leading)
-                        }.buttonStyle(.plain)
-                    }
-                    Divider()
-                    ViewThatFits(in: .horizontal) {
-                        HStack { cardActions(country) }.fixedSize(horizontal: true, vertical: false)
-                        VStack(alignment: .leading) { cardActions(country) }
-                    }.font(.subheadline.weight(.medium))
-                }.padding(.horizontal, 18).padding(.top, 16).padding(.bottom, 6)
+                    .buttonStyle(.plain)
+                    .accessibilityHint("Open visit details")
+                    .accessibilityIdentifier("editVisit_\(country.id)")
+                    VisitPhotoStrip(visit: visit) { album = true }
+                }
+                controls {
+                    reviewStars(country)
+                    actions(country)
+                }
             }
             .foregroundStyle(Palette.pine)
-            .background(Palette.card).clipShape(RoundedRectangle(cornerRadius: 22))
-            .overlay(RoundedRectangle(cornerRadius: 22).stroke(Palette.line, lineWidth: 0.6))
             .sheet(isPresented: $editing) { VisitEditor(editing: visit) }
-            .sheet(isPresented: $reviews) { CountryReviewsView(country: country, preferredVisitID: visit.id) }
+            .sheet(item: $review) { choice in
+                CountryReviewsView(country: country, preferredVisitID: visit.id, selectedRating: choice.id)
+            }
             .sheet(isPresented: $album) { VisitAlbum(visit: visit) }
             .fullScreenCover(isPresented: $postcard) { PostcardComposer(visit: visit, country: country) }
             .sheet(isPresented: $friendShare) { ShareWithFriendsView(visit: visit) }
         }
     }
 
-    @ViewBuilder private func cardActions(_ country: Country) -> some View {
-        Button("Photos", systemImage: "photo") { album = true }
-            .frame(minHeight: 44).accessibilityIdentifier("visitPhotos_\(country.id)")
-        Button("Review", systemImage: "star.bubble") { reviews = true }
-            .frame(minHeight: 44).accessibilityIdentifier("visitReview_\(country.id)")
-        Menu {
-            Button("Make a postcard", systemImage: "photo.on.rectangle") { postcard = true }
-                .accessibilityIdentifier("makePostcard")
-            Button("Send to a friend", systemImage: "person.2") { friendShare = true }
-                .accessibilityIdentifier("sendPostcard")
-        } label: {
-            Label("Share", systemImage: "square.and.arrow.up").frame(minHeight: 44)
-        }.accessibilityIdentifier("visitShare_\(country.id)")
+    private func summary(_ country: Country) -> some View {
+        let details = [visit.city, visit.travelDate,
+                       visit.durationDays.map { $0 == 1 ? "1 day" : "\($0) days" } ?? ""]
+        let extras = [visit.rating.map { "My rating \($0)/5" } ?? "",
+                      visit.budget.map { String(repeating: "$", count: $0) } ?? ""] + visit.styles
+        return HStack(spacing: 10) {
+            Text(country.flag).font(.title).accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(country.name).scaledFont(size: 22, design: .serif)
+                Text(details.filter { !$0.isEmpty }.joined(separator: " · "))
+                    .font(.subheadline).foregroundStyle(Palette.muted)
+                if extras.contains(where: { !$0.isEmpty }) {
+                    Text(extras.filter { !$0.isEmpty }.joined(separator: " · "))
+                        .font(.footnote).foregroundStyle(Palette.muted).lineLimit(2)
+                }
+                if !visit.memory.isEmpty {
+                    Text(visit.memory).font(.subheadline).fontDesign(.serif).lineLimit(2)
+                }
+            }
+            .multilineTextAlignment(.leading)
+            Spacer(minLength: 0)
+            Image(systemName: "chevron.right").font(.footnote.weight(.semibold))
+                .foregroundStyle(.tertiary).accessibilityHidden(true)
+        }
+        .frame(maxWidth: .infinity, minHeight: 50, alignment: .leading)
+        .contentShape(Rectangle())
+    }
+
+    private func reviewStars(_ country: Country) -> some View {
+        let stars = social.travel.publicStars(for: visit)
+        return HStack(spacing: 0) {
+            if !type.isAccessibilitySize {
+                Text("Review").font(.subheadline.weight(.medium))
+                Spacer(minLength: 4)
+            }
+            ForEach(1...5, id: \.self) { score in
+                Button {
+                    review = StarChoice(id: score)
+                } label: {
+                    Image(systemName: score <= (stars ?? 0) ? "star.fill" : "star")
+                        .font(.title3).foregroundStyle(Palette.clay)
+                        .frame(maxWidth: 44, minHeight: 44).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Review \(country.name), \(score) of 5 stars")
+                .accessibilityHint("Opens a public review draft")
+                .accessibilityAddTraits(stars == score ? .isSelected : [])
+                .accessibilityIdentifier("visitStar_\(country.id)_\(score)")
+            }
+        }
+        .frame(maxWidth: .infinity)
+    }
+
+    private func actions(_ country: Country) -> some View {
+        HStack(spacing: 10) {
+            Button { album = true } label: {
+                actionLabel("Photos", symbol: "photo")
+            }
+            .accessibilityIdentifier("visitPhotos_\(country.id)")
+            Menu {
+                Button("Make a postcard", systemImage: "photo.on.rectangle") { postcard = true }
+                    .accessibilityIdentifier("makePostcard")
+                Button("Send to a friend", systemImage: "person.2") { friendShare = true }
+                    .accessibilityIdentifier("sendPostcard")
+            } label: {
+                actionLabel("Share", symbol: "square.and.arrow.up")
+            }
+            .menuIndicator(.hidden)
+            .accessibilityIdentifier("visitShare_\(country.id)")
+        }
+        .buttonStyle(.plain)
+        .frame(maxWidth: .infinity)
+    }
+
+    private func actionLabel(_ title: String, symbol: String) -> some View {
+        Label(title, systemImage: symbol)
+            .labelStyle(.titleAndIcon)
+            .font(.subheadline.weight(.medium))
+            .foregroundStyle(Palette.pine)
+            .frame(maxWidth: .infinity, minHeight: 44)
+            .background(Palette.pine.opacity(0.07), in: Capsule())
+            .contentShape(Capsule())
     }
 }
 
@@ -214,40 +270,26 @@ struct CountryRankingView: View {
         let summary = PassportSummary(travel.visits)
         let byID = Dictionary(uniqueKeysWithValues: summary.stamps.map { ($0.id, $0) })
         let unranked = summary.stamps.filter { !order.contains($0.id) }
+        let reorder: (IndexSet, Int) -> Void = { source, destination in
+            var updated = order
+            updated.move(fromOffsets: source, toOffset: destination)
+            apply(updated, snapshot)
+        }
         List {
             Section {
                 ForEach(order, id: \.self) { id in
                     if let stamp = byID[id], let index = order.firstIndex(of: id) {
-                        HStack(spacing: 12) {
-                            Text("\(index + 1)").font(.title2).fontDesign(.serif)
-                                .foregroundStyle(index == 0 ? Palette.clay : Palette.pine).frame(minWidth: 24)
-                            label(stamp)
-                            Spacer()
-                            Menu {
-                                Button("Move to first", systemImage: "arrow.up.to.line") {
-                                    apply([id] + order.filter { $0 != id }, snapshot)
-                                }.disabled(index == 0)
-                                Button("Remove from ranking", systemImage: "minus.circle") { apply(order.filter { $0 != id }, snapshot) }
-                            } label: {
-                                Image(systemName: "ellipsis.circle").frame(width: 44, height: 44)
-                                    .accessibilityLabel("Ranking options for \(stamp.country.name)")
-                            }
-                            .disabled(!travel.canRankCountries)
-                            .accessibilityIdentifier("rankOptions_\(id)")
-                        }
-                        .accessibilityElement(children: .contain)
+                        RankedCountryRow(country: stamp.country, position: index + 1, total: order.count,
+                                         move: reorder, unrank: {
+                            apply(order.filter { $0 != id }, snapshot)
+                        }, visits: stamp.visits.count, canRank: travel.canRankCountries, deleteVisits: {
+                            removal = travel.removal(ofCountry: id)
+                        })
                         .accessibilityIdentifier("rank_\(index + 1)_\(id)")
-                        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-                            deleteCountry(stamp)
-                        }
                     }
                 }
-                .onMove { source, destination in
-                    var updated = order
-                    updated.move(fromOffsets: source, toOffset: destination)
-                    apply(updated, snapshot)
-                }
-                .moveDisabled(!travel.canRankCountries)
+                .onMove(perform: reorder)
+                .moveDisabled(!travel.canRankCountries || order.count < 2)
             } header: {
                 Text("My favorites")
             } footer: {
@@ -257,7 +299,7 @@ struct CountryRankingView: View {
                     } else if !travel.canRankCountries {
                         Text("Finish syncing to edit your ranking.")
                     } else {
-                        Text(order.isEmpty ? "Tap Rank beside a country to start." : "Hold and drag to reorder countries.")
+                        Text(order.isEmpty ? "Tap Rank beside a country to start." : "Hold and drag to reorder. Swipe left to unrank a country without deleting visits.")
                     }
                 }
             }.listRowBackground(Palette.card)
