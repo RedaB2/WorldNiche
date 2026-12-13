@@ -35,11 +35,23 @@ Reading, bookmarks and country notes are private and never count as travel. Trav
 
 Earlier imports kept at most a year. To fill a missing date, scan again and select **Update existing visit** only if the photo date matches that trip. Confirmation updates the same entry. Countries with a date, multiple visits or unresolved edits are skipped. For those, edit the specific visit in Journal. Confirmation rechecks the account and current visits, then saves at most one visit per new country in a single local write. Signed-in users need a complete journal before confirming. A completed sync, even of an empty journal, stays valid offline across launches. A partial restore must finish first.
 
-Each account has a separate protected local log. Earlier guest data stays separate until [explicit import](journal.md). Saves commit the visit and pending change together before the editor closes. The service checks the live session and expected owner on each request. A network failure with pending edits schedules retries after 3, 15 and 60 seconds. Another save, opening Journal, returning to the app or tapping **Refresh** starts a new attempt. A fresh signed-in installation restores acknowledged changes in pages. Guest visits, unsynced changes, conflict drafts and suggestion preferences cannot be restored from the server.
+Each account has a separate protected local log. Earlier guest data stays separate until [explicit import](journal.md). Saves commit the visit and pending change together before the editor closes. The service checks the live session and expected owner on each request. A network failure with pending edits schedules retries after 3, 15 and 60 seconds. Another save, opening Journal, returning to the app or pulling down to refresh starts a new attempt. A fresh signed-in installation restores acknowledged changes in pages. Guest visits, unsynced changes, conflict drafts and suggestion preferences cannot be restored from the server.
 
-**Journal → Rank countries** shows the last saved order for the active account once the local session and Apple authorization checks finish. Edits update the cache and queue together. A profile or friend request cannot block the travel refresh. Pull down on the ranking, timeline or Passport to refresh. Only a completed journal response and local write show **Synced privately**. Photo transfers have separate progress.
+Pull down on the timeline, ranking or Passport to refresh. A profile or friend request cannot block the travel refresh. Pending changes, errors, conflicts and photo transfers show their own status. The status clears after sync succeeds.
+
+## Ranking new countries
+
+After a manual visit or a confirmed photo import, you can rank the newly added countries. Choose **Make it #1** to start your list. Later additions appear below the existing order. Tap a crown to move a country to first place, drag the handles to arrange the rest, then tap **Save ranking**. **Not now** keeps the visits and leaves the ranking unchanged. Editing visits, filling missing dates or revisiting an already ranked country skips this step.
+
+Use **Rank countries** in Journal or Passport to review the full list. Hold and drag to reorder favorites. Use **Rank** or **Rank all** to include unranked countries. **Remove from ranking** keeps all visits. The ranking stays private and independent of a Passport year filter.
 
 The existing `sync_travel_visits` RPC reads and writes one private `wn_private.travel_rankings` row per account. Ranking revisions can change without a new visit. Repeated trips keep one spot until the last matching visit is deleted. If two devices reorder offline, compare both orders before choosing which to keep. Importing an older ranking preserves the account’s existing order.
+
+## Removing visits and stamps
+
+Swipe left on a Journal visit to delete it. For a return trip, you can choose that visit or all visits to the country, including ones hidden by a search. Swipe left on a country in **Rank countries** to delete all its visits. In Passport, press and hold a stamp to delete it or tap to review individual visits. **Lifetime** includes all visits. A yearly stamp applies only to that year.
+
+Confirm the country, visit count and any year filter before deleting. You’ll have to add deleted visits again manually. Country notes and other visits stay. The app checks that the selected visits and account are unchanged, then saves all local deletions together. A country keeps its ranking until the last visit is gone.
 
 Concurrent edits retain a private draft under **Journal → Compare edits**. A deleted visit leaves a marker without the country or trip details. A stale edit cannot bring it back. If another device deletes a visit while this device has pending photo additions, those photos stay in the private conflict until you recover or discard them. Only an explicit **Save as new visit** creates a replacement. Deleting a visit also removes its linked review, photos and friend postcards when the deletion syncs. Signing out retains the local workspace for the same account. Clearing device data or completing account deletion removes this account’s workspace and any backup it claimed.
 
@@ -64,7 +76,7 @@ On the globe, [Where next?](where-next.md) spins directly to one suggestion. A s
 
 ## QA and rollout limits
 
-Run `WorldNicheUITests/FriendPassportUITests` and `WorldNicheUITests/TravelUITests` with the existing regression suites on a phone and an unfolded Duo. Inspect signed-out access, the empty account log, the upgrade from a guest journal, repeat visits, rankings, photo and share previews, yearly Passport, recommendations and review controls. Synthetic Swift tests exercise lost acknowledgements, offline changes, account expiry, account switching and reinstall. Database tests independently check grants, moderation, privacy, pagination and deletion cascades.
+Run `WorldNicheUITests/FriendPassportUITests`, `WorldNicheUITests/TravelUITests`, `WorldNicheUITests/RankingSyncUITests` and `WorldNicheUITests/PhotoImportUITests` with the existing regression suites on a phone and an unfolded Duo. Inspect signed-out access, the empty account log, the upgrade from a guest journal, repeat visits, rankings, photo and share previews, yearly Passport, recommendations and review controls. Synthetic Swift tests exercise lost acknowledgements, offline changes, account expiry, account switching and reinstall. Database tests independently check grants, moderation, privacy, pagination and deletion cascades.
 
 The disposable PostgreSQL race test uses separate sessions for two clients and another account. The Swift travel checks cover pending writes, concurrent reorders, lost acknowledgements and account changes. `RankingSyncUITests` separately verifies the native UI against intercepted transport, including a slow refresh and a clean workspace.
 

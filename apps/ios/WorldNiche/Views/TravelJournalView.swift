@@ -6,7 +6,7 @@ struct TravelJournalView: View {
     @State private var ranking = false
     @State private var logging = false
     @State private var findingVisits = false
-    @State private var conflicts = false
+    @State private var removal: TravelStore.Removal?
     @State private var friends = false
     @State private var search = ""
 
@@ -37,24 +37,29 @@ struct TravelJournalView: View {
                                 .accessibilityIdentifier("journalLogVisit")
                         }
                     }
-                    syncStatus
+                    TravelSyncNotice()
                     Picker("View", selection: $ranking) {
                         Text("Timeline").tag(false)
                         Text("Rank countries").tag(true)
                     }.pickerStyle(.segmented)
                 }.frame(maxWidth: 860).padding(.horizontal, 20).padding(.vertical, 12)
                 if travel.visits.isEmpty {
-                    ContentUnavailableView {
-                        Label(ranking ? "Your favorite places" : "Where have you been?",
-                              systemImage: ranking ? "list.number" : "book.closed")
-                    } description: {
-                        Text(ranking ? "Log a visit to start your private ranking." :
-                             "A country is enough. Add photos and memories anytime.")
-                    } actions: {
-                        Button("Find visits in Photos", systemImage: "photo.on.rectangle.angled") { findingVisits = true }
-                            .buttonStyle(.borderedProminent).tint(Palette.forest).foregroundStyle(.white)
-                            .accessibilityIdentifier("journalFindVisits")
+                    ScrollView {
+                        ContentUnavailableView {
+                            Label(ranking ? "Your favorite places" : "Where have you been?",
+                                  systemImage: ranking ? "list.number" : "book.closed")
+                        } description: {
+                            Text(ranking ? "Log a visit to start your private ranking." :
+                                 "A country is enough. Add photos and memories anytime.")
+                        } actions: {
+                            Button("Find visits in Photos", systemImage: "photo.on.rectangle.angled") { findingVisits = true }
+                                .buttonStyle(.borderedProminent).tint(Palette.forest).foregroundStyle(.white)
+                                .accessibilityIdentifier("journalFindVisits")
+                        }
+                        .padding(.top, 48)
                     }
+                    .refreshable { await social.syncTravel() }
+                    .accessibilityIdentifier("emptyTravelJournal")
                 } else if ranking {
                     CountryRankingView()
                 } else {
@@ -67,29 +72,9 @@ struct TravelJournalView: View {
                 PhotoCountryReview { ranking = false; search = "" }
             }
             .sheet(isPresented: $logging) { VisitEditor() }
-            .sheet(isPresented: $conflicts) { TravelConflictsView() }
+            .confirmVisitRemoval($removal)
             .sheet(isPresented: $friends) { FriendsPostcardsView() }
         }
-    }
-
-    private var syncStatus: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            HStack {
-                Label(travel.status, systemImage: "lock.fill")
-                    .accessibilityIdentifier("visitSyncState")
-                Spacer()
-                if travel.hasConflicts {
-                    Button("Compare edits") { conflicts = true }.bold()
-                } else if social.isSignedIn && !travel.isSyncing {
-                    Button("Refresh", systemImage: "arrow.triangle.2.circlepath") { Task { await social.syncTravel() } }
-                        .accessibilityIdentifier("refreshTravel")
-                } else if travel.isSyncing {
-                    ProgressView().controlSize(.small)
-                }
-            }
-            if let message = travel.errorMessage { Text(message).foregroundStyle(Palette.clay) }
-            if !ranking, let message = travel.photos.status { Text(message) }
-        }.font(.footnote).foregroundStyle(Palette.muted)
     }
 
     private var timeline: some View {
@@ -100,29 +85,40 @@ struct TravelJournalView: View {
                 || CountryRepository.country(id: visit.countryId)?.name.localizedStandardContains(term) == true
         }
         let groups = Dictionary(grouping: matches, by: { $0.year ?? 0 })
-        return ScrollView {
-            LazyVStack(alignment: .leading, spacing: 14) {
-                if travel.visits.count > 3 || !search.isEmpty {
-                    HStack {
-                        Image(systemName: "magnifyingglass")
-                        TextField("Find a place or memory", text: $search)
-                        if !search.isEmpty { Button("Clear", systemImage: "xmark.circle.fill") { search = "" }.labelStyle(.iconOnly) }
-                    }.padding(.horizontal, 14).frame(minHeight: 42).background(Palette.card, in: Capsule())
-                }
-                if matches.isEmpty { ContentUnavailableView.search(text: term) }
-                ForEach(groups.keys.sorted(by: >), id: \.self) { year in
-                    let rows = groups[year] ?? []
-                    HStack(spacing: 12) {
-                        Text(year == 0 ? "Undated" : String(year)).scaledFont(size: 23, design: .serif)
-                        Rectangle().fill(Palette.line).frame(height: 1)
-                        Text(rows.count == 1 ? "1 visit" : "\(rows.count) visits").font(.caption)
-                    }.foregroundStyle(Palette.muted).accessibilityAddTraits(.isHeader)
-                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 350), spacing: 16, alignment: .top)], spacing: 14) {
-                        ForEach(rows) { visit in VisitCard(visit: visit) }
+        let countries = Dictionary(grouping: travel.visits, by: \.countryId)
+        return List {
+            if travel.visits.count > 3 || !search.isEmpty {
+                HStack {
+                    Image(systemName: "magnifyingglass")
+                    TextField("Find a place or memory", text: $search)
+                        .accessibilityIdentifier("searchVisits")
+                    if !search.isEmpty {
+                        Button("Clear", systemImage: "xmark.circle.fill") { search = "" }.labelStyle(.iconOnly)
                     }
                 }
-            }.frame(maxWidth: 860).padding(20).frame(maxWidth: .infinity)
+                .padding(.horizontal, 14).frame(minHeight: 42).background(Palette.card, in: Capsule())
+                .listRowSeparator(.hidden).listRowBackground(Color.clear)
+            }
+            if matches.isEmpty {
+                ContentUnavailableView.search(text: term).listRowSeparator(.hidden).listRowBackground(Color.clear)
+            }
+            ForEach(groups.keys.sorted(by: >), id: \.self) { year in
+                let rows = groups[year] ?? []
+                HStack(spacing: 12) {
+                    Text(year == 0 ? "Undated" : String(year)).scaledFont(size: 23, design: .serif)
+                    Rectangle().fill(Palette.line).frame(height: 1)
+                    Text(rows.count == 1 ? "1 visit" : "\(rows.count) visits").font(.caption)
+                }
+                .foregroundStyle(Palette.muted).accessibilityAddTraits(.isHeader)
+                .listRowSeparator(.hidden).listRowBackground(Color.clear)
+                ForEach(rows) { visit in
+                    SwipeableVisit(visit: visit, group: countries[visit.countryId] ?? [], year: nil, removal: $removal)
+                }
+            }
         }
+        .listStyle(.plain)
+        .scrollContentBackground(.hidden)
+        .frame(maxWidth: 800)
         .scrollDismissesKeyboard(.interactively)
         .accessibilityIdentifier("visitTimeline")
         .refreshable { await social.syncTravel() }
@@ -206,9 +202,10 @@ struct VisitCard: View {
     }
 }
 
-private struct CountryRankingView: View {
+struct CountryRankingView: View {
     @Environment(SocialStore.self) private var social
     @State private var failed = false
+    @State private var removal: TravelStore.Removal?
     private var travel: TravelStore { social.travel }
 
     var body: some View {
@@ -234,10 +231,15 @@ private struct CountryRankingView: View {
                             } label: {
                                 Image(systemName: "ellipsis.circle").frame(width: 44, height: 44)
                                     .accessibilityLabel("Ranking options for \(stamp.country.name)")
-                            }.accessibilityIdentifier("rankOptions_\(id)")
+                            }
+                            .disabled(!travel.canRankCountries)
+                            .accessibilityIdentifier("rankOptions_\(id)")
                         }
                         .accessibilityElement(children: .contain)
                         .accessibilityIdentifier("rank_\(index + 1)_\(id)")
+                        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                            deleteCountry(stamp)
+                        }
                     }
                 }
                 .onMove { source, destination in
@@ -245,8 +247,9 @@ private struct CountryRankingView: View {
                     updated.move(fromOffsets: source, toOffset: destination)
                     apply(updated, snapshot)
                 }
+                .moveDisabled(!travel.canRankCountries)
             } header: {
-                Label("My favorites · Private", systemImage: "lock.fill")
+                Text("My favorites")
             } footer: {
                 VStack(alignment: .leading, spacing: 5) {
                     if travel.rankingConflict != nil {
@@ -254,35 +257,59 @@ private struct CountryRankingView: View {
                     } else if !travel.canRankCountries {
                         Text("Finish syncing to edit your ranking.")
                     } else {
-                        Text(order.isEmpty ? "Tap Rank beside a country to start." : "Drag to reorder countries.")
-                    }
-                    if let last = travel.lastSyncedAt, !travel.isSyncing, !travel.hasConflicts {
-                        Text("Last synced \(last, style: .relative) ago")
+                        Text(order.isEmpty ? "Tap Rank beside a country to start." : "Hold and drag to reorder countries.")
                     }
                 }
             }.listRowBackground(Palette.card)
             if !unranked.isEmpty {
-                Section("Unranked") {
+                Section {
                     ForEach(unranked) { stamp in
                         HStack {
                             label(stamp)
                             Spacer()
                             Button("Rank", systemImage: "plus") { apply(order + [stamp.id], snapshot) }
                                 .font(.subheadline.weight(.medium)).buttonStyle(.bordered)
+                                .disabled(!travel.canRankCountries)
                                 .accessibilityIdentifier("rankCountry_\(stamp.id)")
+                        }
+                        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                            deleteCountry(stamp)
+                        }
+                    }
+                } header: {
+                    HStack {
+                        Text("Unranked")
+                        Spacer()
+                        if unranked.count > 1 {
+                            Button("Rank all") {
+                                apply(order + unranked.map(\.id), snapshot)
+                            }
+                            .font(.subheadline.bold()).textCase(nil).foregroundStyle(Palette.pine)
+                            .disabled(!travel.canRankCountries)
+                            .accessibilityIdentifier("rankAll")
                         }
                     }
                 }.listRowBackground(Palette.card)
             }
         }
         .scrollContentBackground(.hidden)
-        .environment(\.editMode, .constant(.active))
-        .disabled(!travel.canRankCountries)
+        .accessibilityIdentifier("rankingList")
+        .confirmVisitRemoval($removal)
         .refreshable { await social.syncTravel() }
         .frame(maxWidth: 840)
         .alert("Couldn’t update ranking", isPresented: $failed) {
             Button("OK", role: .cancel) {}
         } message: { Text(travel.errorMessage ?? "Try again.") }
+    }
+
+    private func deleteCountry(_ stamp: PassportSummary.Stamp) -> some View {
+        Button {
+            removal = travel.removal(ofCountry: stamp.id)
+        } label: {
+            Label("Delete visits", systemImage: "trash")
+        }
+        .tint(.red)
+        .accessibilityIdentifier("deleteCountry_\(stamp.id)")
     }
 
     private func label(_ stamp: PassportSummary.Stamp) -> some View {

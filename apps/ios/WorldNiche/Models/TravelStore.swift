@@ -284,14 +284,30 @@ final class TravelStore {
         return commit(next)
     }
 
-    var status: String {
+    struct RankingInvitation {
+        let snapshot: RankingSnapshot
+        let added: [String]
+        var proposed: [String] { snapshot.ids + added }
+    }
+
+    /// Only a successful local addition can present this invitation. Restores,
+    /// edits and already ranked return trips never interrupt the person.
+    func rankingInvitation(for countries: [String]) -> RankingInvitation? {
+        guard canRankCountries else { return nil }
+        let snapshot = rankingSnapshot
+        var seen = Set(snapshot.ids)
+        let added = countries.filter { snapshot.countries.contains($0) && seen.insert($0).inserted }
+        return added.isEmpty ? nil : RankingInvitation(snapshot: snapshot, added: added)
+    }
+
+    var status: String? {
         if locked { return "Journal unavailable" }
-        if owner == nil { return "On this device" }
+        if owner == nil { return nil }
         if hasConflicts { return "Review changes" }
-        if isSyncing { return hasPendingChanges ? "Syncing privately…" : "Checking for updates…" }
+        if isSyncing { return hasPendingChanges ? "Saving changes…" : "Checking for updates…" }
         if hasPendingChanges { return "Saved here · Waiting to sync" }
         if !checked { return "Waiting for updates" }
-        return "Synced privately"
+        return nil
     }
 
     func isSynced(_ visit: TravelVisit) -> Bool {
@@ -545,19 +561,49 @@ final class TravelStore {
         return commit(next) ? saved : nil
     }
 
+    struct Removal {
+        let visits: [TravelVisit]
+        let year: Int?
+        let workspace: UUID
+        fileprivate let wholeStamp: Bool
+    }
+
+    func removal(of visit: TravelVisit) -> Removal {
+        Removal(visits: [visit], year: nil, workspace: workspaceID, wholeStamp: false)
+    }
+
+    func removal(ofCountry id: String, year: Int? = nil) -> Removal {
+        let selected = visits.filter { $0.countryId == id && (year == nil || $0.year == year) }
+        return Removal(visits: selected, year: year, workspace: workspaceID, wholeStamp: true)
+    }
+
     @discardableResult
     func delete(_ visit: TravelVisit) -> Bool {
-        guard log.records[visit.id]?.payload == visit, log.drafts[visit.id] == nil else {
-            errorMessage = "This visit changed. Reopen it before deleting."
+        delete(removal(of: visit))
+    }
+
+    /// Revalidate the exact set the user saw before writing any tombstones.
+    /// An edited visit, new return trip or account switch invalidates the alert.
+    @discardableResult
+    func delete(_ selection: Removal) -> Bool {
+        guard isAvailable, workspaceID == selection.workspace,
+              let id = selection.visits.first?.countryId,
+              selection.visits.allSatisfy({ log.records[$0.id]?.payload == $0 && log.drafts[$0.id] == nil }),
+              !selection.wholeStamp || (
+                  log.moreToPull != true &&
+                  !log.drafts.values.contains(where: { $0.countryId == id }) &&
+                  selection.visits == removal(ofCountry: id, year: selection.year).visits
+              ) else {
+            errorMessage = "Your visits changed or need review. Check Journal before deleting."
             return false
         }
         var next = log
-        next.write(visit.id, value: nil)
+        for visit in selection.visits { next.write(visit.id, value: nil) }
         // Signed-in orders are pruned atomically by the server. Another
         // device may have logged a return trip while this one was offline.
-        if owner == nil, !visits.contains(where: { $0.id != visit.id && $0.countryId == visit.countryId }),
-           let order = log.ranking?.ids, order.contains(visit.countryId) {
-            next.rank(order.filter { $0 != visit.countryId })
+        if owner == nil, !next.records.values.contains(where: { $0.payload?.countryId == id }),
+           let order = log.ranking?.ids, order.contains(id) {
+            next.rank(order.filter { $0 != id })
         }
         return commit(next)
     }

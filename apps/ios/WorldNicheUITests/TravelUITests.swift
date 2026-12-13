@@ -30,12 +30,15 @@ final class TravelUITests: XCTestCase {
     @MainActor func testEmptyJournalAllowsManualVisitWhenTravelSyncIsUnavailable() {
         let app = launch("legacy-travel", account: true)
         tap(app.buttons["Journal"].firstMatch)
-        let refresh = app.buttons["refreshTravel"]
-        XCTAssertTrue(refresh.waitForExistence(timeout: 6))
-        tap(refresh)
-        XCTAssertTrue(refresh.waitForExistence(timeout: 6))
-        // The fixture returns a missing RPC after half a second. A remount must not start another pull.
-        XCTAssertFalse(refresh.waitForNonExistence(timeout: 1.5))
+        let empty = app.scrollViews["emptyTravelJournal"]
+        let offline = app.staticTexts["Couldn’t check for updates. Try again when connected."]
+        XCTAssertTrue(empty.waitForExistence(timeout: 6))
+        XCTAssertTrue(offline.waitForExistence(timeout: 6))
+        XCTAssertFalse(app.buttons["refreshTravel"].exists)
+        empty.swipeDown()
+        // A failed refresh must not immediately start another pull.
+        XCTAssertTrue(offline.waitForExistence(timeout: 6))
+        XCTAssertFalse(empty.waitForNonExistence(timeout: 1.5))
         XCTAssertTrue(app.staticTexts["Where have you been?"].exists)
         tap(app.buttons["journalLogVisit"])
         tap(app.buttons["pickVisitCountry"])
@@ -44,6 +47,7 @@ final class TravelUITests: XCTestCase {
         search.typeText("Tokyo")
         tap(app.buttons["countryRow_JP"])
         tap(app.buttons["saveVisit"])
+        tap(app.buttons["skipNewRanking"])
         XCTAssertTrue(app.buttons["editVisit_JP"].waitForExistence(timeout: 6))
         XCTAssertTrue(app.staticTexts["Your changes are saved on this device. Try syncing again when connected."].waitForExistence(timeout: 6))
     }
@@ -77,6 +81,7 @@ final class TravelUITests: XCTestCase {
         tap(app.buttons["countryLogVisit"])
         tap(app.buttons["visitRating5"])
         tap(app.buttons["saveVisit"])
+        tap(app.buttons["saveNewRanking"])
         XCTAssertTrue(app.descendants(matching: .any)["countryVisitCount"].firstMatch.waitForExistence(timeout: 4))
         tap(app.navigationBars["A little more local"].buttons["Close"])
         tap(app.buttons["Journal"].firstMatch)
@@ -101,10 +106,60 @@ final class TravelUITests: XCTestCase {
         XCTAssertTrue(resumed.buttons["journalNote_MA"].waitForExistence(timeout: 6))
     }
 
+    @MainActor func testSwipeDeletesOneVisitOrTheWholeCountry() {
+        let app = launch("travel-repeat")
+        tap(app.buttons["Journal"].firstMatch)
+        let lyon = app.staticTexts["Lyon"]
+        XCTAssertTrue(lyon.waitForExistence(timeout: 6))
+        let row = app.cells.containing(.staticText, identifier: "Lyon").firstMatch
+        row.swipeLeft()
+        tap(app.buttons["deleteOne_FR"].firstMatch)
+        XCTAssertTrue(app.alerts.staticTexts.matching(NSPredicate(format: "label CONTAINS 'manually'")).firstMatch.exists)
+        tap(app.alerts.buttons["Delete"])
+        XCTAssertTrue(lyon.waitForNonExistence(timeout: 6))
+        XCTAssertTrue(app.staticTexts["Paris"].exists)
+        tap(app.buttons["Rank countries"])
+        let france = app.descendants(matching: .any)["rank_1_FR"].firstMatch
+        XCTAssertTrue(france.waitForExistence(timeout: 6))
+        france.swipeLeft()
+        tap(app.buttons["deleteCountry_FR"])
+        XCTAssertTrue(app.alerts.staticTexts["Delete 2 visits to France?"].exists)
+        tap(app.alerts.buttons["Delete"])
+        XCTAssertTrue(app.descendants(matching: .any)["rank_1_JP"].firstMatch.waitForExistence(timeout: 6))
+        tap(app.buttons["Passport"].firstMatch)
+        XCTAssertEqual(app.staticTexts["passportVisits"].label, "1")
+        XCTAssertFalse(app.buttons["stamp_FR"].exists)
+    }
+
+    @MainActor func testStampDeletionOnlyAffectsSelectedYear() {
+        let app = launch("travel-repeat")
+        tap(app.buttons["Passport"].firstMatch)
+        tap(app.buttons["passportPeriod"])
+        tap(app.buttons["2025"])
+        let stamp = app.buttons["stamp_FR"]
+        XCTAssertTrue(stamp.waitForExistence(timeout: 6))
+        if !stamp.isHittable { app.scrollViews["passportScroll"].swipeUp() }
+        stamp.press(forDuration: 0.85)
+        tap(app.buttons["deleteStamp_FR"])
+        XCTAssertTrue(app.alerts.staticTexts["Delete 2 visits to France in 2025?"].exists)
+        tap(app.alerts.buttons["Cancel"])
+        XCTAssertEqual(app.staticTexts["passportVisits"].label, "2")
+        stamp.press(forDuration: 0.85)
+        tap(app.buttons["deleteStamp_FR"])
+        tap(app.alerts.buttons["Delete"])
+        let remaining = app.buttons.matching(NSPredicate(format: "identifier == 'stamp_FR' AND label CONTAINS '2024'")).firstMatch
+        XCTAssertTrue(remaining.waitForExistence(timeout: 6))
+        XCTAssertEqual(app.staticTexts["passportCountries"].label, "2")
+        tap(app.buttons["Journal"].firstMatch)
+        XCTAssertTrue(app.staticTexts["Nice"].waitForExistence(timeout: 6))
+        XCTAssertFalse(app.staticTexts["Lyon"].exists)
+        XCTAssertFalse(app.staticTexts["Paris"].exists)
+    }
+
     @MainActor func testJournalRankingAndPhotoPrivacy() {
         let app = launch()
         tap(app.buttons["Journal"].firstMatch)
-        capture("Journal timeline", app.scrollViews["visitTimeline"])
+        capture("Journal timeline", app.descendants(matching: .any)["visitTimeline"].firstMatch)
         tap(app.buttons["Rank countries"])
         XCTAssertFalse(app.buttons["rankCountry_FR"].exists)
         tap(app.buttons["rankOptions_FR"])
@@ -148,6 +203,7 @@ final class TravelUITests: XCTestCase {
         tap(app.buttons["visitPrecision"])
         tap(app.buttons["Year"])
         tap(app.buttons["saveVisit"])
+        tap(app.buttons["skipNewRanking"])
         XCTAssertTrue(app.buttons["editVisit_JP"].waitForExistence(timeout: 6))
         tap(app.buttons["Explore"].firstMatch)
         tap(app.buttons["suggestionPreferences"])
@@ -290,6 +346,7 @@ final class TravelUITests: XCTestCase {
         tap(app.buttons["landingCountry"])
         tap(app.buttons["countryLogVisit"])
         tap(app.buttons["saveVisit"])
+        tap(app.buttons["skipNewRanking"])
         tap(app.navigationBars["A little more local"].buttons["Close"])
         tap(app.buttons["Journal"].firstMatch)
         tap(app.buttons["visitReview_MA"])

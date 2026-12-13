@@ -78,6 +78,67 @@ private actor SyntheticTravelServer: TravelSyncing {
 
 @main @MainActor
 struct TravelChecks {
+    private static func checkStampRemoval(in root: URL) async {
+        let owner = UUID(), server = SyntheticTravelServer(owner)
+        let cache = root.appending(path: "remove-stamp")
+        let phone = TravelStore(directory: cache, retryDelays: [])
+        let duo = TravelStore(directory: root.appending(path: "remove-duo"), retryDelays: [])
+        let lyon = TravelVisit(countryId: "FR", year: 2025, city: "Lyon")
+        let paris = TravelVisit(countryId: "FR", year: 2025, city: "Paris")
+        let nice = TravelVisit(countryId: "FR", year: 2024, city: "Nice")
+        let kyoto = TravelVisit(countryId: "JP", year: 2023, city: "Kyoto")
+
+        phone.activate(owner, transport: server)
+        await phone.synchronize()
+        precondition(phone.save(lyon))
+        let first = phone.rankingInvitation(for: ["FR"])!
+        precondition(first.proposed == ["FR"] && phone.rankedCountryIDs.isEmpty)
+        precondition(phone.rankCountries(first.proposed, replacing: first.snapshot))
+        precondition(phone.save(paris) && phone.rankingInvitation(for: ["FR"]) == nil)
+        let stale = phone.removal(ofCountry: "FR")
+        precondition(phone.save(nice) && phone.save(kyoto))
+        precondition(!phone.delete(stale) && phone.visits.count == 4)
+        let second = phone.rankingInvitation(for: ["JP", "JP", "FR", "IT"])!
+        precondition(second.proposed == ["FR", "JP"] && phone.rankedCountryIDs == ["FR"])
+        precondition(phone.rankCountries(second.proposed, replacing: second.snapshot))
+        let changed = phone.removal(ofCountry: "FR", year: 2025)
+        var edited = paris
+        edited.memory = "New details"
+        precondition(phone.save(edited, replacing: paris))
+        precondition(!phone.delete(changed) && phone.visits.contains(lyon) && phone.visits.contains(edited))
+        await phone.synchronize()
+        duo.activate(owner, transport: server)
+        await duo.synchronize()
+        precondition(duo.visits.count == 4)
+
+        // A filtered stamp only deletes the confirmed year. Persist the whole
+        // selection offline, then replay it through the usual sync queue.
+        let selected = phone.removal(ofCountry: "FR", year: 2025)
+        precondition(Set(selected.visits) == [lyon, edited])
+        await server.set(.offline)
+        precondition(phone.delete(selected))
+        await phone.synchronize()
+        precondition(phone.hasPendingChanges && phone.visits == [nice, kyoto])
+        precondition(phone.rankedCountryIDs == ["FR", "JP"])
+        phone.suspend()
+        await server.set(.normal)
+        phone.activate(owner, transport: server)
+        await phone.synchronize()
+        await duo.synchronize()
+        precondition(!phone.hasPendingChanges && duo.visits == [nice, kyoto] && duo.rankedCountryIDs == ["FR", "JP"])
+
+        let lifetime = phone.removal(ofCountry: "FR")
+        phone.suspend()
+        phone.activate(owner, transport: server)
+        precondition(!phone.delete(lifetime) && phone.visits == [nice, kyoto])
+        precondition(phone.delete(phone.removal(ofCountry: "FR")))
+        await phone.synchronize()
+        await duo.synchronize()
+        precondition(duo.visits == [kyoto] && duo.rankedCountryIDs == ["JP"])
+        precondition(!phone.delete(phone.removal(ofCountry: "FR")))
+        precondition(!phone.hasPendingChanges && !duo.hasConflicts)
+    }
+
     private static func checkRankingConflictWithPendingDeletes(in root: URL) async {
         let owner = UUID(), server = SyntheticTravelServer(owner)
         let phone = TravelStore(directory: root.appending(path: "conflict-phone"))
@@ -458,6 +519,7 @@ struct TravelChecks {
         let root = URL.temporaryDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory)
         defer { try? FileManager.default.removeItem(at: root) }
         await checkRankings(in: root)
+        await checkStampRemoval(in: root)
         await checkRankingConflictWithPendingDeletes(in: root)
         try await checkSelectedCountries(in: root)
         await checkPhotoDateRecovery(in: root)

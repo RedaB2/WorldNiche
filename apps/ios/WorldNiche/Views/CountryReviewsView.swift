@@ -56,7 +56,7 @@ private struct CountryReviews: View {
                 if let message { Text(message).font(.callout) }
                 if let error {
                     Text(error).foregroundStyle(Palette.clay)
-                    Button.haptic("Refresh reviews") { Task { await reload() } }
+                    Text("Pull down to refresh reviews.").font(.footnote).foregroundStyle(Palette.muted)
                 }
                 if working { ProgressView("Updating reviews") }
                 if let feed {
@@ -220,7 +220,7 @@ private struct CountryReviews: View {
             await reload(after: confirmation)
         } catch {
             working = false
-            self.error = "Couldn’t confirm this change. Refresh reviews before trying again."
+            self.error = "Couldn’t confirm this change."
         }
     }
 }

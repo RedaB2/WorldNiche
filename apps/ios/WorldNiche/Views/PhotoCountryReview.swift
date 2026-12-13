@@ -16,7 +16,21 @@ struct PhotoCountryReview: View {
     private var travel: TravelStore { social.travel }
     private var reviewing: Bool { session.stage == .review && !session.hints.isEmpty }
 
+    @State private var invitation: TravelStore.RankingInvitation?
+
     var body: some View {
+        Group {
+            if let invitation {
+                RankNewCountries(invitation) { finish() }
+            } else {
+                content
+            }
+        }
+        .onChange(of: social.travel.workspaceID) { dismiss() }
+        .onChange(of: social.deletionPending) { if social.deletionPending { dismiss() } }
+    }
+
+    private var content: some View {
         NavigationStack {
             GeometryReader { geometry in
                 let wide = geometry.size.width >= 740 && !type.isAccessibilitySize
@@ -62,8 +76,6 @@ struct PhotoCountryReview: View {
             .onChange(of: session.stage) { if session.stage != .review { editing = nil } }
             .onAppear { session.open(travel, active: phase == .active) }
             .onChange(of: phase) { session.phaseChanged(phase, travel: travel) }
-            .onChange(of: travel.workspaceID) { session.close(); dismiss() }
-            .onChange(of: social.deletionPending) { session.close(); dismiss() }
             .onDisappear { session.close() }
             .privacySensitive()
             .opacity(phase == .active || !reviewing ? 1 : 0)
@@ -160,8 +172,7 @@ struct PhotoCountryReview: View {
             } else { ProgressView() }
         } else {
             if session.stage == .welcome && session.access != .denied && session.access != .restricted {
-                Label("Only confirmed countries and visit dates sync privately. Photos aren’t attached or uploaded.",
-                      systemImage: "lock.fill")
+                Text("Only the countries and dates you confirm sync to your account. The scan never attaches or uploads photos.")
                     .font(.footnote).foregroundStyle(Palette.muted)
                     .multilineTextAlignment(.leading)
             }
@@ -298,10 +309,12 @@ struct PhotoCountryReview: View {
         VStack(spacing: 6) {
             if let error = session.errorMessage { Text(error).foregroundStyle(.red).font(.footnote) }
             Button {
+                let additions = session.hints.map(\.id).filter { session.chosen.contains($0) && session.originals[$0] == nil }
                 guard !social.deletionPending, session.confirm(travel) else { return }
-                finish()
+                if let next = travel.rankingInvitation(for: additions) { invitation = next }
+                else { finish() }
             } label: {
-                Label(confirmationTitle, systemImage: "lock.fill")
+                Label(confirmationTitle, systemImage: "checkmark")
                     .font(.headline).foregroundStyle(session.chosen.isEmpty ? Palette.pine : .white)
                     .frame(maxWidth: .infinity, minHeight: 52)
                     .background(session.chosen.isEmpty ? Palette.line : Palette.forest, in: Capsule())

@@ -170,10 +170,11 @@ struct VisitAlbum: View {
                         if accepted { selection = photos.last?.id }
                         return accepted
                     }.buttonStyle(.borderedProminent).tint(Palette.forest).foregroundStyle(.white).controlSize(.large)
-                    Label(store.status ?? "Private · \(photos.count) of \(TravelPhotoStore.limit) photos", systemImage: "lock")
+                    Text(store.status ?? "\(photos.count) of \(TravelPhotoStore.limit) photos")
                         .font(.footnote).foregroundStyle(Palette.muted)
                 }.padding(20)
             }
+            .refreshable { await store.sync() }
             .background(Palette.paper).scrollDisabled(loading)
             .navigationTitle(CountryRepository.country(id: visit.countryId)?.name ?? "Photos")
             .navigationBarTitleDisplayMode(.inline)

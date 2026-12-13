@@ -95,6 +95,8 @@ def inventory(root: Path) -> dict[str, set[str]]:
             "testEmptyJournalAllowsManualVisitWhenTravelSyncIsUnavailable",
             "testPassportCountsRepeatVisitsAndUnknownDates",
             "testReadingIsSeparateFromVisitsAndLogEditDelete",
+            "testSwipeDeletesOneVisitOrTheWholeCountry",
+            "testStampDeletionOnlyAffectsSelectedYear",
             "testJournalRankingAndPhotoPrivacy",
             "testJournalSearchAndPersonalSuggestions",
             "testJournalReviewAndSelectedFriendPostcard",

@@ -99,6 +99,15 @@ enum SocialUITestFixture {
             _ = seed.save(TravelVisit(countryId: "JP", year: 2024, styles: ["Cities"], city: "Osaka"))
             _ = seed.save(TravelVisit(countryId: "GR"))
         }
+        if mode == "travel-repeat" {
+            let seed = TravelStore(defaults: defaults)
+            seed.activate(owner)
+            seed.save(TravelVisit(countryId: "FR", year: 2025, month: 11, city: "Lyon"))
+            seed.save(TravelVisit(countryId: "FR", year: 2025, month: 3, city: "Paris"))
+            seed.save(TravelVisit(countryId: "FR", year: 2024, city: "Nice"))
+            seed.save(TravelVisit(countryId: "JP", year: 2023, city: "Kyoto"))
+            seed.rankCountries(["FR", "JP"])
+        }
         if ["travel", "gate-guest", "gate-offline", "gate-expired", "gate-revoked"].contains(mode) {
             let seed = TravelStore(defaults: defaults)
             seed.activate(signedOut ? nil : owner)
@@ -463,6 +472,19 @@ private final class SocialUIResponses: @unchecked Sendable {
                 ranking = order
             }
             let since = body["p_since"] as? Int ?? 0
+            if var order = ranking, let ids = order["ids"] as? [String],
+               receipts.contains(where: { $0["deleted"] as? Bool == true }) {
+                let live = Set(travelRows.values.compactMap { ($0["payload"] as? [String: Any])?["countryId"] as? String })
+                let retained = ids.filter(live.contains)
+                if retained != ids {
+                    order["ids"] = retained
+                    if body["p_ranking"] == nil {
+                        order["revision"] = ((order["revision"] as? Int) ?? 0) + 1
+                        order["operation"] = UUID().uuidString
+                    }
+                    ranking = order
+                }
+            }
             let rows = travelRows.values.filter { ($0["revision"] as? Int ?? 0) > since }
                 .sorted { ($0["revision"] as? Int ?? 0) < ($1["revision"] as? Int ?? 0) }
             var page: [String: Any] = ["owner": currentOwner.uuidString, "receipts": receipts, "rows": rows, "more": false]
