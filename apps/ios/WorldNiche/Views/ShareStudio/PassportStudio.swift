@@ -89,13 +89,16 @@ struct PassportStudio: View {
     private var header: some View {
         HStack {
             Button("Close", systemImage: "xmark") { dismiss() }
-                .labelStyle(.iconOnly).frame(width: 44, height: 44).background(.thinMaterial, in: Circle())
+                .labelStyle(.iconOnly).dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+                .frame(width: 44, height: 44).background(.thinMaterial, in: Circle())
                 .accessibilityIdentifier("closeStudio")
             Spacer()
-            Text("Share Passport").font(.headline).accessibilityAddTraits(.isHeader)
+            Text("Share Passport").font(.headline).multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true).accessibilityAddTraits(.isHeader)
             Spacer()
             Button("Image details", systemImage: "slider.horizontal.3") { details = true }
-                .labelStyle(.iconOnly).frame(width: 44, height: 44).background(.thinMaterial, in: Circle())
+                .labelStyle(.iconOnly).dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+                .frame(width: 44, height: 44).background(.thinMaterial, in: Circle())
                 .accessibilityIdentifier("studioDetails")
         }
         .buttonStyle(.plain).padding(.horizontal, 20).padding(.vertical, 6)
@@ -221,17 +224,17 @@ private struct PrintCarousel: View {
                     }
                 }
             }
-            .frame(width: geometry.size.width, height: geometry.size.height)
+            .frame(width: min(geometry.size.width, width * 2.65), height: geometry.size.height)
             .contentShape(Rectangle()).clipped()
-            .gesture(DragGesture(minimumDistance: 12)
-                .onChanged { value in
-                    guard abs(value.translation.width) > abs(value.translation.height) else { return }
-                    drag = max(-stride, min(stride, value.translation.width))
+            .gesture(CarouselPan { translation, release in
+                if let release {
+                    let distance = translation + release * 0.15
+                    move(abs(distance) > width * 0.26 ? (distance < 0 ? 1 : -1) : 0)
+                } else {
+                    drag = max(-stride, min(stride, translation))
                 }
-                .onEnded { value in
-                    let distance = value.predictedEndTranslation.width
-                    move(abs(distance) > width * 0.26 && drag != 0 ? (distance < 0 ? 1 : -1) : 0)
-                })
+            })
+            .frame(maxWidth: .infinity)
             .id(ratio)
             .transition(.opacity)
         }
@@ -247,6 +250,37 @@ private struct PrintCarousel: View {
             page += delta
             design = items[(index + delta + 3) % 3]
             drag = 0
+        }
+    }
+}
+
+/// Decline vertical movement before recognition so the surrounding scroll view
+/// can take a swipe that starts anywhere on a print at large text sizes.
+private struct CarouselPan: UIGestureRecognizerRepresentable {
+    let update: (CGFloat, CGFloat?) -> Void
+
+    final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+        func gestureRecognizerShouldBegin(_ gesture: UIGestureRecognizer) -> Bool {
+            guard let pan = gesture as? UIPanGestureRecognizer else { return false }
+            let v = pan.velocity(in: pan.view)
+            return abs(v.x) > abs(v.y)
+        }
+    }
+
+    func makeCoordinator(converter: CoordinateSpaceConverter) -> Coordinator { Coordinator() }
+
+    func makeUIGestureRecognizer(context: Context) -> UIPanGestureRecognizer {
+        let gesture = UIPanGestureRecognizer()
+        gesture.delegate = context.coordinator
+        return gesture
+    }
+
+    func handleUIGestureRecognizerAction(_ gesture: UIPanGestureRecognizer, context: Context) {
+        let translation = gesture.translation(in: gesture.view).x
+        switch gesture.state {
+        case .began, .changed: update(translation, nil)
+        case .ended: update(translation, gesture.velocity(in: gesture.view).x)
+        default: update(0, 0)
         }
     }
 }

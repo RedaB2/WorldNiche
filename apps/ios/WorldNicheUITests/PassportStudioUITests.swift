@@ -4,10 +4,13 @@ import LinkPresentation
 final class PassportStudioUITests: XCTestCase {
     override func setUpWithError() throws { continueAfterFailure = false }
 
-    @MainActor private func openStudio(loopback: Bool = false) -> XCUIApplication {
+    @MainActor private func openStudio(loopback: Bool = false, largeText: Bool = false) -> XCUIApplication {
         let app = XCUIApplication()
         app.launchArguments = ["-worldniche-skip-intro", "-worldniche-reading-fixture", "ready",
                                "-worldniche-journal-fixture", "travel"]
+        if largeText {
+            app.launchArguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXL"]
+        }
         if loopback { app.launchArguments.append("-worldniche-loopback-passport") }
         app.launch()
         XCTAssertTrue(app.buttons["landingCountry"].waitForExistence(timeout: 15))
@@ -67,6 +70,18 @@ final class PassportStudioUITests: XCTestCase {
         app.buttons["Back"].tap()
         app.buttons["closeLink"].tap()
         XCTAssertTrue(app.buttons["sharePassportImage"].isEnabled)
+    }
+
+    @MainActor func testScrollFromPreviewToShareWithLargeText() {
+        let app = openStudio(largeText: true)
+        let proof = app.descendants(matching: .any)["passportProof"].firstMatch
+        let share = app.buttons["sharePassportImage"]
+        let design = proof.value as? String
+        capture(app, "Large preview")
+        proof.swipeUp()
+        capture(app, "Large actions")
+        XCTAssertTrue(share.wait(for: \.isHittable, toEqual: true, timeout: 4))
+        XCTAssertEqual(proof.value as? String, design)
     }
 
     @MainActor func testIsolatedPassportLinkRoundTrip() throws {

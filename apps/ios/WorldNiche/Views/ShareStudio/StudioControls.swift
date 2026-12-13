@@ -151,9 +151,10 @@ struct ShareImageActions: View {
     private func action(_ name: String, _ symbol: String, _ id: String,
                         primary: Bool = false, perform: @escaping () -> Void) -> some View {
         Button(action: perform) {
-            let layout = type.isAccessibilitySize ? AnyLayout(HStackLayout()) : AnyLayout(VStackLayout(spacing: 5))
+            let layout = type.isAccessibilitySize ? AnyLayout(HStackLayout(spacing: 14)) : AnyLayout(VStackLayout(spacing: 5))
             layout {
                 Image(systemName: symbol).font(.title3.weight(.medium))
+                    .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
                     .frame(width: 44, height: 44)
                     .foregroundStyle(primary ? Color(uiColor: .systemBackground) : Color.primary)
                     .background(.primary.opacity(primary ? 1 : 0.09), in: Circle())
