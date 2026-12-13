@@ -82,6 +82,7 @@ def inventory(root: Path) -> dict[str, set[str]]:
             "testOrdinaryDebugBuildCannotEnableCollection")
     if travel:
         add("TravelUITests", "full travel",
+            "testEmptyJournalAllowsManualVisitWhenTravelSyncIsUnavailable",
             "testPassportCountsRepeatVisitsAndUnknownDates",
             "testReadingIsSeparateFromVisitsAndLogEditDelete",
             "testJournalRankingAndPhotoPrivacy",
