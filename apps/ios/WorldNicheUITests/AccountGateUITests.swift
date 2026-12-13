@@ -105,7 +105,11 @@ final class AccountGateUITests: XCTestCase {
         signIn(warm)
         // The synthetic server returns an unavailable link after the authorized preview.
         XCTAssertTrue(warm.staticTexts["invitationError"].waitForExistence(timeout: 8))
-        tap(warm.navigationBars["Friend invitation"].buttons["Close"])
+        let invitation = warm.navigationBars["Friend invitation"]
+        tap(invitation.buttons["Close"])
+        // The tab bar can briefly have no activation point during sheet dismissal.
+        XCTAssertTrue(invitation.waitForNonExistence(timeout: 10))
+        XCTAssertTrue(warm.buttons["landingCountry"].wait(for: \.isHittable, toEqual: true, timeout: 10))
         assertPassport(0, in: warm)
     }
 
