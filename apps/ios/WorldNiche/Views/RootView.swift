@@ -2,6 +2,7 @@ import SwiftUI
 
 struct RootView: View {
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.isEnabled) private var canPresent
     @Environment(SocialStore.self) private var social
     @Environment(DiscoveryJournal.self) private var journal
     @State private var selectedTab = RootTab.discover
@@ -64,7 +65,7 @@ struct RootView: View {
             // A newly attached scene can still be inactive on its first appearance.
             if scenePhase != .background { await notifications.refresh(social) }
         }
-        .onChange(of: notifications.openQuiz, initial: true) { _, request in
+        .onChange(of: canPresent ? notifications.openQuiz : nil, initial: true) { _, request in
             if request != nil, social.activeOwner != nil {
                 finishIntro()
                 notificationNavigationID += 1

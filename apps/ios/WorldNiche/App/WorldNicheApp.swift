@@ -54,6 +54,9 @@ struct WorldNicheApp: App {
                     AccountGate()
                 }
             }
+                // Let restoration and sync run underneath the globe. Routes
+                // that present sheets or timed feedback wait for this scene.
+                .disabled(launching)
                 .allowsHitTesting(!launching)
                 .accessibilityHidden(launching)
                 .overlay {
