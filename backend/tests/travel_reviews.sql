@@ -60,6 +60,7 @@ begin
   begin perform wn_private.moderate_travel_review(rev,'approve_tip'); raise exception 'Self-approval allowed'; exception when insufficient_privilege then null; end;
   begin perform 1 from wn_private.travel_review_queue; raise exception 'Queue exposed'; exception when insufficient_privilege then null; end;
   begin perform 1 from wn_private.travel_reviews; raise exception 'Base table exposed'; exception when insufficient_privilege then null; end;
+  begin perform 1 from wn_private.travel_review_blocks; raise exception 'Review blocks exposed'; exception when insufficient_privilege then null; end;
   begin perform 1 from wn_private.visible_reviews(a,null); raise exception 'Helper exposed'; exception when insufficient_privilege then null; end;
   assert public.export_my_data()->'travel_reviews' @> '[{"tip":"Take a sketchbook."}]';
   assert not (public.get_my_profile()->>'share_exploration')::boolean;
@@ -148,12 +149,27 @@ reset role;
 select wn_private.moderate_travel_review(current_setting('test.new_review')::uuid,'dismiss_reports');
 set local role authenticated;
 do $$
-declare e uuid:=pg_temp.traveler(5); a uuid; rev uuid:=current_setting('test.new_review')::uuid; v uuid;
+declare a uuid:=pg_temp.traveler(1); invite text:=public.create_invite()->>'token';
+  e uuid:=pg_temp.traveler(5); rev uuid:=current_setting('test.new_review')::uuid; v uuid; data jsonb;
 begin
   assert public.country_reviews(e,'MA')->>'count'='3';
   perform public.review_action(e,rev,'report_block','spam');
-  assert public.country_reviews(e,'MA')->>'count'='2' and (select count(*) from public.wn_blocks)=1;
+  assert public.country_reviews(e,'MA')->>'count'='2' and not exists(select from public.wn_blocks);
+  begin perform wn_private.are_blocked(e,a); raise exception 'Private block lookup exposed';
+    exception when insufficient_privilege then null; end;
+  assert public.accept_invite(invite)->>'status'='unavailable';
+  data:=public.export_my_data();
+  assert jsonb_array_length(data->'travel_review_blocks')=1 and data->'blocks'='[]'::jsonb;
+  assert data->'travel_review_reports' @> '[{"reason":"spam"}]' and data::text not like '%'||a::text||'%';
+  begin perform public.report_user(a,'spam','Unavailable');
+    raise exception 'Profile report accepted without a social relationship'; exception when insufficient_privilege then null; end;
+  v:=pg_temp.traveler(3);
+  assert public.accept_invite(invite)->>'status'='accepted';
+  perform public.review_action(v,rev,'block',null);
+  assert public.list_friends()='[]'::jsonb and public.accept_invite(invite)->>'status'='unavailable';
+  assert public.export_my_data()::text not like '%'||a::text||'%';
   a:=pg_temp.traveler(1);
+  assert public.list_friends()='[]'::jsonb and public.country_reviews(a,'MA')->>'count'='2';
   assert public.country_reviews(a,'MA')->'mine'->>'tip_status'='rejected';
   perform public.sync_travel_visits(a,1,jsonb_build_array(jsonb_build_object('id',current_setting('test.trip'),
     'operation',gen_random_uuid(),'revision',1,'deleted',true)));
@@ -164,6 +180,19 @@ begin
   rev:=(public.country_reviews(v,'MA')->'mine'->>'id')::uuid;
   perform public.review_action(v,rev,'delete',null);
   assert public.country_reviews(v,'MA')->>'mine' is null and exists(select from public.travel_visits where owner_id=v);
+end $$;
+
+-- Existing social reports retain the sender's details and status in the export.
+do $$ declare u uuid:=pg_temp.traveler(2); invite text:=public.create_invite()->>'token'; data jsonb;
+begin
+  perform pg_temp.traveler(5);
+  assert public.accept_invite(invite)->>'status'='accepted';
+  perform public.block_user(u);
+  perform public.report_user(u,'spam','My report');
+  data:=public.export_my_data();
+  assert data->'blocks'->0->>'blocked'=u::text;
+  assert data->'reports' @> '[{"reason":"spam","details":"My report","status":"open"}]';
+  assert not (data->'reports'->0 ?| array['subject_id','reported_display_name','reported_avatar_path']);
 end $$;
 
 reset role;
@@ -197,6 +226,7 @@ delete from auth.users where id in ('51000000-0000-4000-8000-000000000004','5100
 do $$ begin
   assert not exists(select from wn_private.travel_reviews);
   assert not exists(select from wn_private.travel_review_reports);
+  assert not exists(select from wn_private.travel_review_blocks);
 end $$;
 rollback;
 \echo 'PASS: travel review ownership, publication, reports, blocks, moderation, aggregates, limits, export and deletion.'

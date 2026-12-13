@@ -16,8 +16,7 @@ final class AnalyticsUITests: XCTestCase {
         app.buttons["introAnalytics"].tap()
         XCTAssertTrue(choice.waitForExistence(timeout: 5))
         XCTAssertEqual(choice.value as? String, "0")
-        choice.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
-        XCTAssertEqual(choice.value as? String, "1")
+        toggle(choice, expecting: "1")
         app.buttons["Done"].tap()
         app.buttons["introSkip"].tap()
         let profile = app.buttons.matching(NSPredicate(format: "label == %@", "Profile")).firstMatch
@@ -38,9 +37,20 @@ final class AnalyticsUITests: XCTestCase {
         preferences.tap()
         XCTAssertTrue(choice.waitForExistence(timeout: 5))
         XCTAssertEqual(choice.value as? String, "1")
-        choice.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
-        XCTAssertEqual(choice.value as? String, "0")
+        toggle(choice, expecting: "0")
         app.terminate()
+    }
+
+    @MainActor
+    private func toggle(_ row: XCUIElement, expecting value: String) {
+        // SwiftUI can expose the whole list row and the switch separately.
+        let control = row.switches.firstMatch
+        let target = control.exists ? control : row
+        XCTAssertTrue(target.wait(for: \.isHittable, toEqual: true, timeout: 5))
+        target.tap()
+        let changed = expectation(for: NSPredicate(format: "value == %@", value), evaluatedWith: row)
+        wait(for: [changed], timeout: 5)
+        XCTAssertEqual(row.value as? String, value)
     }
 
     @MainActor

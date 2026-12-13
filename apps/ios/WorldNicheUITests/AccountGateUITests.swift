@@ -105,7 +105,11 @@ final class AccountGateUITests: XCTestCase {
         signIn(warm)
         // The synthetic server returns an unavailable link after the authorized preview.
         XCTAssertTrue(warm.staticTexts["invitationError"].waitForExistence(timeout: 8))
-        tap(warm.navigationBars["Friend invitation"].buttons["Close"])
+        let invitation = warm.navigationBars["Friend invitation"]
+        tap(invitation.buttons["Close"])
+        // The tab bar can briefly have no activation point during sheet dismissal.
+        XCTAssertTrue(invitation.waitForNonExistence(timeout: 10))
+        XCTAssertTrue(warm.buttons["landingCountry"].wait(for: \.isHittable, toEqual: true, timeout: 10))
         assertPassport(0, in: warm)
     }
 
@@ -350,11 +354,13 @@ final class AccountGateUITests: XCTestCase {
             start.press(forDuration: 0.08, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.1)
         }
         XCTAssertTrue(element.isHittable)
-        let window = app.windows.containing(.any, identifier: element.identifier).firstMatch
-        XCTAssertTrue(window.exists)
-        XCTAssertGreaterThan(element.frame.width, 0)
-        XCTAssertGreaterThanOrEqual(element.frame.minX, window.frame.minX)
-        XCTAssertLessThanOrEqual(element.frame.maxX, window.frame.maxX)
+        // Each frame read resolves the query again, including the containing window on Duo.
+        let frame = element.frame
+        let bounds = app.windows.containing(.any, identifier: element.identifier).firstMatch.frame
+        XCTAssertFalse(bounds.isEmpty, "Expected a containing window")
+        XCTAssertGreaterThan(frame.width, 0)
+        XCTAssertGreaterThanOrEqual(frame.minX, bounds.minX)
+        XCTAssertLessThanOrEqual(frame.maxX, bounds.maxX)
     }
 
     @MainActor private func tap(_ element: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {
