@@ -12,7 +12,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: checks-${{ github.ref }}${{ github.event.action == 'edited' && !github.event.changes.base && (github.event.changes.title || github.event.changes.body) && '-metadata' || '' }}
+  group: checks-${{ github.event_name }}-${{ github.ref }}${{ github.event.action == 'edited' && !github.event.changes.base && (github.event.changes.title || github.event.changes.body) && '-metadata' || '' }}
   cancel-in-progress: true
 
 jobs:
@@ -99,15 +99,15 @@ jobs:
         run: python3 -m scripts.ci_plan
 
   native:
-    name: iOS build and UI tests
+    name: ${{ fromJSON(needs.secrets.outputs.plan).ui[0] != null && 'iOS build and UI tests' || 'iOS build' }}
     needs: secrets
     if: fromJSON(needs.secrets.outputs.plan).build
     outputs:
       built: ${{ steps.compile.outputs.built }}
       verified: ${{ steps.simulator.outputs.verified }}
     runs-on: xcode-27
-    # Leave time for compilation, two simulator boots, Deny and result upload.
-    timeout-minutes: 120
+    # Only full UI runs need time for two simulator boots, Deny and result upload.
+    timeout-minutes: ${{ fromJSON(needs.secrets.outputs.plan).ui[0] != null && 120 || 20 }}
     env:
       DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
     steps:
@@ -115,11 +115,13 @@ jobs:
         with:
           persist-credentials: false
       - name: Verify pinned Xcode and simulator environment
+        if: fromJSON(needs.secrets.outputs.plan).ui[0] != null
         run: python3 scripts/ci_simulator.py --check-environment
       - name: Compile application and UI tests
         id: compile
         shell: bash
         run: |
+          mkdir -p outputs/ci
           xcodebuild build-for-testing \
             -project apps/ios/WorldNiche.xcodeproj -scheme WorldNiche \
             -destination 'generic/platform=iOS Simulator' \
@@ -133,8 +135,8 @@ jobs:
           CI_UI: ${{ toJSON(fromJSON(needs.secrets.outputs.plan).ui) }}
           CI_DENY: ${{ toJSON(fromJSON(needs.secrets.outputs.plan).deny) }}
         run: python3 scripts/ci_simulator.py
-      - name: Preserve simulator results
-        if: always()
+      - name: Preserve build log and simulator results
+        if: failure() || fromJSON(needs.secrets.outputs.plan).ui[0] != null
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: simulator-results
@@ -146,7 +148,7 @@ jobs:
 
   gate:
     # A successful draft diagnostic must never publish the required context, even on the same SHA.
-    name: ${{ needs.secrets.outputs.metadata == 'true' && 'PR details' || github.event.pull_request.draft == true && 'Draft feedback' || 'Required checks' }}
+    name: ${{ github.event_name == 'workflow_dispatch' && 'Full UI checks' || needs.secrets.outputs.metadata == 'true' && 'PR details' || github.event.pull_request.draft == true && 'Draft feedback' || 'Required checks' }}
     if: always()
     needs: [secrets, web, backend, swift, native]
     runs-on: ubuntu-24.04

@@ -22,7 +22,7 @@ class PlanTests(unittest.TestCase):
     def select(self, *paths, lines="", status="M"):
         selected, reasons = plan([(status, p, lines) for p in paths], self.groups, self.suites)
         self.assertTrue(reasons)
-        self.assertEqual(set(selected["deny"]), self.groups["permission"] & set(selected["ui"]))
+        self.assertEqual((selected["ui"], selected["deny"]), ([], []))
         return selected
 
     def test_isolated_linux_changes_and_native_contract(self):
@@ -31,8 +31,11 @@ class PlanTests(unittest.TestCase):
                             "backend/supabase/functions/moderate-profile/handler.ts", "tools/analytics/owner.py")
         self.assertFalse(linux["swift"] or linux["build"] or linux["ui"])
         for path in ["apps/web/invite-site/invite.js", "apps/web/invite-hosting/scripts/build.mjs"]:
-            self.assertLessEqual(self.groups["friends"], set(self.select(path)["ui"]))
-        self.assertTrue(self.select("backend/supabase/functions/quiz-reminders/sender.ts")["deny"])
+            self.assertEqual(self.select(path)["swift"], ["social"])
+            self.assertTrue(self.select(path)["build"])
+        sender = self.select("backend/supabase/functions/quiz-reminders/sender.ts")
+        self.assertTrue(sender["build"])
+        self.assertIn("reminder_offers", sender["swift"])
         self.assertEqual(self.select("apps/web/invite-hosting/scripts/fact-catalog.mjs")["swift"], ["readings"])
         self.assertIn("avatars", self.select(APP + "Models/DailyQuiz.swift")["swift"])
 
@@ -45,22 +48,24 @@ class PlanTests(unittest.TestCase):
             result = self.select(path)
             self.assertEqual((result["swift"], result["build"], result["ui"]), (suites, build, []))
 
-    def test_focused_views_union_smoke_and_mixed_changes(self):
-        for view, group in [("WorldGlobeView", "globe"), ("IntroView", "onboarding"),
-                            ("FriendInvitationView", "friends"), ("ProfileView", "settings")]:
+    def test_focused_views_select_related_swift_suites_and_build(self):
+        for view, expected in [
+            ("WorldGlobeView", {"globe"}),
+            ("IntroView", {"intro", "analytics"}),
+            ("FriendInvitationView", {"social", "readings", "feeds"}),
+            ("ProfileView", {"social", "avatars", "analytics"}),
+            ("PassportView", {"travel", "reviews", "suggestions", "avatars", "photos", "photo_scan", "photo_countries"}),
+        ]:
             with self.subTest(view=view):
                 result = self.select("docs/a.md", APP + f"Views/{view}.swift", UI + "JournalUITests.swift")
                 self.assertTrue(result["build"])
-                expected = self.groups["smoke"] | self.groups["journal"] | self.groups[group]
-                if view in {"IntroView", "ProfileView"}:
-                    expected |= self.groups["analytics"]
-                    self.assertIn("analytics", result["swift"])
-                self.assertLessEqual(expected, set(result["ui"]))
-                self.assertFalse(self.groups["full"] <= set(result["ui"]))
-        self.assertTrue(self.select(APP + "Services/QuizNotifications.swift")["deny"])
-        self.assertTrue(self.select(UI + "DailyQuizUITests.swift")["deny"])
+                self.assertEqual(expected, set(result["swift"]))
+        reminders = self.select(APP + "Services/QuizNotifications.swift")
+        self.assertTrue(reminders["build"])
+        self.assertLessEqual({"post_visits", "post_visit_queue", "reminder_offers"}, set(reminders["swift"]))
+        self.assertTrue(self.select(UI + "DailyQuizUITests.swift")["build"])
 
-    def test_broad_changes_cannot_drop_any_hosted_or_swift_checks(self):
+    def test_broad_changes_require_compilation_and_all_swift_checks(self):
         for path, lines in [
             ("backend/supabase/migrations/next.sql", ""), ("backend/supabase/functions/delete-account/index.ts", ""),
             (APP + "Views/ProfileView.swift", "await social.signOut()"), (APP + "Views/RootView.swift", ""),
@@ -69,7 +74,7 @@ class PlanTests(unittest.TestCase):
         ]:
             with self.subTest(path=path):
                 selected = self.select("apps/web/index.html", path, lines=lines)
-                self.assertLessEqual(self.groups["full"], set(selected["ui"]))
+                self.assertTrue(selected["build"])
                 self.assertEqual(selected["swift"], sorted(self.suites))
 
     def test_swift_inventory_matches_local_check_and_rejects_new_unmapped_scripts(self):

@@ -41,7 +41,7 @@ Production includes the invitation metadata RPC. The website uses Vercel runtime
 
 1. Pull `main`, check `AGENTS.md`, and create a branch. Inspect existing changes before editing.
 2. Enable the local commit guard with `git config core.hooksPath .githooks` (Python 3 and Gitleaks required). Run `bash scripts/check.sh private` and the relevant suites: `web`, `backend`, `swift`, or `assets`. `all` runs everything on a Mac with Swift 6, Node 24+ and PostgreSQL installed.
-3. For native UI changes, use XcodeBuildMCP to test the affected scenarios on a phone and an unfolded Duo. CI covers synthetic profile/journal flows; live music charts, Apple authorization, push-to-device and Duo testing remain release checks.
+3. For native changes, use XcodeBuildMCP to test the affected scenarios on a phone and an unfolded Duo. [Routine CI](deployment.md#native-ci) compiles native changes and runs related Swift tests. Full hosted UI runs are for ready public release PRs or manual checks. An authorized internal TestFlight build can use the tested feature commit before merge.
 4. Review the diff for credentials and private data, then commit under the owner's GitHub identity. Open a PR and inspect [GitHub Actions](https://github.com/RedaB2/WorldNiche/actions).
 5. Merge passing changes. Website changes publish through Vercel automatically; check `/deployment.json` against the merged commit. Backend and iOS publishing remain separate. Follow the [deployment guide](deployment.md) for the affected service.
 

@@ -1,4 +1,4 @@
-"""Map repository inputs to reviewed Swift suites, compilation and hosted UI tests."""
+"""Select Swift suites and compilation for development, plus hosted UI tests for releases."""
 import json
 import os
 from pathlib import Path
@@ -100,13 +100,19 @@ SENSITIVE = re.compile(r"sign(?:In|Out)|isSignedIn|session|delet(?:eAccount|ionP
 NOTIFICATIONS = re.compile(r"remind|notification|requestAuthorization", re.I)
 
 
-def plan(changes, groups, suites, full_reason=None, methods=None):
-    """Each change is (status, path, changed Swift lines). Never print untrusted paths."""
-    swift, areas, tests, reasons = set(), set(), set(), set()
+def all_native(groups, suites, *, run_ui):
+    """Compile and run every Swift suite. Only full runs boot disposable phones."""
+    tests = set().union(*(ids for group, ids in groups.items() if group != "local")) if run_ui else set()
+    return {"swift": sorted(suites), "build": True, "ui": sorted(tests),
+            "deny": sorted(tests & groups["permission"]), "diagnostic": False}
+
+
+def plan(changes, groups, suites):
+    """Development checks for (status, path, changed Swift lines). Never print untrusted paths."""
+    swift, areas, reasons = set(), set(), set()
     build = False
-    if full_reason or not changes:
-        reasons.add(full_reason or "Empty comparison")
-        areas.update(group for group, ids in groups.items() if ids and group != "local")
+    if not changes:
+        return all_native(groups, suites, run_ui=False), ["Empty comparison"]
     for status, path, lines in changes:
         if path == "backend/supabase/functions/quiz-reminders/sender.ts":
             areas.update(("quiz", "permission"))
@@ -137,23 +143,12 @@ def plan(changes, groups, suites, full_reason=None, methods=None):
                 reasons.add("Standalone Swift test sources")
                 continue
         if path.startswith(UI) and path.endswith(".swift"):
-            if methods and methods.get(path):
-                tests.update(methods[path])
-                reasons.add("Changed test methods and smoke checks")
-                continue
             suite = Path(path).stem
-            names = {suite}
-            if suite == "DailyQuizUITests":
-                names.add("QuizReminderUITests")
-            selected = {test for label, ids in groups.items() if label != "local"
-                        for test in ids if test.split("/")[0] in names}
-            if selected or suite in TEST_AREAS:
-                tests.update(selected)
-                if suite == "JournalUITests":
-                    # The journal editor helper is also used by the offline account scenario.
-                    tests.update(t for t in groups["full"] if t.endswith("/testOfflineReturnKeepsPrivateEdits"))
+            if suite in TEST_AREAS or any(test.startswith(suite + "/") for name, tests in groups.items()
+                                         if name != "local" for test in tests):
+                build = True
                 areas.update(TEST_AREAS.get(suite, "").split())
-                reasons.add("Changed UI test suite and smoke checks")
+                reasons.add("Compile UI test sources")
                 continue
         source = path.removeprefix(APP) if path.startswith(APP) else ""
         if source.endswith(".swift"):
@@ -178,31 +173,22 @@ def plan(changes, groups, suites, full_reason=None, methods=None):
             if source == "Resources/historical-facts.json" and "suggestions" in suites:
                 swift.add("suggestions")
             if SENSITIVE.search(lines):
-                areas.update(("full", "account"))
+                areas.add("full")
                 reasons.add("Account, session or destructive operation")
             if NOTIFICATIONS.search(lines):
                 areas.add("permission")
         else:
             areas.add("full")
-            if (source.startswith(("Views/AccountGate", "Services/Social/", "Models/Social/", "App/"))
-                    or path.startswith(("backend/supabase/migrations/", "backend/supabase/functions/delete-account/"))):
-                areas.add("account")
             reasons.add("Schema, security, shared infrastructure or unclassified dependency")
-    if any(not groups[area] for area in areas):
-        areas.add("full")
-        reasons.add("Area has no dedicated hosted checks on this revision")
-    if "full" in areas:
-        swift.update(suites)
+    if "full" in areas or any(not groups[area] for area in areas):
+        reasons.add("All Swift suites and app compilation")
+        return all_native(groups, suites, run_ui=False), sorted(reasons)
     for area in areas:
-        tests.update(groups[area])
         swift.update(set(SWIFT_FOR_AREA.get(area, "").split()) & suites.keys())
-    if tests:
-        tests.update(groups["smoke"])
     if areas:
-        reasons.add("UI groups " + ", ".join(sorted(areas)))
-    deny = tests & groups["permission"]
-    return {"swift": sorted(swift), "build": build or bool(tests), "ui": sorted(tests),
-            "deny": sorted(deny), "diagnostic": False}, sorted(reasons)
+        reasons.add("Affected areas " + ", ".join(sorted(areas)))
+    return {"swift": sorted(swift), "build": build or bool(areas), "ui": [],
+            "deny": [], "diagnostic": False}, sorted(reasons)
 
 
 def run_swift():
