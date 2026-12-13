@@ -104,7 +104,7 @@ try {
   previewName = "Mira";
   const personal = await fetch(`${base}/invite/${token}`);
   const html = await personal.text();
-  assert.match(html, /<meta property="og:title" content="Share cultures with Mira">/);
+  assert.match(html, /<meta property="og:title" content="Become friends with Mira">/);
   assert.ok(html.includes(`href="https://apps.apple.com/app/id${production.apple.appID}"`));
   assert.ok(!html.includes(token), "The invitation token must stay out of the rendered HTML");
   assert.equal(personal.headers.get("cache-control"), "no-store");

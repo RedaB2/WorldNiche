@@ -16,12 +16,14 @@ test('2.0 separates account sync, photo confirmation and each sharing choice', (
   assert.match(privacy, /countries and optional visit dates you select and confirm/);
   assert.match(privacy, /photo identifiers, coordinates or capture timestamps/);
   assert.match(privacy, /Quiz scores &amp; postcards<\/strong> starts off for new profiles/);
-  assert.match(privacy, /recipient taps <strong>Connect<\/strong>.*one stamp per visited country/);
+  assert.match(privacy, /Opening a new Passport invitation in WorldNiche automatically connects you.*one stamp per visited country/);
+  assert.match(privacy, /choose whether to continue with the invitation at sign-in/);
+  assert.match(privacy, /Preview pages .* do not redeem the link/);
   assert.match(privacy, /existing and future synced trips/);
   assert.match(privacy, /Repeat visits, dates, cities, ratings, photos, notes, bookmarks and reading history stay private/);
   assert.match(privacy, /Removing or blocking a friend ends access for both/);
   assert.match(privacy, /Older connections<\/strong> keep their existing choices/);
-  assert.match(privacy, /Older invitations and apps that connect automatically do not enable connected Passports/);
+  assert.match(privacy, /Older invitations and older app versions keep individual stamp sharing/);
   assert.match(privacy, /Anyone with a Passport link.*up to seven days/);
   assert.match(privacy, /Manage Passport links.*revoke a link/);
   assert.match(privacy, /may keep copies or cached previews/);

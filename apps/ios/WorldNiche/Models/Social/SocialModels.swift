@@ -30,9 +30,9 @@ struct ExplorerProfile: Codable, Sendable {
         // Only the approved name belongs in a preview that other people can see.
         let name = displayName.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !name.isEmpty, name.caseInsensitiveCompare("Explorer") != .orderedSame else {
-            return "Share cultures with me"
+            return "Connect Passports with me"
         }
-        return "Share cultures with \(name)"
+        return "Connect Passports with \(name)"
     }
     var editableAvatarPath: String? { pendingAvatarPath ?? avatarPath }
     var ownerDisplayName: String {
@@ -95,13 +95,9 @@ struct ExplorerFriend: Codable, Identifiable, Sendable {
     var avatarPath: String? = nil
 }
 
-struct InvitationPreview: Identifiable, Sendable {
+struct FriendConnection: Identifiable, Sendable {
     let id = UUID()
     let displayName: String
-    let avatar: String
-    let expiresAt: Date?
-    let alreadyFriends: Bool
-    let sharesPassport: Bool
 }
 
 struct SocialConfiguration: Sendable {

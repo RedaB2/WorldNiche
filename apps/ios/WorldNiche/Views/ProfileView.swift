@@ -194,7 +194,7 @@ struct ProfileView: View {
                 Label("Friend invitations are unavailable.", systemImage: "person.2")
                     .font(.subheadline).foregroundStyle(Palette.muted)
             } else {
-                Text("Send to one person. New friends see your Passport countries and exploration count.")
+                Text("Send to one person. When they open it in WorldNiche, you both share Passport countries and exploration counts.")
                     .font(.footnote).foregroundStyle(Palette.muted)
                     .accessibilityIdentifier("friendSharingDisclosure")
                 if social.friends.isEmpty {
@@ -988,7 +988,7 @@ private final class ProfileInviteShareSource: NSObject, @MainActor UIActivityIte
 
     func activityViewController(_ activityViewController: UIActivityViewController,
                                 subjectForActivityType activityType: UIActivity.ActivityType?) -> String {
-        metadata.title ?? "Share cultures with me"
+        metadata.title ?? "Connect Passports with me"
     }
 
     func activityViewControllerLinkMetadata(_ activityViewController: UIActivityViewController) -> LPLinkMetadata? {

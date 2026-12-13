@@ -22,16 +22,16 @@ final class SocialStore {
     private(set) var profileSaveMessage: String?
     private(set) var profilePhotoRefreshID = UUID()
     var errorMessage: String?
-    private(set) var pendingInvitation: InvitationPreview?
+    private(set) var connectedFriend: FriendConnection?
     private(set) var invitationURL: URL?
     private(set) var isConnectingInvitation = false
-    private(set) var invitationConnected = false
+    var invitationConnected: Bool { connectedFriend != nil }
     private(set) var invitationMessage: String?
     private(set) var deletionPending: Bool
     private(set) var appleUserID: String?
     private(set) var requiresAppleAuthorizationForDeletion = false
     private(set) var appleRevocationNeedsManualAction = false
-    var presentsInvitation = false
+    private(set) var presentsInvitation = false
     private let configuration: SocialConfiguration?
     let quiz: DailyQuizStore
     let travel: TravelStore
@@ -59,6 +59,8 @@ final class SocialStore {
     private var deletionTargetID: UUID?
     private var invitationGeneration = UUID()
     private var invitationNeedsAttempt = false
+    enum InvitationScene { case active, inactive, background }
+    private var invitationScene: InvitationScene = .active
     // A choice at the gate applies only to the current link and process.
     var acceptsInvitationOnSignIn = false
     private var openedInvitationWhileRestoring = false
@@ -150,12 +152,12 @@ final class SocialStore {
         defaults.set(deletionTargetID?.uuidString, forKey: "niche.deletionTargetID")
         if let data = defaults.data(forKey: Self.pendingInvitationKey),
            let saved = try? JSONDecoder().decode(SavedInvitation.self, from: data),
-           Date().timeIntervalSince(saved.receivedAt) >= 0,
+           saved.owner == nil, Date().timeIntervalSince(saved.receivedAt) >= 0,
            Date().timeIntervalSince(saved.receivedAt) < 7 * 24 * 60 * 60,
            let token = InvitationLink.token(from: saved.url, allowedHost: configuration?.invitationHost) {
+            // Only the signed-out gate can restore a pending choice. A saved
+            // URL never authorizes a friendship on launch or account refresh.
             pendingToken = token
-            invitationOwner = saved.owner
-            invitationNeedsAttempt = true
             presentsInvitation = true
         } else { defaults.removeObject(forKey: Self.pendingInvitationKey) }
         self.api?.onSessionExpiry = { [weak self] owner in
@@ -231,6 +233,10 @@ final class SocialStore {
         resolvingSession = false
         if offline {
             errorMessage = "You’re offline. Changes will sync when you reconnect."
+            if hasPendingInvitation {
+                invitationMessage = errorMessage
+                invitationNeedsAttempt = false
+            }
             return
         }
         // Secure local session and Apple revocation checks are complete.
@@ -253,10 +259,10 @@ final class SocialStore {
             profilePhotoRefreshID = UUID()
             lastVisibleProfileRefresh = Date()
             if !presentsInvitation { errorMessage = nil }
+            await resumeInvitation()
             await synchronizeExploration()
             await visitSync
             if remote == nil, !travel.canAddSelectedCountries { await syncTravel() }
-            await resumeInvitation()
             resumeProfileCheckIfNeeded()
         } catch {
             guard generation == current, !Task.isCancelled, !deletionPending else { return }
@@ -612,10 +618,10 @@ final class SocialStore {
             let remoteFriends = try await api.friends()
             guard generation == current, !Task.isCancelled, !deletionPending else { return }
             friends = remoteFriends
+            await resumeInvitation(allowWhileBusy: true)
             await synchronizeExploration()
             await visitSync
             if remote == nil, !travel.canAddSelectedCountries { await syncTravel() }
-            await resumeInvitation(allowWhileBusy: true)
             resumeProfileCheckIfNeeded()
         } catch {
             guard generation == current, !Task.isCancelled else { return }
@@ -756,8 +762,21 @@ final class SocialStore {
         } catch { record(error, operation: .inviteCreate); return nil }
     }
 
+    func updateInvitationScene(_ scene: InvitationScene) {
+        invitationScene = scene
+        guard scene == .background else { return }
+        // A delayed preview must not turn into an acceptance on the next
+        // foreground refresh. A signed-out link can still be chosen at login.
+        if invitationOwner != nil || openedInvitationWhileRestoring {
+            dismissInvitation()
+        } else {
+            acceptsInvitationOnSignIn = false
+            invitationNeedsAttempt = false
+        }
+    }
+
     func openInvitation(_ url: URL) async {
-        guard !deletionPending else { return }
+        guard !deletionPending, invitationScene != .background else { return }
         guard let token = InvitationLink.token(from: url, allowedHost: configuration?.invitationHost) else {
             dismissInvitation()
             invitationMessage = SocialError.invalidInvitation.localizedDescription
@@ -773,12 +792,16 @@ final class SocialStore {
             invitationGeneration = UUID()
             acceptsInvitationOnSignIn = false
             pendingToken = token
-            pendingInvitation = nil
-            invitationConnected = false
+            connectedFriend = nil
             invitationMessage = nil
             invitationNeedsAttempt = true
             invitationOwner = activeOwner
-            defaults.set(try? JSONEncoder().encode(SavedInvitation(url: url, receivedAt: Date(), owner: invitationOwner)), forKey: Self.pendingInvitationKey)
+            if invitationOwner == nil {
+                let pending = SavedInvitation(url: url, receivedAt: Date(), owner: nil)
+                defaults.set(try? JSONEncoder().encode(pending), forKey: Self.pendingInvitationKey)
+            } else {
+                defaults.removeObject(forKey: Self.pendingInvitationKey)
+            }
         }
         openedInvitationWhileRestoring = resolvingSession && !isBusy
         // Universal links and onOpenURL can deliver the same launch together.
@@ -793,8 +816,8 @@ final class SocialStore {
 
     func resumeInvitation() async { await resumeInvitation(allowWhileBusy: false) }
 
-    private func resumeInvitation(allowWhileBusy: Bool, confirmation: UUID? = nil) async {
-        guard invitationNeedsAttempt, !isConnectingInvitation, !isBusy || allowWhileBusy,
+    private func resumeInvitation(allowWhileBusy: Bool) async {
+        guard invitationScene == .active, invitationNeedsAttempt, !isConnectingInvitation, !isBusy || allowWhileBusy,
               let api, let activeOwner, invitationOwner == activeOwner, profile?.id == activeOwner,
               hasLoadedProfile, !needsProfileSetup else { return }
         let ownedBusy = !isBusy
@@ -804,7 +827,7 @@ final class SocialStore {
             isConnectingInvitation = false
             if ownedBusy { isBusy = false }
         }
-        while let token = pendingToken, invitationNeedsAttempt {
+        while let token = pendingToken, invitationNeedsAttempt, invitationScene == .active {
             invitationNeedsAttempt = false
             invitationMessage = nil
             let current = generation
@@ -822,22 +845,17 @@ final class SocialStore {
                     finishUnavailableInvitation(SocialError.invalidInvitation.localizedDescription)
                     return
                 }
-                let formatter = ISO8601DateFormatter()
-                formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-                let date = preview.expiresAt.flatMap { formatter.date(from: $0) ?? ISO8601DateFormatter().date(from: $0) }
-                let previous = pendingInvitation
-                let shares = preview.sharesPassport == true && preview.alreadyFriends != true
-                pendingInvitation = InvitationPreview(displayName: name, avatar: preview.avatar ?? "globe", expiresAt: date,
-                                                      alreadyFriends: preview.alreadyFriends ?? false, sharesPassport: shares)
+                // Only the current foreground link or an explicit choice at
+                // sign-in reaches this request. Preserve legacy stamp grants.
+                guard invitationScene == .active else {
+                    invitationNeedsAttempt = true
+                    return
+                }
                 let accepted: SocialAPI.AcceptResult
-                if shares {
-                    // Approval belongs to the displayed invitation only. A replacement
-                    // link, renamed inviter or restored session needs a fresh tap.
-                    guard let previous, previous.id == confirmation, previous.sharesPassport,
-                          previous.displayName == name, previous.avatar == (preview.avatar ?? "globe") else { return }
+                if preview.sharesPassport == true && preview.alreadyFriends != true {
                     accepted = try await api.connectFriend(token, owner: activeOwner)
                 } else {
-                    accepted = try await api.acceptInvite(token)
+                    accepted = try await api.acceptInvite(token, owner: activeOwner)
                 }
                 guard current == generation, owner == localOwnerID, isSignedIn, !deletionPending, !Task.isCancelled else { return }
                 guard token == pendingToken, invitation == invitationGeneration else { continue }
@@ -849,7 +867,7 @@ final class SocialStore {
                 // must not be redeemed again just because that next fetch fails.
                 pendingToken = nil
                 defaults.removeObject(forKey: Self.pendingInvitationKey)
-                invitationConnected = true
+                connectedFriend = FriendConnection(displayName: name)
                 if accepted.status == "accepted" { Telemetry.shared.record(.inviteAccepted) }
                 completedInvitationToken = token
                 completedInvitationOwner = owner
@@ -865,31 +883,24 @@ final class SocialStore {
                 if let kind = AnalyticsFailure(social: error) {
                     Telemetry.shared.failure(.inviteRedeem, kind: kind)
                 }
-                if case SocialError.signInRequired = error { record(error); invitationNeedsAttempt = true }
+                if case SocialError.signInRequired = error { record(error) }
                 return
             }
         }
-    }
-
-    func connectFriend(previewID: UUID) async {
-        guard pendingInvitation?.id == previewID, pendingInvitation?.sharesPassport == true,
-              canRetryInvitation, !isBusy else { return }
-        invitationNeedsAttempt = true
-        await resumeInvitation(allowWhileBusy: false, confirmation: previewID)
     }
 
     /// Retry only an unresolved request. The server makes a lost response safe:
     /// replay returns already_friends and cannot create a duplicate relationship.
     func acceptInvitation() async {
         invitationNeedsAttempt = pendingToken != nil
-        if isSignedIn, profile?.id != localOwnerID { await refresh() }
+        if isSignedIn, !hasLoadedProfile || profile?.id != localOwnerID { await refresh() }
         else { await resumeInvitation() }
     }
 
     private func finishUnavailableInvitation(_ message: String) {
         Telemetry.shared.failure(.inviteRedeem, kind: .unavailable)
         pendingToken = nil
-        pendingInvitation = nil
+        connectedFriend = nil
         invitationNeedsAttempt = false
         defaults.removeObject(forKey: Self.pendingInvitationKey)
         invitationMessage = message
@@ -901,9 +912,8 @@ final class SocialStore {
         openedInvitationWhileRestoring = false
         invitationOwner = nil
         pendingToken = nil
-        pendingInvitation = nil
+        connectedFriend = nil
         invitationNeedsAttempt = false
-        invitationConnected = false
         invitationMessage = nil
         completedInvitationToken = nil
         completedInvitationOwner = nil
@@ -1133,20 +1143,18 @@ final class SocialStore {
         // An unbound link saved on a previous run is never proof of consent.
         if let owner, pendingToken != nil {
             let directLink = openedInvitationWhileRestoring && resolvingSession
-            let approved = startedWithApple && !isSignedIn
-                ? acceptsInvitationOnSignIn
-                : invitationOwner == owner || directLink
-            if !approved { dismissInvitation() }
+            if startedWithApple && !isSignedIn {
+                if acceptsInvitationOnSignIn { invitationNeedsAttempt = true }
+                else { dismissInvitation() }
+            } else if invitationOwner != owner && !directLink {
+                dismissInvitation()
+            }
         }
         openedInvitationWhileRestoring = false
         if owner != nil || isBusy { acceptsInvitationOnSignIn = false }
         if let owner, pendingToken != nil, invitationOwner == nil {
             invitationOwner = owner
-            if let data = defaults.data(forKey: Self.pendingInvitationKey),
-               let saved = try? JSONDecoder().decode(SavedInvitation.self, from: data) {
-                let bound = SavedInvitation(url: saved.url, receivedAt: saved.receivedAt, owner: owner)
-                defaults.set(try? JSONEncoder().encode(bound), forKey: Self.pendingInvitationKey)
-            }
+            defaults.removeObject(forKey: Self.pendingInvitationKey)
         }
         if let owner {
             travel.activate(owner, transport: api)

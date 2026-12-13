@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
+import { runInNewContext } from "node:vm";
 import { createHandler } from "../worker/handler.js";
 
 const blobs = {};
@@ -37,8 +38,8 @@ test("message crawlers and browsers receive personal, escaped invitation metadat
   const response = await personal.fetch(new Request(url, { headers: { "user-agent": "facebookexternalhit/1.1", range: "bytes=0-1", "if-none-match": "*" } }));
   const html = await response.text();
   assert.equal(response.status, 200);
-  assert.match(html, /<meta property="og:title" content="Share cultures with Mira &amp; &lt;Jun&gt; &quot;Sun&quot; \$&amp;">/);
-  assert.match(html, /<h1>Share cultures with Mira/);
+  assert.match(html, /<meta property="og:title" content="Become friends with Mira &amp; &lt;Jun&gt; &quot;Sun&quot; \$&amp;">/);
+  assert.match(html, /<h1>Become friends with Mira/);
   assert.match(html, /Add Mira &amp; &lt;Jun&gt; &quot;Sun&quot; \$&amp; as a friend/);
   assert.doesNotMatch(html, /__INVITATION_|<Jun>/);
   assert.equal(response.headers.get("content-length"), String(Buffer.byteLength(html)));
@@ -64,13 +65,29 @@ test("unavailable or invalid names and lookup outages retain a usable friend inv
     const response = await fallback.fetch(new Request(`https://worldniche.app/invite/${token}`));
     assert.equal(response.status, 200);
     const html = await response.text();
-    assert.match(html, /<meta property="og:title" content="Share cultures with a friend">/);
+    assert.match(html, /<meta property="og:title" content="Become friends on WorldNiche">/);
     assert.match(html, /Open in WorldNiche/);
+    assert.match(html, /Opening this link in the app connects you as friends/);
     assert.match(html, /visited countries and exploration count/);
+    assert.match(html, /<meta property="og:description" content="Open in WorldNiche to become friends. New Passport invitations share visited countries and exploration totals\."/);
     assert.match(html, /Your reading history, notes and bookmarks stay private/);
     assert.doesNotMatch(html, /You choose whether to share the countries you explore/);
     assert.doesNotMatch(html, /__INVITATION_/);
   }
+});
+
+test("loading the invitation only prepares an explicit open action", async () => {
+  const script = await readFile(new URL("../../invite-site/invite.js", import.meta.url), "utf8");
+  const location = { pathname: `/invite/${token}` };
+  const window = { location };
+  const elements = { "open-app": { hidden: true }, "connection-note": { hidden: true }, eyebrow: {} };
+  const document = { getElementById: id => elements[id] };
+  runInNewContext(script, { window, document });
+  assert.equal(window.location, location);
+  assert.deepEqual(location, { pathname: `/invite/${token}` });
+  assert.equal(elements["open-app"].href, `worldniche://invite/${token}`);
+  assert.equal(elements["open-app"].hidden, false);
+  assert.equal(elements["connection-note"].hidden, false);
 });
 
 test("AASA is anonymous JSON without a redirect at both Apple paths", async () => {

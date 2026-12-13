@@ -332,8 +332,9 @@ actor SocialAPI {
         try await rpc("preview_invite", body: ["p_token": token])
     }
     struct AcceptResult: Decodable, Sendable { let status: String; let friendId: UUID? }
-    func acceptInvite(_ token: String) async throws -> AcceptResult {
-        try await rpc("accept_invite", body: ["p_token": token])
+    func acceptInvite(_ token: String, owner: UUID) async throws -> AcceptResult {
+        guard currentUserID() == owner else { throw SocialError.signInRequired }
+        return try await rpc("accept_invite", body: ["p_token": token])
     }
     func connectFriend(_ token: String, owner: UUID) async throws -> AcceptResult {
         guard currentUserID() == owner else { throw SocialError.signInRequired }

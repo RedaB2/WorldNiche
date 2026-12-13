@@ -83,7 +83,7 @@ struct AccountGate: View {
             Toggle("Continue with invitation", isOn: $social.acceptsInvitationOnSignIn)
                 .font(.headline)
                 .accessibilityIdentifier("accountAcceptInvitation")
-            Text("Older invitations connect automatically after sign-in and profile setup. Confirm new ones to share Passport countries and your exploration count.")
+            Text("You’ll connect automatically after sign-in and profile setup. New invitations share Passport countries and your exploration count.")
                 .font(.callout)
                 .accessibilityIdentifier("accountInvitationDisclosure")
             Button("Dismiss invitation") { social.dismissInvitation() }

@@ -99,11 +99,14 @@ struct FriendRow: View {
             ProfilePhotoAvatar(symbol: friend.avatar, displayName: friend.displayName, path: friend.avatarPath, size: 50)
             VStack(alignment: .leading, spacing: 5) {
                 Text(ProfileIdentity.displayName(for: friend.displayName)).font(.headline)
-                if let passport, passport.theirs != nil || !passport.received.isEmpty {
-                    Text(passport.theirs?.totals ?? passport.received.totals)
+                if let summary = passport?.theirs {
+                    PassportCounts(summary: summary, compact: true)
+                } else if let passport, !passport.received.isEmpty {
+                    Text(passport.received.totals)
                         .font(.subheadline).foregroundStyle(Palette.muted)
                 }
             }
+            .layoutPriority(1)
             Spacer(minLength: 0)
             if let passport {
                 let countries = passport.theirs?.places ?? passport.received.countries
@@ -131,10 +134,56 @@ private extension ConnectedPassport {
         countries.compactMap { CountryRepository.country(id: $0) }
             .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
     }
+}
 
-    var totals: String {
-        let count = countries.count
-        return (count == 1 ? "1 country" : "\(count) countries") + " · \(exploredCount) explored"
+private struct PassportCounts: View {
+    let summary: ConnectedPassport
+    var compact = false
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    var body: some View {
+        Group {
+            if compact {
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 12) { counts }.fixedSize()
+                    VStack(alignment: .leading, spacing: 4) { counts }
+                }
+                .font(.subheadline)
+                .foregroundStyle(Palette.muted)
+            } else {
+                let layout = typeSize.isAccessibilitySize
+                    ? AnyLayout(VStackLayout(spacing: 14))
+                    : AnyLayout(HStackLayout(spacing: 18))
+                layout { counts }
+                    .foregroundStyle(.white)
+            }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(summary.countries.count) visited, \(summary.exploredCount) explored")
+    }
+
+    @ViewBuilder private var counts: some View {
+        count(summary.countries.count, title: "Visited", symbol: "mappin.and.ellipse")
+        count(summary.exploredCount, title: "Explored", symbol: "globe.europe.africa")
+    }
+
+    @ViewBuilder private func count(_ value: Int, title: String, symbol: String) -> some View {
+        if compact {
+            HStack(spacing: 4) {
+                Image(systemName: symbol).foregroundStyle(Palette.pine)
+                Text("\(value) \(title)").monospacedDigit()
+            }
+        } else {
+            HStack(spacing: 9) {
+                Image(systemName: symbol)
+                    .font(.title2).foregroundStyle(PassportMap.gold)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(value, format: .number).scaledFont(size: 24, weight: .semibold, design: .serif)
+                    Text(title).font(.subheadline)
+                }
+            }
+            .frame(maxWidth: .infinity)
+        }
     }
 }
 
@@ -336,8 +385,7 @@ private struct FriendBooklet: View {
             PassportMap(countries: summary?.places ?? stamps.countries)
             Divider().overlay(PassportMap.gold.opacity(0.6))
             if let summary {
-                Text(summary.totals).scaledFont(size: 21, weight: .medium, design: .serif)
-                    .multilineTextAlignment(.center).foregroundStyle(.white)
+                PassportCounts(summary: summary)
                     .accessibilityIdentifier("sharedVisitTotals")
                 if summary.countries.isEmpty {
                     Text("No stamps yet").font(.subheadline).foregroundStyle(PassportMap.gold)
