@@ -279,7 +279,7 @@ struct VisitEditor: View {
             guard social.travel.photos.add(next, to: entry.id) else { failed = true; return }
             pendingPhotos.removeFirst()
         }
-        if original == nil, let next = social.travel.rankingInvitation(for: [entry.countryId]) {
+        if original == nil, let next = social.travel.beginRankingInvitation(for: [entry.countryId]) {
             invitation = next
         } else {
             dismiss()

@@ -284,7 +284,12 @@ final class TravelStore {
         return commit(next)
     }
 
+    // Keep this in memory only. Each sheet can release just its own invitation.
+    private var activeRankingInvitations = Set<UUID>()
+    var isChoosingRanking: Bool { !activeRankingInvitations.isEmpty }
+
     struct RankingInvitation {
+        fileprivate let id = UUID()
         let snapshot: RankingSnapshot
         let added: [String]
         var proposed: [String] { snapshot.ids + added }
@@ -292,12 +297,20 @@ final class TravelStore {
 
     /// Only a successful local addition can present this invitation. Restores,
     /// edits and already ranked return trips never interrupt the person.
-    func rankingInvitation(for countries: [String]) -> RankingInvitation? {
+    func beginRankingInvitation(for countries: [String]) -> RankingInvitation? {
         guard canRankCountries else { return nil }
         let snapshot = rankingSnapshot
         var seen = Set(snapshot.ids)
         let added = countries.filter { snapshot.countries.contains($0) && seen.insert($0).inserted }
-        return added.isEmpty ? nil : RankingInvitation(snapshot: snapshot, added: added)
+        guard !added.isEmpty else { return nil }
+        let invitation = RankingInvitation(snapshot: snapshot, added: added)
+        activeRankingInvitations.insert(invitation.id)
+        return invitation
+    }
+
+    func finishRankingInvitation(_ invitation: RankingInvitation) {
+        guard invitation.snapshot.workspace == workspaceID else { return }
+        activeRankingInvitations.remove(invitation.id)
     }
 
     var status: String? {
@@ -358,6 +371,7 @@ final class TravelStore {
     func suspend() {
         whereNextTask?.cancel()
         whereNextTask = nil
+        activeRankingInvitations.removeAll()
         photos.suspend()
         worker?.cancel()
         worker = nil

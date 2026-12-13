@@ -1279,9 +1279,27 @@ private final class CheckSuite {
         var trip = TravelVisit(countryId: "JP", year: 2025, month: 5, day: 8, durationDays: 12, rating: 5,
                                styles: ["Art", "private-freeform"], memory: "private-memory", city: "private-city")
         store.travel.save(trip)
+        let skipped = store.travel.beginRankingInvitation(for: ["JP"])!
+        let waiting = store.whereNextRefreshID
+        let checksBefore = requests("status").count
+        store.scheduleWhereNextRefresh()
+        await settle(store)
+        check(requests("status").count > checksBefore && requests("refresh").count == 1,
+              "An open ranking sheet checks consent without generating an interim shortlist")
+        store.travel.finishRankingInvitation(skipped)
+        check(store.whereNextRefreshID != waiting && store.travel.rankedCountryIDs.isEmpty,
+              "Skipping resumes automatic refresh with the saved visit and no ranking")
         store.travel.save(TravelVisit(countryId: "JP", rating: 3, styles: ["Art"]))
         store.travel.save(TravelVisit(countryId: "FR", rating: 2))
-        store.travel.rankCountries(["JP", "FR"])
+        let ranking = store.travel.beginRankingInvitation(for: ["FR", "JP"])!
+        check(store.travel.rankCountries(["JP", "FR"], replacing: ranking.snapshot),
+              "Save the final order before dismissing the ranking sheet")
+        store.scheduleWhereNextRefresh()
+        await settle(store)
+        check(store.whereNextRefreshID == waiting && requests("refresh").count == 1,
+              "Opening a batch invitation also defers refresh through ranking edits")
+        store.travel.finishRankingInvitation(ranking)
+        check(store.whereNextRefreshID != waiting, "Dismissal resumes refresh with the final ranking")
         await store.syncTravel()
         check(store.whereNextAIIDs.isEmpty, "A meaningful trip change invalidates the previous picks immediately")
         for id in ["IT", "MX", "ES"] {
@@ -1339,8 +1357,13 @@ private final class CheckSuite {
         check(!resumed.whereNextAIIDs.isEmpty && !otherDevice.whereNextAIEnabled,
               "New installations cannot inherit consent to send their own profile")
         let before = requests("refresh").count
+        otherDevice.travel.save(TravelVisit(countryId: "NZ"))
+        let onOtherDevice = otherDevice.travel.beginRankingInvitation(for: ["NZ"])!
         otherDevice.revokeWhereNextAI(workspace: otherDevice.travel.workspaceID)
+        check(otherDevice.whereNextRefreshID == .revoke(otherDevice.travel.workspaceID),
+              "An active ranking sheet cannot postpone revocation")
         await settle(otherDevice)
+        otherDevice.travel.finishRankingInvitation(onOtherDevice)
         resumed.scheduleWhereNextRefresh()
         await settle(resumed)
         check(!resumed.whereNextAIEnabled && resumed.whereNextAIIDs.isEmpty && requests("refresh").count == before,

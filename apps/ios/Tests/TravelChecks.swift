@@ -91,16 +91,21 @@ struct TravelChecks {
         phone.activate(owner, transport: server)
         await phone.synchronize()
         precondition(phone.save(lyon))
-        let first = phone.rankingInvitation(for: ["FR"])!
-        precondition(first.proposed == ["FR"] && phone.rankedCountryIDs.isEmpty)
+        let first = phone.beginRankingInvitation(for: ["FR"])!
+        precondition(first.proposed == ["FR"] && phone.rankedCountryIDs.isEmpty && phone.isChoosingRanking)
         precondition(phone.rankCountries(first.proposed, replacing: first.snapshot))
-        precondition(phone.save(paris) && phone.rankingInvitation(for: ["FR"]) == nil)
+        phone.finishRankingInvitation(first)
+        precondition(!phone.isChoosingRanking)
+        precondition(phone.save(paris) && phone.beginRankingInvitation(for: ["FR"]) == nil)
         let stale = phone.removal(ofCountry: "FR")
         precondition(phone.save(nice) && phone.save(kyoto))
         precondition(!phone.delete(stale) && phone.visits.count == 4)
-        let second = phone.rankingInvitation(for: ["JP", "JP", "FR", "IT"])!
-        precondition(second.proposed == ["FR", "JP"] && phone.rankedCountryIDs == ["FR"])
+        let second = phone.beginRankingInvitation(for: ["JP", "JP", "FR", "IT"])!
+        phone.finishRankingInvitation(first)
+        precondition(phone.isChoosingRanking && second.proposed == ["FR", "JP"] && phone.rankedCountryIDs == ["FR"])
         precondition(phone.rankCountries(second.proposed, replacing: second.snapshot))
+        phone.finishRankingInvitation(second)
+        precondition(!phone.isChoosingRanking)
         let changed = phone.removal(ofCountry: "FR", year: 2025)
         var edited = paris
         edited.memory = "New details"
@@ -137,6 +142,17 @@ struct TravelChecks {
         precondition(duo.visits == [kyoto] && duo.rankedCountryIDs == ["JP"])
         precondition(!phone.delete(phone.removal(ofCountry: "FR")))
         precondition(!phone.hasPendingChanges && !duo.hasConflicts)
+        precondition(phone.save(TravelVisit(countryId: "IT")))
+        let old = phone.beginRankingInvitation(for: ["IT"])!
+        phone.suspend()
+        precondition(!phone.isChoosingRanking)
+        phone.activate(UUID())
+        precondition(phone.save(TravelVisit(countryId: "IT")))
+        let current = phone.beginRankingInvitation(for: ["IT"])!
+        phone.finishRankingInvitation(old)
+        precondition(phone.isChoosingRanking)
+        phone.finishRankingInvitation(current)
+        precondition(!phone.isChoosingRanking && phone.rankedCountryIDs.isEmpty)
     }
 
     private static func checkRankingConflictWithPendingDeletes(in root: URL) async {

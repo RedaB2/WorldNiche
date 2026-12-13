@@ -311,7 +311,7 @@ struct PhotoCountryReview: View {
             Button {
                 let additions = session.hints.map(\.id).filter { session.chosen.contains($0) && session.originals[$0] == nil }
                 guard !social.deletionPending, session.confirm(travel) else { return }
-                if let next = travel.rankingInvitation(for: additions) { invitation = next }
+                if let next = travel.beginRankingInvitation(for: additions) { invitation = next }
                 else { finish() }
             } label: {
                 Label(confirmationTitle, systemImage: "checkmark")

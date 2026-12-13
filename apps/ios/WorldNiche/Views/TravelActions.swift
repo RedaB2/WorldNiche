@@ -115,12 +115,17 @@ struct RankNewCountries: View {
     @State private var order: [String]
     @State private var failed = false
     private let invitation: TravelStore.RankingInvitation
-    private let finish: () -> Void
+    private let onFinish: () -> Void
 
     init(_ invitation: TravelStore.RankingInvitation, finish: @escaping () -> Void) {
         self.invitation = invitation
-        self.finish = finish
+        self.onFinish = finish
         _order = State(initialValue: invitation.proposed)
+    }
+
+    private func finish() {
+        social.travel.finishRankingInvitation(invitation)
+        onFinish()
     }
 
     private var headline: String {
@@ -209,6 +214,7 @@ struct RankNewCountries: View {
             } message: { Text(social.travel.errorMessage ?? "Your visit was saved. Rank your countries in Journal.") }
         }
         .interactiveDismissDisabled()
+        .onDisappear { social.travel.finishRankingInvitation(invitation) }
         .privacySensitive()
     }
 }
