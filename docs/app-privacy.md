@@ -44,7 +44,7 @@ WorldNiche never saves or transmits the coordinates. Local reminder data include
 
 ### Where next?
 
-General OpenAI picks use the public country catalog by default. On-device personalization does not grant permission to send travel information to OpenAI. Following [Apple guideline 5.1.2(i)](https://developer.apple.com/app-store/review/guidelines/#data-use-and-sharing), the app discloses the recipient and asks separately before sending [personalized requests](where-next.md#privacy-and-refresh). Automatic profile checks also have their own permission.
+General OpenAI picks use the public country catalog by default. An existing style or ranking alone grants no permission to send travel information to OpenAI. Following [Apple guideline 5.1.2(i)](https://developer.apple.com/app-store/review/guidelines/#data-use-and-sharing), the app discloses the recipient and asks separately before sending [personalized requests](where-next.md#privacy-and-refresh). Automatic profile checks also have their own permission.
 
 The manifest adds [Product Personalization](https://developer.apple.com/documentation/technotes/tn3184-adding-data-collection-details-to-your-privacy-manifest) to four linked categories. None is used for tracking.
 
@@ -52,7 +52,7 @@ The manifest adds [Product Personalization](https://developer.apple.com/document
 | --- | --- |
 | User ID | WorldNiche associates permission, usage limits and cached picks with the account. OpenAI receives no account, session or device ID. |
 | Coarse Location | Confirmed countries from visits, including those added from Photos, can influence the eligible country list. Recorded cities, photo coordinates and reminder locations stay out of recommendations. |
-| Other User Content | Travel style choices, interests, budget tier, rankings, repeat visits, rounded ratings and trip highlights can influence picks. Private notes, photos and exact dates stay out. |
+| Other User Content | Travel style choices, interests, budget tier, the full ordered list of ranked countries, repeat visits, rounded ratings and trip highlights can influence picks. Private notes, photos and exact dates stay out. |
 | Product Interaction | Likes and passes can influence ranking and exclusions. Daily quiz answers and friends’ stamps stay out. |
 
 Personal picks expire after seven days. Withdrawal clears them locally and at the service when connected. Another offline device may retain picks until reconnection or expiry. Attempts count toward a 24-hour limit even after deletion removes the account association. The provider request uses `store: false`. [OpenAI’s data controls](https://developers.openai.com/api/docs/guides/your-data) describe default abuse monitoring retention of up to 30 days and limited exceptions.

@@ -10,7 +10,7 @@ Sign in with Apple, then log two countries in Passport and rank them in Journal.
 
 The production ledger has all 18 migrations through `20261213000100`. The existing daily retention job covers [Where next?](where-next.md) cache expiry and Passport link expiry. [Friend Passports](travel.md#friend-passports) keep reading history private on all clients. Share selected stamps with one friend or create a local image. [Public links](passport-sharing.md#separate-rollout) remain disabled pending log redaction and authorization.
 
-For discovery, spin once before setting a style. General picks use a shared catalog. Choose **Travel style → Personalize with OpenAI → Allow OpenAI and save** to test the personal shortlist. A personal result says **Picked with OpenAI**. The presence of the Edge Function alone does not confirm generation.
+For discovery, try **Explore → Use my rankings → Allow**. With an empty Passport, try **Travel style → Personalize → Allow** instead. Look for **Your picks are ready** before spinning. Deploy the [compatible Where next Edge update](where-next.md#before-any-authorized-activation) before distributing a build that sends the full ranking. Until then the shared collection remains available.
 
 ## Earlier releases
 

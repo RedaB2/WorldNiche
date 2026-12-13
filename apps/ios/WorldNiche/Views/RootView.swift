@@ -131,16 +131,24 @@ struct ExploreView: View {
     @State private var suggestions = false
     @State private var deck = DiscoveryDeck()
     @State private var match: PlaceSuggestion?
-    @State private var pickSource: String?
+    @State private var personalMatch = false
     @State private var signals: [String: ReviewSignal] = [:]
-    @State private var requestedFeedback: Bool?
+    private enum PersonalRequest: String, Identifiable {
+        case rankings, like, pass
+        var id: String { rawValue }
+    }
+    @State private var personalRequest: PersonalRequest?
     @State private var failedToSave = false
     @State private var exhausted = false
     @State private var lastOption = false
     @State private var seed = Int.random(in: 1...1_000_000)
 
-    private var preferences: SuggestionPreferences? {
+    private var savedStyle: SuggestionPreferences? {
         SuggestionPreferences.read(social.travel.suggestionSettings)
+    }
+
+    private var preferences: SuggestionPreferences? {
+        social.whereNextAIEnabled ? savedStyle : nil
     }
 
     private var reviewOwner: UUID? {
@@ -216,20 +224,23 @@ struct ExploreView: View {
                     .id(social.travel.owner)
             }
             .sheet(isPresented: $suggestions) {
-                SuggestionSettingsView(current: preferences, workspace: social.travel.workspaceID) {
+                SuggestionSettingsView(current: savedStyle, workspace: social.travel.workspaceID) {
                     clearMatch()
                     deck = DiscoveryDeck()
                 }
             }
             .onChange(of: social.travel.workspaceID) {
                 suggestions = false
-                requestedFeedback = nil
+                personalRequest = nil
                 deck = DiscoveryDeck()
                 clearMatch()
                 selected = CountryRepository.country(id: "MA") ?? CountryRepository.countries[0]
             }
             .onChange(of: social.whereNextAIEnabled) { _, enabled in
-                if !enabled && preferences != nil { clearMatch() }
+                if !enabled && personalMatch { clearMatch(); deck = DiscoveryDeck() }
+            }
+            .onChange(of: social.travel.rankedCountryIDs) {
+                if social.whereNextAIEnabled { clearMatch(); deck = DiscoveryDeck() }
             }
             .onChange(of: social.travel.visits) {
                 if let match, preferences != nil, lastOption || social.travel.visits.contains(where: { $0.countryId == match.id }) {
@@ -243,22 +254,32 @@ struct ExploreView: View {
                       !Task.isCancelled, reviewOwner == owner else { return }
                 signals = fresh
             }
-            .alert("Personalize on this device?", isPresented: Binding(
-                get: { requestedFeedback != nil }, set: { if !$0 { requestedFeedback = nil } }
-            ), presenting: requestedFeedback) { liked in
-                Button("Personalize") { respond(liked, settings: SuggestionPreferences()) }
-                Button("Cancel", role: .cancel) {}
-            } message: { _ in
-                Text("Use your feedback, visits, rankings, ratings and trip styles on this device. Nothing is sent to OpenAI.")
+            .sheet(item: $personalRequest) { request in
+                let workspace = social.travel.workspaceID
+                PersonalPicksPermission {
+                    personalRequest = nil
+                    guard workspace == social.travel.workspaceID else { return }
+                    let settings = savedStyle ?? SuggestionPreferences()
+                    if request == .rankings {
+                        guard social.saveWhereNext(settings, workspace: workspace, grantAI: true) else {
+                            failedToSave = true
+                            return
+                        }
+                        clearMatch()
+                        deck = DiscoveryDeck()
+                    } else {
+                        respond(request == .like, settings: settings, grantAI: true)
+                    }
+                }
             }
-            .alert("Couldn’t save feedback on this device.", isPresented: $failedToSave) {
+            .alert("Couldn’t save your preferences.", isPresented: $failedToSave) {
                 Button("OK", role: .cancel) {}
             }
             .alert("No new places left", isPresented: $exhausted) {
                 Button("Travel style") { suggestions = true }
                 Button("Close", role: .cancel) {}
             } message: {
-                Text("You’ve visited or passed on every country. Clear feedback in Travel style or explore the globe by hand.")
+                Text("There are no more matches in this collection. Clear feedback in Travel style or explore the globe by hand.")
             }
         }
     }
@@ -335,20 +356,19 @@ struct ExploreView: View {
                 .sensoryFeedback(.impact(weight: .light), trigger: spinToken)
                 if match != nil && !isSpinning { reaction(like: true) }
             }
-            if let warning = social.whereNextAIStatus, !social.whereNextAIEnabled, preferences != nil {
-                Text(warning)
+            if !isSpinning, !social.whereNextAIEnabled, !social.travel.rankedCountryIDs.isEmpty {
+                Button.haptic("Use my rankings", systemImage: "list.number") { personalRequest = .rankings }
+                    .font(.subheadline.weight(.semibold)).frame(minHeight: 44)
+                    .accessibilityIdentifier("useRankings")
+            }
+            if match == nil || !social.whereNextAIEnabled, let status = social.whereNextAIStatus {
+                Text(status)
                     .font(.caption).foregroundStyle(Palette.muted).multilineTextAlignment(.center)
                     .accessibilityIdentifier("personalPicksNotice")
             }
-            if let match, !isSpinning {
-                if let pickSource {
-                    Text(pickSource)
-                        .font(.caption).foregroundStyle(Palette.muted)
-                        .accessibilityIdentifier("pickSource")
-                }
-                if let settings = preferences, !settings.interests.isEmpty, SuggestionCompanion.available {
-                    StoryPicker(country: match.country, settings: settings).id(match.id)
-                }
+            if let match, !isSpinning, let settings = preferences,
+               !settings.interests.isEmpty, SuggestionCompanion.available {
+                StoryPicker(country: match.country, settings: settings).id(match.id)
             }
         }
         .task(id: spinToken) {
@@ -363,7 +383,7 @@ struct ExploreView: View {
         let liked = like && preferences?.feedback[selected.id] == true
         return Button.haptic {
             if let settings = preferences { respond(like, settings: settings) }
-            else { requestedFeedback = like }
+            else { personalRequest = like ? .like : .pass }
         } label: {
             Image(systemName: like ? (liked ? "heart.fill" : "heart") : "hand.thumbsdown")
                 .font(.title3)
@@ -375,11 +395,11 @@ struct ExploreView: View {
         .accessibilityIdentifier(like ? "likePick" : "passPick")
     }
 
-    private func respond(_ like: Bool, settings: SuggestionPreferences) {
+    private func respond(_ like: Bool, settings: SuggestionPreferences, grantAI: Bool = false) {
         guard let match else { return }
         var next = settings
         next.feedback[match.id] = like && settings.feedback[match.id] == true ? nil : like
-        guard social.saveWhereNext(next, ai: social.whereNextAIEnabled, workspace: social.travel.workspaceID) else {
+        guard social.saveWhereNext(next, workspace: social.travel.workspaceID, grantAI: grantAI) else {
             failedToSave = true
             return
         }
@@ -388,12 +408,9 @@ struct ExploreView: View {
 
     private func spin() {
         guard !isSpinning else { return }
-        let settings = preferences
-        let useDiscovery = settings == nil || social.whereNextAIEnabled
-        let shortlist = settings != nil && social.whereNextAIEnabled ? social.whereNextAIIDs : []
-        let ranked = TravelSuggestions.ranked(preferences: settings, visits: social.travel.visits,
-            personalOrder: social.travel.rankedCountryIDs, evidence: signals, modelIDs: shortlist,
-            useDiscovery: useDiscovery, seed: seed)
+        let personal = social.whereNextAIIDs
+        let ranked = TravelSuggestions.picks(preferences: preferences, visits: social.travel.visits,
+                                              evidence: signals, modelIDs: personal, seed: seed)
         guard let pick = deck.draw(from: ranked, excluding: selected.id) else {
             clearMatch()
             exhausted = true
@@ -401,14 +418,7 @@ struct ExploreView: View {
         }
         Telemetry.shared.record(.globeSpun)
         lastOption = ranked.count == 1
-        if shortlist.contains(pick.id) {
-            pickSource = social.whereNextAIPickLabel
-        } else if useDiscovery {
-            pickSource = TravelSuggestions.discoveryIDs(seed: seed).contains(pick.id)
-                ? "AI-curated collection" : "On-device pick"
-        } else {
-            pickSource = nil
-        }
+        personalMatch = personal.contains(pick.id)
         match = pick
         isSpinning = true
         selected = pick.country
@@ -416,8 +426,8 @@ struct ExploreView: View {
     }
 
     private func clearMatch() {
+        personalMatch = false
         match = nil
-        pickSource = nil
         lastOption = false
         isSpinning = false
     }

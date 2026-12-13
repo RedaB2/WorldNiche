@@ -99,7 +99,7 @@ enum SocialUITestFixture {
             _ = seed.save(TravelVisit(countryId: "JP", year: 2024, styles: ["Cities"], city: "Osaka"))
             _ = seed.save(TravelVisit(countryId: "GR"))
         }
-        if ["travel", "gate-guest", "gate-offline", "gate-expired", "gate-revoked"].contains(mode) {
+        if ["travel", "where-next-ranked", "gate-guest", "gate-offline", "gate-expired", "gate-revoked"].contains(mode) {
             let seed = TravelStore(defaults: defaults)
             seed.activate(signedOut ? nil : owner)
             seedTravel(seed)
@@ -304,7 +304,7 @@ private final class SocialUIResponses: @unchecked Sendable {
         let value: Any
         var delay: TimeInterval = 0
         switch request.url?.path {
-        case "/functions/v1/where-next" where mode == "where-next":
+        case "/functions/v1/where-next" where mode == "where-next" || mode == "where-next-ranked":
             guard body["owner"] as? String == currentOwner.uuidString else { return (403, Data(), 0) }
             let action = body["action"] as? String
             switch action {
@@ -325,7 +325,11 @@ private final class SocialUIResponses: @unchecked Sendable {
             if action == "refresh" {
                 guard whereNextEnabled, let profile = body["profile"] as? [String: Any] else { return (409, Data(), 0) }
                 let excluded = Set(profile["visited"] as? [String] ?? []).union(profile["passes"] as? [String] ?? [])
-                reply["countries"] = ["SI", "PT", "GE", "VN", "CO", "AT", "KR", "CR"].filter { !excluded.contains($0) }
+                guard let ranking = profile["ranking"] as? [String] else { return (400, Data(), 0) }
+                let picks = ranking.first == "JP"
+                    ? ["KR", "PT", "GE", "VN", "CO", "AT", "SI", "CR"]
+                    : ["SI", "PT", "GE", "VN", "CO", "AT", "KR", "CR"]
+                reply["countries"] = picks.filter { !excluded.contains($0) }
                 reply["expiresAt"] = Int(Date().timeIntervalSince1970) + 3600
             }
             value = reply

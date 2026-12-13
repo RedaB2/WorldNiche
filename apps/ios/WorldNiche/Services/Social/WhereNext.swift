@@ -19,8 +19,7 @@ private struct WhereNextProfile: Encodable {
     let passes: [String]
     let visited: [String]
     let visits: [Summary]
-    let favorites: [String]
-    let bottom: [String]
+    let ranking: [String]
 
     private static let catalog = Set(CountryRepository.countries.map(\.id))
     var eligible: Set<String> { Self.catalog.subtracting(visited).subtracting(passes) }
@@ -37,9 +36,11 @@ private struct WhereNextProfile: Encodable {
         let feedback = preferences.feedback.filter { Self.catalog.contains($0.key) && groups[$0.key] == nil }
         likes = Array(feedback.filter(\.value).keys.sorted().prefix(12))
         passes = feedback.filter { !$0.value }.keys.sorted()
-        let ranked = travel.rankedCountryIDs
-        favorites = Array(ranked.prefix(min(3, (ranked.count + 1) / 2)))
-        bottom = Array(ranked.reversed().prefix(min(3, ranked.count / 2)))
+        // Preserve every explicit position, including changes in the middle.
+        // Only the more detailed visit summaries are sampled.
+        ranking = travel.rankedCountryIDs
+        let favorites = Array(ranking.prefix(min(3, (ranking.count + 1) / 2)))
+        let bottom = Array(ranking.reversed().prefix(min(3, ranking.count / 2)))
         let remaining = Set(visited).subtracting(favorites).subtracting(bottom)
         let repeats = remaining.filter { (groups[$0]?.count ?? 0) > 1 }
         let priority = favorites + bottom + repeats.sorted() + remaining.subtracting(repeats).sorted()
@@ -125,28 +126,17 @@ extension SocialStore {
         return cache.countries
     }
 
-    var whereNextAIPickLabel: String {
-        #if DEBUG && targetEnvironment(simulator)
-        if SocialUITestFixture.isActive { return "Simulated AI pick" }
-        #endif
-        return "Picked with OpenAI"
-    }
-
     var whereNextAIStatus: String? {
         guard whereNextOwner != nil else { return nil }
-        if whereNextSession.running == .enable(travel.workspaceID) { return "Connecting…" }
+        if whereNextSession.running == .enable(travel.workspaceID) { return "Finding your picks…" }
         if let account = travel.whereNextAccount, account.version == nil {
-            return "Off here. Waiting to clear online picks."
+            return "Personal picks will turn off across devices when you reconnect."
         }
-        if !whereNextAIIDs.isEmpty {
-            #if DEBUG && targetEnvironment(simulator)
-            if SocialUITestFixture.isActive { return "Simulated AI picks" }
-            #endif
-            return "AI picks ready"
-        }
+        if !whereNextAIIDs.isEmpty { return "Your picks are ready" }
         if let notice = whereNextSession.notice, notice.workspace == travel.workspaceID { return notice.message }
         guard whereNextAIEnabled else { return nil }
-        return whereNextSession.running == whereNextRefreshID ? "Updating picks…" : "Using the built-in collection"
+        if case .check(_, _, .some) = whereNextSession.running { return "Finding your picks…" }
+        return nil
     }
 
     // Compare only the disclosed fields. A spin, a private note or a new photo
@@ -158,18 +148,17 @@ extension SocialStore {
     }
 
     @discardableResult
-    func saveWhereNext(_ preferences: SuggestionPreferences?, ai: Bool, workspace: UUID,
+    func saveWhereNext(_ preferences: SuggestionPreferences?, workspace: UUID,
                        grantAI: Bool = false) -> Bool {
         guard whereNextOwner != nil, workspace == travel.workspaceID else { return false }
         let data = preferences.flatMap { try? JSONEncoder().encode($0) }
         guard preferences == nil || SuggestionPreferences.read(data) != nil else { return false }
-        if (!ai || preferences == nil) && whereNextAIEnabled {
-            return queueWhereNextRevocation(settings: data)
-        }
+        if preferences == nil && whereNextAIEnabled { return queueWhereNextRevocation(settings: nil) }
+        guard preferences == nil || grantAI || whereNextAIEnabled else { return false }
         let previous = whereNextRefreshID
         guard travel.setSuggestionSettings(data, account: travel.whereNextAccount) else { return false }
-        if preferences == nil || !ai { whereNextSession.notice = nil }
-        if grantAI && ai && preferences != nil && !whereNextAIEnabled {
+        if preferences == nil { whereNextSession.notice = nil }
+        if grantAI && preferences != nil && !whereNextAIEnabled {
             startWhereNext(.enable(workspace))
         } else if previous != whereNextRefreshID {
             scheduleWhereNextRefresh()
@@ -237,8 +226,8 @@ extension SocialStore {
             } catch {
                 guard !Task.isCancelled, workspace == travel.workspaceID, whereNextOwner == owner else { return }
                 let message = work == .enable(workspace)
-                    ? "Personal AI picks are unavailable. Your style is saved on this device."
-                    : "Personal picks couldn’t refresh. The collection is still available."
+                    ? "Connect to turn on personal picks."
+                    : "Showing the shared collection for now."
                 whereNextSession.notice = (workspace, message)
             }
         }

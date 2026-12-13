@@ -26,12 +26,15 @@ test('2.0 separates account sync, photo confirmation and each sharing choice', (
 test('general OpenAI discovery and consent for personal picks are distinct', () => {
   const section = privacy.match(/<section id="where-next"[^>]*>([\s\S]*?)<\/section>/)?.[1] ?? '';
   assert.match(section, /By default, OpenAI .*only the public country catalog/);
-  assert.match(section, /Only after you choose <strong>Allow OpenAI and save/);
-  assert.match(section, /visited and ranked countries, repeat visits, rounded ratings/);
+  assert.match(section, /offline and if you decline personal picks/);
+  assert.match(section, /Use my rankings/);
+  assert.match(section, /Only after you choose <strong>Allow<\/strong>/);
+  assert.doesNotMatch(section, /personalize suggestions on your device/);
+  assert.match(section, /visited countries, your full country ranking in order, repeat visits, rounded ratings/);
   assert.match(section, /exclude names, account and device IDs, cities, dates, coordinates, notes, photos/);
   assert.match(section, /Picks expire after seven days/);
   assert.match(section, /up to 30 days, longer in limited cases/);
-  assert.match(section, /Turn off personal AI picks for my account/);
+  assert.match(section, /Turn off personal picks for my account/);
   assert.match(section, /Online picks clear when the change syncs/);
   assert.doesNotMatch(privacy, /is used only to moderate/);
 });
