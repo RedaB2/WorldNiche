@@ -69,7 +69,6 @@ struct TravelJournalView: View {
             .sheet(isPresented: $logging) { VisitEditor() }
             .sheet(isPresented: $conflicts) { TravelConflictsView() }
             .sheet(isPresented: $friends) { FriendsPostcardsView() }
-            .task { await social.syncTravel() }
         }
     }
 

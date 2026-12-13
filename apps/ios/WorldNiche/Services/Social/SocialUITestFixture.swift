@@ -388,6 +388,7 @@ private final class SocialUIResponses: @unchecked Sendable {
             if action == "fetch" { page["content"] = travelContent[id] }
             value = page
         case "/rest/v1/rpc/sync_travel_visits":
+            if mode == "legacy-travel" { return (404, Data(#"{"code":"PGRST202"}"#.utf8), 0.5) }
             if mode.hasPrefix("ranking") { return rankingPage(body) }
             var receipts = [[String: Any]]()
             for var row in body["p_changes"] as? [[String: Any]] ?? [] {

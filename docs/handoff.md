@@ -2,7 +2,15 @@
 
 **Source of truth:** [RedaB2/WorldNiche](https://github.com/RedaB2/WorldNiche), branch `main`. No access to the original chat is needed to work on the code. Deploying needs the owner's access to the relevant service.
 
-## Current release
+## World Niche 2.0
+
+**2.0 (20)** is the internal TestFlight candidate. The [App Store](https://apps.apple.com/app/id6824807927) remains on [1.1.1 (19)](https://github.com/RedaB2/WorldNiche/releases/tag/v1.1.1). There is no 2.0 App Store submission.
+
+Sign in with Apple, then log two countries in Passport and rank them in Journal. Use test entries only. Pending edits stay on the device and can sync later. Analytics collection stays off.
+
+Until the [five ordered migrations](travel.md#local-setup) are live, defer guest import and test travel locally. Cloud travel sync, confirming visits from Photos, reviews, postcards and post-visit reminders need that rollout. Accounts without a friend profile may see “Profile unavailable” after sign-in. Name and photo edits that leave sharing unchanged are blocked on the older service to protect the existing sharing choice.
+
+## Earlier releases
 
 **1.1 (16) is submitted for automatic release after approval.** Apple returned **Waiting for Review** on November 24 at 8:08 p.m. Pacific. The daily quiz, reminder worker and scheduler are live on the production backend. [Submission record](app-store-readiness.md#november-24-2026-submission) · [Release source](https://github.com/RedaB2/WorldNiche/releases/tag/v1.1.0)
 
