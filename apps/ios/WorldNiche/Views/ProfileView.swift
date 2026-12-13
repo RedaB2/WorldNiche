@@ -877,7 +877,7 @@ struct ProfilePrivacyView: View {
                 Label("Your Journal and Passport start private.", systemImage: "lock")
                 Text("Visits, rankings, photos, notes, bookmarks and reading dates sync to your account. Changes made offline need to sync before they’re available on another device.")
                 DisclosureGroup("Importing an older Journal") {
-                    Text("Only import your own entries. Visits, rankings and visit photos queue for private sync. The backup, imported notes, bookmarks and reading history stay on this device. Saving a new edit syncs the change.")
+                    Text("Only import your own entries. Visits, rankings and photos sync to your account. Connected friends see imported country stamps. The backup, imported notes, bookmarks and reading history stay on this device. Saving a new edit syncs the change.")
                 }
             }
             Section {

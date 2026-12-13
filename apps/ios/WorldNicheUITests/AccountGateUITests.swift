@@ -141,8 +141,12 @@ final class AccountGateUITests: XCTestCase {
         XCTAssertTrue(app.buttons["guestImportLater"].exists)
         capture("Choose whether to import this device’s journal", app)
         add.tap()
-        let confirm = app.alerts.buttons["Import privately"]
+        let confirm = app.alerts.buttons["Import journal"]
         XCTAssertTrue(confirm.waitForExistence(timeout: 5))
+        let disclosure = app.alerts.staticTexts.matching(NSPredicate(
+            format: "label CONTAINS %@", "Connected friends see imported country stamps after sync."
+        ))
+        XCTAssertTrue(disclosure.firstMatch.exists)
         confirm.tap()
         assertPassport(7, in: app)
         XCTAssertEqual(app.staticTexts["passportCountries"].label, "6")
@@ -162,7 +166,7 @@ final class AccountGateUITests: XCTestCase {
         let retry = launch("gate-resume")
         assertPassport(0, in: retry)
         requestImportFromSettings(retry)
-        tap(retry.alerts.buttons["Import privately"])
+        tap(retry.alerts.buttons["Import journal"])
         tap(retry.navigationBars["Settings"].buttons["Done"])
         assertPassport(7, in: retry)
         retry.terminate()
@@ -182,7 +186,7 @@ final class AccountGateUITests: XCTestCase {
         let app = launch("gate-guest")
         signIn(app)
         tap(app.buttons["guestImport"])
-        tap(app.alerts.buttons["Import privately"])
+        tap(app.alerts.buttons["Import journal"])
         assertPassport(7, in: app)
         openSettings(app)
         tap(app.buttons["signOut"])
@@ -347,7 +351,7 @@ final class AccountGateUITests: XCTestCase {
         XCTAssertTrue(add.waitForExistence(timeout: 6))
         reveal(add, in: app)
         add.tap()
-        XCTAssertTrue(app.alerts.buttons["Import privately"].waitForExistence(timeout: 6))
+        XCTAssertTrue(app.alerts.buttons["Import journal"].waitForExistence(timeout: 6))
     }
 
     @MainActor private func reveal(_ element: XCUIElement, in app: XCUIApplication) {

@@ -66,6 +66,9 @@ test("unavailable or invalid names and lookup outages retain a usable friend inv
     const html = await response.text();
     assert.match(html, /<meta property="og:title" content="Share cultures with a friend">/);
     assert.match(html, /Open in WorldNiche/);
+    assert.match(html, /visited countries and exploration count/);
+    assert.match(html, /Your reading history, notes and bookmarks stay private/);
+    assert.doesNotMatch(html, /You choose whether to share the countries you explore/);
     assert.doesNotMatch(html, /__INVITATION_/);
   }
 });
