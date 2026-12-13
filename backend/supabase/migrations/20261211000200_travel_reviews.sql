@@ -41,6 +41,27 @@ alter table wn_private.travel_reviews enable row level security;
 alter table wn_private.travel_review_reports enable row level security;
 revoke all on wn_private.travel_reviews,wn_private.travel_review_reports from public,anon,authenticated,service_role;
 
+-- Review actions identify a contribution by revision. Keep the account pair
+-- private while applying the same bidirectional block to social features.
+create table wn_private.travel_review_blocks (
+  blocker uuid references public.wn_profiles(id) on delete cascade,
+  blocked uuid references public.wn_profiles(id) on delete cascade,
+  created_at timestamptz not null default now(),
+  primary key (blocker,blocked),
+  check (blocker <> blocked)
+);
+create index travel_review_blocks_subject on wn_private.travel_review_blocks(blocked);
+alter table wn_private.travel_review_blocks enable row level security;
+revoke all on wn_private.travel_review_blocks from public,anon,authenticated,service_role;
+
+create or replace function wn_private.are_blocked(a uuid,b uuid) returns boolean
+language sql stable security definer set search_path='' as $$
+  select exists(select from public.wn_blocks where (blocker=a and blocked=b) or (blocker=b and blocked=a))
+      or exists(select from wn_private.travel_review_blocks where (blocker=a and blocked=b) or (blocker=b and blocked=a))
+$$;
+-- Friendship policies use are_friends. Only server functions need this lookup.
+revoke all on function wn_private.are_blocked(uuid,uuid) from public,anon,authenticated;
+
 -- Editing a private visit must never rewrite a public review. Remove the review
 -- entirely if the linked trip is deleted or moves to a different country.
 create function wn_private.unlink_travel_review() returns trigger
@@ -171,21 +192,29 @@ begin
   -- Follow the same account-before-content lock order as publication and quotas.
   perform pg_advisory_xact_lock(hashtextextended(u::text,0));
   select * into r from wn_private.travel_reviews where revision=p_revision and owner_id<>u and not hidden for update;
-  if not found or wn_private.are_blocked(u,r.owner_id) or wn_private.community_restricted(u)
+  if not found then raise exception 'Review unavailable.' using errcode='42501'; end if;
+  if p_action in ('block','report_block') then
+    -- Take the same pair lock as invitation redemption before either foreign key check.
+    perform pg_advisory_xact_lock(hashtextextended(least(u,r.owner_id)::text||greatest(u,r.owner_id)::text,1));
+  end if;
+  if wn_private.are_blocked(u,r.owner_id) or wn_private.community_restricted(u)
     or wn_private.community_restricted(r.owner_id)
     or not exists (select 1 from public.wn_profiles where id=r.owner_id and deleting_at is null) then
     raise exception 'Review unavailable.' using errcode='42501';
   end if;
-  if p_action='block' then
-    return wn_private.block_user(r.owner_id);
-  elsif p_action in ('report','report_block') then
+  if p_action in ('report','report_block') then
     perform wn_private.consume_rate(u,'report',10,interval '1 day');
     insert into wn_private.travel_review_reports(reporter,subject,revision,reason,snapshot)
       values(u,r.owner_id,r.revision,p_reason,wn_private.review_json(r)) on conflict do nothing;
     if (select count(*) from wn_private.travel_review_reports where revision=r.revision and resolved_at is null)>=3 then
       update wn_private.travel_reviews set hidden=true where revision=r.revision;
     end if;
-    if p_action='report_block' then return wn_private.block_user(r.owner_id); end if;
+    if p_action='report' then return '{"ok":true}'; end if;
+  end if;
+  if p_action in ('block','report_block') then
+    perform wn_private.consume_rate(u,'block',100,interval '1 day');
+    insert into wn_private.travel_review_blocks(blocker,blocked) values(u,r.owner_id) on conflict do nothing;
+    delete from public.wn_friendships where user_low=least(u,r.owner_id) and user_high=greatest(u,r.owner_id);
     return '{"ok":true}';
   end if;
   raise exception 'Unknown action.' using errcode='22023';
@@ -236,6 +265,12 @@ alter function wn_private.export_my_data() rename to export_before_reviews;
 revoke all on function wn_private.export_before_reviews() from public,anon,authenticated;
 create function wn_private.export_my_data() returns jsonb language sql security definer set search_path='' as $$
   select wn_private.export_before_reviews() || jsonb_build_object(
+    -- Export the reporter's input and status. Profile snapshots stay with moderators.
+    'reports',coalesce((select jsonb_agg(jsonb_build_object('id',t.id,'reason',t.reason,'details',t.details,
+      'created_at',t.created_at,'status',t.status,'resolved_at',t.resolved_at))
+      from wn_private.reports t where reporter_id=wn_private.require_user()),'[]'),
+    'travel_review_blocks',coalesce((select jsonb_agg(jsonb_build_object('created_at',b.created_at))
+      from wn_private.travel_review_blocks b where blocker=wn_private.require_user()),'[]'),
     'travel_reviews',coalesce((select jsonb_agg(to_jsonb(r)-'owner_id') from wn_private.travel_reviews r
       where owner_id=wn_private.require_user()),'[]'),
     'travel_review_reports',coalesce((select jsonb_agg(to_jsonb(t)-'subject'-'reporter'-'snapshot') from wn_private.travel_review_reports t

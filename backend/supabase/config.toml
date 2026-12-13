@@ -38,3 +38,7 @@ verify_jwt = false
 [functions.quiz-reminders]
 # Scheduled invocations authenticate with the scoped quiz worker secret.
 verify_jwt = false
+
+[functions.where-next]
+# PostgREST verifies the caller JWT, then where_next_access checks the live Auth session.
+verify_jwt = false

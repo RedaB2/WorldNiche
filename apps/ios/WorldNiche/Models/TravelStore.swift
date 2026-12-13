@@ -40,6 +40,19 @@ protocol TravelSyncing: Sendable {
     func syncVisits(owner: UUID, since: Int64, changes: [VisitChange], ranking: CountryRanking?) async throws -> VisitPage
 }
 
+/// Local only. A missing consent version means withdrawal is awaiting acknowledgement.
+/// Keep the cache in the same protected, per-account file as the preferences.
+struct WhereNextAccount: Codable, Sendable {
+    struct Cache: Codable, Sendable {
+        let digest: Data
+        let countries: [String]
+        let expiresAt: Int
+    }
+
+    let version: UUID?
+    var cache: Cache?
+}
+
 /// The visible log, pending changes, conflicts and pull cursor commit together.
 /// A tombstone has no itinerary or memory. Exploration and bookmarks never enter this file.
 private struct TravelLog: Codable {
@@ -51,6 +64,7 @@ private struct TravelLog: Codable {
     var moreToPull: Bool?
     var lastSyncedAt: Date?
     var suggestionSettings: Data?
+    var whereNextAccount: WhereNextAccount?
     var ranking: CountryRanking?
     var pendingRanking: Set<UUID> = []
     var rankingDraft: [String]?
@@ -201,6 +215,8 @@ final class TravelStore {
     var canAddSelectedCountries: Bool { isAvailable && (owner == nil || log.moreToPull == false) }
     var conflicts: [TravelVisit] { log.drafts.values.sorted(by: TravelVisit.newestFirst) }
     var suggestionSettings: Data? { log.suggestionSettings }
+    var whereNextAccount: WhereNextAccount? { log.whereNextAccount }
+    @ObservationIgnored var whereNextTask: Task<Void, Never>?
     var hasPendingChanges: Bool { !log.pending.isEmpty || !log.pendingRanking.isEmpty }
     var hasPendingRanking: Bool { !log.pendingRanking.isEmpty }
     var lastSyncedAt: Date? { log.lastSyncedAt }
@@ -324,6 +340,8 @@ final class TravelStore {
     }
 
     func suspend() {
+        whereNextTask?.cancel()
+        whereNextTask = nil
         photos.suspend()
         worker?.cancel()
         worker = nil
@@ -446,10 +464,11 @@ final class TravelStore {
     }
 
     @discardableResult
-    func setSuggestionSettings(_ value: Data?) -> Bool {
-        guard (value?.count ?? 0) <= 32768 else { return false }
+    func setSuggestionSettings(_ value: Data?, account: WhereNextAccount? = nil) -> Bool {
+        guard (value?.count ?? 0) <= 32768, account == nil || owner != nil else { return false }
         var next = log
         next.suggestionSettings = value
+        next.whereNextAccount = account
         return persist(next)
     }
 
@@ -470,9 +489,22 @@ final class TravelStore {
         return commit(next)
     }
 
-    /// Confirm one visit per selected, unlogged country in a single local write.
-    /// Rebuild each visit so no source identifier or capture time reaches the journal.
-    func addSelectedCountries(_ selected: [TravelVisit], for expectedOwner: UUID?) -> Int? {
+    /// Earlier visits have no photo provenance. Only offer a date for explicit
+    /// review when the country identifies one undated visit without conflicts.
+    var undatedPhotoCandidates: [String: TravelVisit] {
+        guard canAddSelectedCountries else { return [:] }
+        let blocked = Set(log.drafts.values.map(\.countryId))
+        return Dictionary(grouping: visits, by: \.countryId).compactMapValues { rows in
+            guard rows.count == 1, let visit = rows.first, visit.year == nil,
+                  !blocked.contains(visit.countryId) else { return nil }
+            return visit
+        }
+    }
+
+    /// Commit new countries and explicitly confirmed date corrections together.
+    /// Only copy calendar components from the selection, never source IDs or timestamps.
+    func addSelectedCountries(_ selected: [TravelVisit], for expectedOwner: UUID?,
+                              updating originals: [String: TravelVisit] = [:]) -> Int? {
         guard isAvailable, owner == expectedOwner else {
             errorMessage = "Reopen your journal and review your selection again."
             return nil
@@ -481,23 +513,36 @@ final class TravelStore {
             errorMessage = "Finish syncing your journal before adding countries."
             return nil
         }
+        let candidates = originals.isEmpty ? [:] : undatedPhotoCandidates
+        let choices = Dictionary(grouping: selected, by: \.countryId)
+        guard !log.drafts.values.contains(where: { choices[$0.countryId] != nil }),
+              originals.allSatisfy({ country, original in
+                  candidates[country] == original && choices[country]?.count == 1 && choices[country]?.first?.year != nil
+              }) else {
+            errorMessage = "Your visits changed. Review your journal and check Photos again."
+            return nil
+        }
         var next = log
         var countries = Set(visits.map(\.countryId))
-        var added = 0
+        var saved = 0
         for item in selected {
-            let visit = TravelVisit(countryId: item.countryId, year: item.year)
-            guard visit.isValid(), item.month == nil, item.day == nil, item.durationDays == nil,
+            let original = originals[item.countryId]
+            var visit = original ?? TravelVisit(countryId: item.countryId)
+            visit.year = item.year
+            visit.month = item.month
+            visit.day = item.day
+            guard visit.isValid(), item.durationDays == nil,
                   item.rating == nil, item.budget == nil, item.styles.isEmpty,
                   item.memory.isEmpty, item.city.isEmpty else {
-                errorMessage = "Choose a country and an optional past or current year for each visit."
+                errorMessage = "Check the country and date for each selected visit."
                 return nil
             }
-            guard countries.insert(visit.countryId).inserted else { continue }
+            guard original != nil || countries.insert(visit.countryId).inserted else { continue }
             next.write(visit.id, value: visit)
-            added += 1
+            saved += 1
         }
-        guard added > 0 else { return 0 }
-        return commit(next) ? added : nil
+        guard saved > 0 else { return 0 }
+        return commit(next) ? saved : nil
     }
 
     @discardableResult

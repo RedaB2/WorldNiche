@@ -1,0 +1,276 @@
+import CryptoKit
+import Foundation
+import Observation
+
+/// An allowlist, never an encoded visit. Stable sorting keeps private edits,
+/// dates, source order and session changes out of both the request and its digest.
+private struct WhereNextProfile: Encodable {
+    struct Summary: Encodable {
+        let country: String
+        let repeated: Bool
+        let rating: Int?
+        let styles: [String]
+    }
+
+    let answers: [String]?
+    let interests: [String]
+    let budget: Int?
+    let likes: [String]
+    let passes: [String]
+    let visited: [String]
+    let visits: [Summary]
+    let favorites: [String]
+    let bottom: [String]
+
+    private static let catalog = Set(CountryRepository.countries.map(\.id))
+    var eligible: Set<String> { Self.catalog.subtracting(visited).subtracting(passes) }
+
+    @MainActor init?(_ travel: TravelStore) {
+        guard travel.canAddSelectedCountries,
+              let preferences = SuggestionPreferences.read(travel.suggestionSettings) else { return nil }
+        answers = preferences.answers?.map(\.rawValue)
+        interests = preferences.interests.map(\.rawValue).sorted()
+        budget = preferences.budget
+
+        let groups = Dictionary(grouping: travel.visits, by: \.countryId)
+        visited = groups.keys.sorted()
+        let feedback = preferences.feedback.filter { Self.catalog.contains($0.key) && groups[$0.key] == nil }
+        likes = Array(feedback.filter(\.value).keys.sorted().prefix(12))
+        passes = feedback.filter { !$0.value }.keys.sorted()
+        let ranked = travel.rankedCountryIDs
+        favorites = Array(ranked.prefix(min(3, (ranked.count + 1) / 2)))
+        bottom = Array(ranked.reversed().prefix(min(3, ranked.count / 2)))
+        let remaining = Set(visited).subtracting(favorites).subtracting(bottom)
+        let repeats = remaining.filter { (groups[$0]?.count ?? 0) > 1 }
+        let priority = favorites + bottom + repeats.sorted() + remaining.subtracting(repeats).sorted()
+        visits = priority.prefix(12).map { country in
+            let trips = groups[country] ?? []
+            let ratings = trips.compactMap(\.rating)
+            let mean = ratings.isEmpty ? nil : Int((Double(ratings.reduce(0, +)) / Double(ratings.count)).rounded())
+            let styles = trips.flatMap(\.styles).compactMap(TravelStyle.init(rawValue:))
+            return Summary(country: country, repeated: trips.count > 1, rating: mean,
+                           styles: Set(styles.map(\.rawValue)).sorted())
+        }
+        guard !eligible.isEmpty, answers != nil || !interests.isEmpty || !likes.isEmpty ||
+                !passes.isEmpty || !visits.isEmpty || budget != nil else { return nil }
+    }
+
+    var digest: Data? {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys]
+        return (try? encoder.encode(self)).map { Data(SHA256.hash(data: $0)) }
+    }
+
+    func accepts(_ ids: [String], expiresAt: Int) -> Bool {
+        let now = Date().timeIntervalSince1970
+        return (1...8).contains(ids.count) && Set(ids).count == ids.count &&
+            Set(ids).isSubset(of: eligible) && Double(expiresAt) > now &&
+            Double(expiresAt) <= now + 7 * 86400 + 300
+    }
+}
+
+private struct WhereNextRequest: Encodable {
+    enum Action: String, Encodable { case status, enable, disable, refresh }
+    let owner: UUID
+    let action: Action
+    var version: UUID?
+    var profile: WhereNextProfile?
+
+    struct Result: Decodable {
+        let owner: UUID
+        let version: UUID
+        let enabled: Bool
+        let countries: [String]?
+        let expiresAt: Int?
+    }
+
+    func send(_ api: SocialAPI) async throws -> Result {
+        let data = try await api.whereNext(owner: owner, request: JSONEncoder().encode(self))
+        try Task.checkCancellation()
+        guard data.count <= 1024, let result = try? JSONDecoder().decode(Result.self, from: data),
+              result.owner == owner else { throw SocialError.invalidResponse }
+        return result
+    }
+}
+
+enum WhereNextWork: Equatable {
+    case enable(UUID)
+    case revoke(UUID)
+    case check(UUID, version: UUID, digest: Data?)
+}
+
+@MainActor @Observable
+final class WhereNextSession {
+    var debounce: Duration = .seconds(2)
+    var running: WhereNextWork?
+    var notice: (workspace: UUID, message: String)?
+}
+
+extension SocialStore {
+    private var whereNextOwner: UUID? {
+        guard let activeOwner, activeOwner == travel.owner, travel.isAvailable else { return nil }
+        return activeOwner
+    }
+
+    var whereNextAIEnabled: Bool {
+        whereNextOwner != nil && (travel.whereNextAccount?.version != nil ||
+            whereNextSession.running == .enable(travel.workspaceID))
+    }
+
+    var whereNextAIIDs: [String] {
+        guard whereNextOwner != nil, let account = travel.whereNextAccount, account.version != nil,
+              let cache = account.cache, let profile = WhereNextProfile(travel),
+              cache.digest == profile.digest, profile.accepts(cache.countries, expiresAt: cache.expiresAt)
+        else { return [] }
+        return cache.countries
+    }
+
+    var whereNextAIPickLabel: String {
+        #if DEBUG && targetEnvironment(simulator)
+        if SocialUITestFixture.isActive { return "Simulated AI pick" }
+        #endif
+        return "Picked with OpenAI"
+    }
+
+    var whereNextAIStatus: String? {
+        guard whereNextOwner != nil else { return nil }
+        if whereNextSession.running == .enable(travel.workspaceID) { return "Connecting…" }
+        if let account = travel.whereNextAccount, account.version == nil {
+            return "Off here. Waiting to clear online picks."
+        }
+        if !whereNextAIIDs.isEmpty {
+            #if DEBUG && targetEnvironment(simulator)
+            if SocialUITestFixture.isActive { return "Simulated AI picks" }
+            #endif
+            return "AI picks ready"
+        }
+        if let notice = whereNextSession.notice, notice.workspace == travel.workspaceID { return notice.message }
+        guard whereNextAIEnabled else { return nil }
+        return whereNextSession.running == whereNextRefreshID ? "Updating picks…" : "Using on-device picks"
+    }
+
+    // Compare only the disclosed fields. A spin, a private note or a new photo
+    // must not invalidate a shortlist or trigger a request.
+    var whereNextRefreshID: WhereNextWork? {
+        guard whereNextOwner != nil, let account = travel.whereNextAccount else { return nil }
+        guard let version = account.version else { return .revoke(travel.workspaceID) }
+        return .check(travel.workspaceID, version: version, digest: WhereNextProfile(travel)?.digest)
+    }
+
+    @discardableResult
+    func saveWhereNext(_ preferences: SuggestionPreferences?, ai: Bool, workspace: UUID,
+                       grantAI: Bool = false) -> Bool {
+        guard whereNextOwner != nil, workspace == travel.workspaceID else { return false }
+        let data = preferences.flatMap { try? JSONEncoder().encode($0) }
+        guard preferences == nil || SuggestionPreferences.read(data) != nil else { return false }
+        if (!ai || preferences == nil) && whereNextAIEnabled {
+            return queueWhereNextRevocation(settings: data)
+        }
+        let previous = whereNextRefreshID
+        guard travel.setSuggestionSettings(data, account: travel.whereNextAccount) else { return false }
+        if preferences == nil { whereNextSession.notice = nil }
+        if grantAI && ai && preferences != nil && !whereNextAIEnabled {
+            startWhereNext(.enable(workspace))
+        } else if previous != whereNextRefreshID {
+            scheduleWhereNextRefresh()
+        }
+        return true
+    }
+
+    /// Also available on devices that never granted consent or lost local data.
+    @discardableResult
+    func revokeWhereNextAI(workspace: UUID) -> Bool {
+        guard whereNextOwner != nil, workspace == travel.workspaceID else { return false }
+        return queueWhereNextRevocation(settings: travel.suggestionSettings)
+    }
+
+    private func queueWhereNextRevocation(settings: Data?) -> Bool {
+        guard travel.setSuggestionSettings(settings, account: WhereNextAccount(version: nil)) else { return false }
+        scheduleWhereNextRefresh()
+        return true
+    }
+
+    func scheduleWhereNextRefresh() {
+        guard let work = whereNextRefreshID else { return }
+        startWhereNext(work)
+    }
+
+    private func startWhereNext(_ work: WhereNextWork) {
+        guard let owner = whereNextOwner, let api, work != whereNextSession.running else { return }
+        travel.whereNextTask?.cancel()
+        whereNextSession.running = work
+        whereNextSession.notice = nil
+        let workspace = travel.workspaceID
+        travel.whereNextTask = Task { [weak self] in
+            guard let self, !Task.isCancelled else { return }
+            defer {
+                if !Task.isCancelled, travel.workspaceID == workspace {
+                    whereNextSession.running = nil
+                    travel.whereNextTask = nil
+                }
+            }
+            do {
+                switch work {
+                case .revoke:
+                    let receipt = try await WhereNextRequest(owner: owner, action: .disable).send(api)
+                    guard !Task.isCancelled, whereNextSession.running == work,
+                          !receipt.enabled, whereNextRefreshID == work else { throw SocialError.invalidResponse }
+                    travel.setSuggestionSettings(travel.suggestionSettings)
+                case .enable:
+                    // Never queue a grant for later. Only a fresh user gesture
+                    // can ask to enable against the current server version.
+                    let status = try await WhereNextRequest(owner: owner, action: .status).send(api)
+                    guard !Task.isCancelled, whereNextSession.running == work,
+                          whereNextOwner == owner, workspace == travel.workspaceID else { return }
+                    let receipt = try await WhereNextRequest(owner: owner, action: .enable, version: status.version).send(api)
+                    guard !Task.isCancelled, whereNextSession.running == work,
+                          receipt.enabled, receipt.version != status.version, whereNextOwner == owner,
+                          workspace == travel.workspaceID else { throw SocialError.invalidResponse }
+                    guard travel.setSuggestionSettings(travel.suggestionSettings,
+                                                       account: WhereNextAccount(version: receipt.version)) else {
+                        throw SocialError.unavailable
+                    }
+                    scheduleWhereNextRefresh()
+                case let .check(_, version, digest):
+                    try await checkWhereNext(work, api: api, owner: owner, version: version, digest: digest)
+                }
+            } catch {
+                guard !Task.isCancelled, workspace == travel.workspaceID, whereNextOwner == owner else { return }
+                let message = work == .enable(workspace)
+                    ? "Couldn’t enable AI. Try again when connected."
+                    : "Using on-device picks. AI is unavailable."
+                whereNextSession.notice = (workspace, message)
+            }
+        }
+    }
+
+    private func checkWhereNext(_ work: WhereNextWork, api: SocialAPI, owner: UUID,
+                                version: UUID, digest: Data?) async throws {
+        guard !Task.isCancelled, whereNextSession.running == work, whereNextRefreshID == work else { return }
+        if whereNextAIIDs.isEmpty {
+            // Expired, malformed and superseded caches are unusable immediately.
+            // Drop the bytes on the next active check, even without connectivity.
+            if travel.whereNextAccount?.cache != nil {
+                travel.setSuggestionSettings(travel.suggestionSettings, account: WhereNextAccount(version: version))
+            }
+            try await Task.sleep(for: whereNextSession.debounce)
+        }
+        guard !Task.isCancelled, whereNextSession.running == work, whereNextRefreshID == work else { return }
+        let status = try await WhereNextRequest(owner: owner, action: .status).send(api)
+        guard !Task.isCancelled, whereNextSession.running == work, whereNextRefreshID == work else { return }
+        guard status.enabled, status.version == version else {
+            travel.setSuggestionSettings(travel.suggestionSettings)
+            return
+        }
+        guard whereNextAIIDs.isEmpty, let digest, let profile = WhereNextProfile(travel),
+              profile.digest == digest else { return }
+        let response = try await WhereNextRequest(owner: owner, action: .refresh, version: version, profile: profile).send(api)
+        guard !Task.isCancelled, whereNextSession.running == work, whereNextRefreshID == work else { return }
+        guard response.enabled, response.version == version, let ids = response.countries,
+              let expiry = response.expiresAt, profile.accepts(ids, expiresAt: expiry) else {
+            throw SocialError.invalidResponse
+        }
+        let cache = WhereNextAccount.Cache(digest: digest, countries: ids, expiresAt: expiry)
+        travel.setSuggestionSettings(travel.suggestionSettings, account: WhereNextAccount(version: version, cache: cache))
+    }
+}

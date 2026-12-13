@@ -31,7 +31,8 @@ LOGIC_INPUTS = {
     "Models/GlobeInteraction.swift": "globe",
     "Models/PhotoCountryIndex.swift": "photo_countries photo_scan",
     "Models/PhotoCountryScan.swift": "photo_scan",
-    "Models/TravelSuggestions.swift": "suggestions",
+    "Models/TravelSuggestions.swift": "suggestions social",
+    "Models/TravelStyleCatalog.swift": "suggestions social",
 }
 # Include consumers as well as the view itself. Unlisted dependencies are broad by default.
 AREAS = {
@@ -50,7 +51,9 @@ AREAS = {
     "Resources/historical-facts.json": "reading",
     "Resources/apple-music-storefronts.json": "reading",
     "Resources/GlobeCountries.geojson": "globe",
-    "Views/FriendInvitationView.swift": "friends",
+    "Views/FriendInvitationView.swift": "friends reading",
+    "Views/FriendPassports.swift": "friends travel reading",
+    "Views/FriendStampComposer.swift": "friends travel",
     "Views/ProfilePhotoAvatar.swift": "profile photo",
     "Views/ProfileView.swift": "profile friends settings analytics",
     "Views/AnalyticsPreferences.swift": "analytics settings",

@@ -51,7 +51,7 @@ struct ShareWithFriendsView: View {
                 } else if social.profile?.communityRestricted == true {
                     unavailable("Community sharing is paused.")
                 } else if social.profile?.shareExploration != true {
-                    unavailable("Turn on “Share explored countries with friends” in Profile settings.")
+                    unavailable("Turn on “Quiz scores & postcards” in Profile settings.")
                 } else if social.friends.isEmpty {
                     unavailable("Add a friend from Profile to exchange postcards.")
                 } else if let country = CountryRepository.country(id: visit.countryId), let owner = social.travel.owner,

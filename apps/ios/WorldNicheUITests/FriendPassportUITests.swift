@@ -1,0 +1,109 @@
+import XCTest
+
+final class FriendPassportUITests: XCTestCase {
+    private let jun = "friend-33333333-3333-4333-8333-333333333333"
+    private let sam = "friend-55555555-5555-4555-8555-555555555555"
+    private let selected = "The baker drew a map to her favorite garden on our paper bag."
+
+    override func setUpWithError() throws { continueAfterFailure = false }
+
+    @MainActor private func profile(_ fixture: String = "passports") -> XCUIApplication {
+        let app = XCUIApplication()
+        app.launchArguments = ["-worldniche-skip-intro", "-worldniche-social-fixture", fixture,
+                               "-worldniche-reading-fixture", "ready"]
+        app.launch()
+        if ProcessInfo.processInfo.environment["WORLDNICHE_UI_TEST_DISPLAY_ID"] == "3" {
+            XCTAssertGreaterThan(min(app.frame.width, app.frame.height), 600, "Use the unfolded Duo")
+        }
+        tap(app.buttons["Profile"].firstMatch)
+        XCTAssertTrue(app.buttons[jun].waitForExistence(timeout: 12))
+        XCTAssertFalse(app.staticTexts["Explored together"].exists)
+        return app
+    }
+
+    @MainActor private func tap(_ target: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {
+        XCTAssertTrue(target.waitForExistence(timeout: 8), "Missing \(target)", file: file, line: line)
+        target.tap()
+    }
+
+    @MainActor func testShareSelectedVisitPreviewExcerptAndStopSharing() {
+        let app = profile()
+        tap(app.buttons[jun])
+        let counts = app.staticTexts["sharedVisitTotals"]
+        XCTAssertTrue(counts.waitForExistence(timeout: 8))
+        XCTAssertEqual(counts.label, "7 countries · 8 visits")
+        XCTAssertTrue(app.staticTexts["Nov 2026"].exists)
+        XCTAssertTrue(app.staticTexts["Portugal"].exists)
+        tap(app.buttons["sharePassportVisit"])
+        tap(app.buttons.matching(identifier: "stampVisit_JP").firstMatch)
+        XCTAssertTrue(app.buttons["No date"].isSelected)
+        tap(app.buttons["May 2026"])
+        tap(app.buttons["stampStyle_Food"])
+        tap(app.buttons["stampPreview"])
+        XCTAssertTrue(app.buttons["stampSubmit"].waitForExistence(timeout: 6))
+        let card = app.descendants(matching: .any)["stampPreviewCard"].firstMatch
+        XCTAssertTrue(card.staticTexts["May 2026"].exists)
+        XCTAssertTrue(card.staticTexts["Food"].exists)
+        XCTAssertFalse(card.staticTexts["Art"].exists)
+        XCTAssertFalse(card.staticTexts[selected].exists)
+        tap(app.buttons["stampSubmit"])
+        let stop = app.buttons["stopStamp_JP"]
+        XCTAssertTrue(stop.waitForExistence(timeout: 8))
+        XCTAssertEqual(counts.label, "1 country · 1 visit")
+        XCTAssertFalse(app.staticTexts["Kyoto"].exists)
+        tap(app.buttons["sendExcerpt_JP"])
+        let preview = app.buttons["excerptPreview"]
+        XCTAssertTrue(preview.waitForExistence(timeout: 6))
+        XCTAssertFalse(preview.isEnabled)
+        tap(app.buttons["stampExcerpt_1"])
+        tap(preview)
+        let text = app.staticTexts["excerptText"]
+        XCTAssertTrue(text.waitForExistence(timeout: 6))
+        XCTAssertEqual(text.label, selected)
+        XCTAssertTrue(app.buttons["excerptShare"].exists)
+        if ProcessInfo.processInfo.environment["WORLDNICHE_EXCERPT_SHEET"] == "1" {
+            tap(app.buttons["excerptShare"])
+            let sheet = app.descendants(matching: .any).matching(NSPredicate(format: "label == 'Copy' OR label == 'Save to Files'")).firstMatch
+            XCTAssertTrue(sheet.waitForExistence(timeout: 10))
+            // Dismiss the native activity sheet without choosing an app or recipient.
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.1)).tap()
+            XCTAssertTrue(sheet.waitForNonExistence(timeout: 5))
+        }
+        tap(app.navigationBars["Preview"].buttons.firstMatch)
+        tap(app.buttons["Close"])
+        tap(stop)
+        // The confirmation can be a popover. Exclude the identically labelled row beneath it.
+        let confirmation = NSPredicate(format: "label == 'Stop sharing' AND identifier != 'stopStamp_JP'")
+        tap(app.buttons.matching(confirmation).firstMatch)
+        XCTAssertTrue(app.staticTexts["passportNotice"].waitForExistence(timeout: 6))
+        XCTAssertFalse(stop.exists)
+        XCTAssertFalse(counts.exists)
+        tap(app.buttons["Jun’s passport"])
+        XCTAssertEqual(counts.label, "7 countries · 8 visits")
+    }
+
+    @MainActor func testLegacyReaderHasNoTravelAndCanStillManageFriendship() {
+        let app = profile()
+        tap(app.buttons[sam])
+        XCTAssertTrue(app.staticTexts["Visits Sam shares with you will appear here."].waitForExistence(timeout: 6))
+        XCTAssertFalse(app.staticTexts["sharedVisitTotals"].exists)
+        XCTAssertFalse(app.staticTexts["Japan"].exists)
+        XCTAssertFalse(app.staticTexts["Morocco"].exists)
+        tap(app.buttons["Friend options"])
+        for option in ["Report profile", "Remove friend", "Block person"] {
+            XCTAssertTrue(app.buttons[option].waitForExistence(timeout: 4))
+        }
+    }
+
+    @MainActor func testUnavailableServiceNeverFallsBackToReadings() {
+        for mode in ["passports-old", "passports-offline"] {
+            let app = profile(mode)
+            tap(app.buttons[jun])
+            XCTAssertTrue(app.buttons["Try again"].waitForExistence(timeout: 8))
+            XCTAssertFalse(app.staticTexts["sharedVisitTotals"].exists)
+            XCTAssertFalse(app.buttons["sharePassportVisit"].exists)
+            XCTAssertTrue(app.buttons["Friend options"].exists)
+            app.terminate()
+        }
+    }
+}

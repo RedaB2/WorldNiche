@@ -139,7 +139,7 @@ struct QuizStreakView: View {
                     } else if social.profile?.communityRestricted == true {
                         Text("Sharing is paused. Contact support in Settings.")
                     } else if social.profile?.shareExploration != true {
-                        Text("Your score is private. Turn on exploration sharing in Settings to compare scores.")
+                        Text("Your score is private. Turn on “Quiz scores & postcards” in Settings to compare scores.")
                     } else if quiz.standingsUnavailable {
                         Button.haptic("Couldn’t load scores. Try again") { Task { await quiz.refresh(api: social.api) } }
                             .onAppear { Telemetry.shared.failure(.quizStandings, kind: .unavailable) }

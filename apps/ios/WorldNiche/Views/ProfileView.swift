@@ -46,6 +46,8 @@ struct ProfileView: View {
     @State private var showEditor = false
     @State private var showSettings = false
     @State private var selectedFriend: ExplorerFriend?
+    @State private var directory = FriendPassports()
+    @State private var showPostcards = false
     @State private var sharedItem: ProfileSharedItem?
 
     var body: some View {
@@ -95,8 +97,17 @@ struct ProfileView: View {
                                 .font(.subheadline).foregroundStyle(Palette.muted)
                                 .accessibilityIdentifier("profileSaveConfirmation")
                         }
-                        explorationSummary
                         friendsSection
+                        if !journal.visitedIDs.isEmpty || !journal.savedIDs.isEmpty {
+                            HStack(spacing: 12) {
+                                Label("Your library", systemImage: "book.closed")
+                                Spacer()
+                                Text(journal.visitedIDs.count, format: .number)
+                                Text("read")
+                                Text(journal.savedIDs.count, format: .number)
+                                Text("saved")
+                            }.font(.footnote).foregroundStyle(Palette.muted)
+                        }
                     }
                     if let message = social.errorMessage {
                         ProfileStatusMessage(message: message)
@@ -117,112 +128,97 @@ struct ProfileView: View {
             }
             .sheet(isPresented: $showEditor) { ProfileEditorView() }
             .sheet(isPresented: $showSettings) { ProfileSettingsView() }
-            .sheet(item: $selectedFriend) { friend in ProfileFriendView(friend: friend) }
+            .fullScreenCover(item: $selectedFriend) { friend in
+                if let owner = social.passportOwner { ProfileFriendView(owner: owner, friendID: friend.id) }
+            }
+            .sheet(isPresented: $showPostcards) { FriendsPostcardsView() }
             .sheet(item: $sharedItem) { item in ProfileShareSheet(url: item.url, invitationTitle: item.invitationTitle) }
-            .refreshable { await social.refresh() }
+            .refreshable {
+                await social.refresh()
+                await directory.refresh(social)
+            }
+            .watchPassports(directory, enabled: selectedFriend == nil && !showPostcards && !showEditor && !showSettings)
             .task { await social.refresh() }
             .refreshSocialProfiles(enabled: !showEditor && !showSettings && selectedFriend == nil)
         }
     }
 
     private func profileHeader(name: String, avatar: String) -> some View {
-        HStack(alignment: .center, spacing: 17) {
-            ProfilePhotoAvatar(symbol: avatar, displayName: name, path: social.profile?.ownerAvatarPath, localID: social.profile?.localAvatarID, size: 66)
-            VStack(alignment: .leading, spacing: 6) {
-                Text(name)
-                    .scaledFont(size: 31, design: .serif)
-                    .foregroundStyle(Palette.pine)
+        let countries = PassportSummary(social.travel.visits).stamps.map(\.country)
+        return HStack(spacing: 16) {
+            ProfilePhotoAvatar(symbol: avatar, displayName: name, path: social.profile?.ownerAvatarPath,
+                               localID: social.profile?.localAvatarID, size: 70)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(name).scaledFont(size: 32, design: .serif).foregroundStyle(Palette.pine)
                     .accessibilityIdentifier("profileName")
                 Button.haptic("Edit profile") { showEditor = true }
-                    .font(.subheadline)
-                    .frame(minHeight: 44, alignment: .leading)
-                    .disabled(social.deletionPending)
-                    .accessibilityIdentifier("editProfile")
+                    .font(.subheadline).frame(minHeight: 40, alignment: .leading)
+                    .disabled(social.deletionPending).accessibilityIdentifier("editProfile")
             }
             Spacer(minLength: 0)
-        }
-    }
-
-    private var explorationSummary: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            let layout = dynamicTypeSize.isAccessibilitySize
-                ? AnyLayout(VStackLayout(alignment: .leading, spacing: 16))
-                : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 30))
-            layout {
-                profileCount(journal.visitedIDs.count, label: "Explored")
-                profileCount(journal.savedIDs.count, label: "Saved")
-                profileCount(social.friends.count, label: "Friends")
+            if !dynamicTypeSize.isAccessibilitySize && !countries.isEmpty && name.count <= 12 {
+                PassportMap(countries: countries)
+                    .padding(10).frame(maxWidth: 142)
+                    .background(Palette.forest, in: RoundedRectangle(cornerRadius: 16))
+                    .rotationEffect(.degrees(4))
+                    .accessibilityLabel("Your private map")
             }
-            ProgressView(value: Double(journal.visitedIDs.count), total: 195)
-                .tint(Palette.clay)
-                .accessibilityLabel("Countries explored")
-                .accessibilityValue("\(journal.visitedIDs.count) of 195")
-            Label("Country readings", systemImage: "book.pages")
-                .font(.footnote)
-                .foregroundStyle(Palette.muted)
         }
-        .editorialCard()
-    }
-
-    private func profileCount(_ count: Int, label: String) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(count, format: .number).scaledFont(size: 30, design: .serif)
-            Text(label).font(.caption).foregroundStyle(Palette.muted)
-        }
-        .foregroundStyle(Palette.pine)
-        .accessibilityElement(children: .combine)
     }
 
     private var friendsSection: some View {
-        VStack(alignment: .leading, spacing: 18) {
-            Text("Friends")
-                .scaledFont(size: 28, design: .serif)
-                .foregroundStyle(Palette.pine)
-                .accessibilityAddTraits(.isHeader)
+        VStack(alignment: .leading, spacing: 12) {
+            let layout = dynamicTypeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading))
+                                                             : AnyLayout(HStackLayout())
+            layout {
+                Text("Friends").scaledFont(size: 34, design: .serif).foregroundStyle(Palette.pine)
+                    .accessibilityAddTraits(.isHeader)
+                if !dynamicTypeSize.isAccessibilitySize { Spacer() }
+                if social.isConfigured {
+                    Button.haptic {
+                        Task {
+                            if let url = await social.createInvitation() {
+                                sharedItem = ProfileSharedItem(url: url, invitationTitle: social.profile?.invitationTitle)
+                            }
+                        }
+                    } label: {
+                        Label("Add a friend", systemImage: "person.badge.plus")
+                            .font(.subheadline.bold()).frame(minHeight: 28)
+                    }
+                    .buttonStyle(.glassProminent).tint(Palette.forest)
+                    .disabled(social.isBusy || social.deletionPending || social.profile?.communityRestricted == true)
+                    .accessibilityIdentifier("inviteFriend")
+                }
+            }
             if !social.isConfigured {
                 Label("Friend invitations are unavailable.", systemImage: "person.2")
                     .font(.subheadline).foregroundStyle(Palette.muted)
             } else {
-                Button.haptic {
-                    Task {
-                        if let url = await social.createInvitation() {
-                            sharedItem = ProfileSharedItem(url: url, invitationTitle: social.profile?.invitationTitle ?? "Share cultures with me")
-                        }
+                if social.friends.isEmpty {
+                    ContentUnavailableView("Travel together", systemImage: "person.2",
+                        description: Text("Send a private invitation. Opening the link connects you. Each of you chooses which visits to share."))
+                } else {
+                    if let message = directory.message {
+                        Label(message, systemImage: "info.circle").font(.footnote).foregroundStyle(Palette.muted)
                     }
-                } label: {
-                    Label("Add a friend", systemImage: "person.badge.plus")
-                        .frame(maxWidth: .infinity, minHeight: 32)
-                }
-                .buttonStyle(.glassProminent).tint(Palette.forest).controlSize(.large)
-                .disabled(social.isBusy || social.deletionPending || social.profile?.communityRestricted == true)
-                .accessibilityIdentifier("inviteFriend")
-                Text("Send privately. A signed-in recipient can connect just by opening the link.")
-                    .font(.footnote).foregroundStyle(Palette.muted)
-                if !social.friends.isEmpty {
                     LazyVStack(spacing: 0) {
-                        ForEach(social.friends, id: \.id) { friend in
+                        ForEach(social.friends) { friend in
                             Button.haptic {
                                 Telemetry.shared.record(.friendOpened)
                                 selectedFriend = friend
                             } label: {
-                                HStack(spacing: 13) {
-                                    ProfilePhotoAvatar(symbol: friend.avatar, displayName: friend.displayName, path: friend.avatarPath, size: 44)
-                                    VStack(alignment: .leading, spacing: 4) {
-                                        Text(ProfileIdentity.displayName(for: friend.displayName)).font(.headline).foregroundStyle(Palette.pine)
-                                        Text(friend.sharesExploration ? "\(friend.exploredCountryIDs.count) countries explored" : "Exploration is private")
-                                            .font(.caption).foregroundStyle(Palette.muted)
-                                    }
-                                    Spacer(minLength: 0)
-                                }
-                                .frame(minHeight: 68)
-                                .contentShape(Rectangle())
+                                FriendRow(friend: friend, passport: directory.passport(friend.id, in: social))
                             }
                             .buttonStyle(.plain)
                             .accessibilityIdentifier("friend-\(friend.id.uuidString)")
                             Divider().overlay(Palette.line)
                         }
                     }
+                    Text("Open a passport to share a visit or see what you’ve shared.")
+                        .font(.footnote).foregroundStyle(Palette.muted)
                 }
+                Button.haptic("Postcards", systemImage: "envelope") { showPostcards = true }
+                    .frame(minHeight: 44).accessibilityIdentifier("profilePostcards")
             }
         }
     }
@@ -362,14 +358,14 @@ private struct ProfileEditorView: View {
                     if let photoError { ProfileStatusMessage(message: photoError) }
                 } header: { Text("Profile photo · Optional") }
                 Section {
-                    Toggle("Share explored countries with friends", isOn: Binding(
+                    Toggle("Quiz scores & postcards", isOn: Binding(
                         get: { sharing ?? social.profile?.shareExploration ?? false },
                         set: { sharing = $0 }
                     ))
                         .accessibilityIdentifier("profileSharingToggle")
                         .disabled(!social.isSignedIn || social.profile?.communityRestricted == true)
                 } footer: {
-                    Text("When on, friends see completed readings and weekly quiz scores. Visits, notes and bookmarks stay private. Turning this off revokes sent postcards.")
+                    Text("Compare weekly scores and send postcards. Turning this off revokes sent cards. Manage shared visits separately in Friends.")
                 }
                 if attemptedSave, let message = social.errorMessage {
                     Section { ProfileStatusMessage(message: message) }
@@ -636,7 +632,7 @@ struct ProfileSettingsView: View {
         #endif
         if !social.needsProfileSetup, let profile = social.profile {
             Section {
-                Toggle("Share explored countries with friends", isOn: Binding(
+                Toggle("Quiz scores & postcards", isOn: Binding(
                     get: { social.profile?.shareExploration ?? false },
                     set: { value in
                         Task {
@@ -650,7 +646,7 @@ struct ProfileSettingsView: View {
                 Button.haptic("Revoke invitation links") { showRevokeConfirmation = true }
                     .disabled(social.isBusy)
             } header: { Text("Sharing") } footer: {
-                Text("When on, friends see completed readings and weekly quiz scores. Visits, notes and bookmarks stay private. Turning this off revokes sent postcards.")
+                Text("Compare weekly scores and send postcards. Turning this off revokes sent cards. Manage shared visits separately in Friends.")
             }
             Section {
                 Toggle("Automatic profile checks", isOn: Binding(
@@ -743,61 +739,34 @@ struct ProfileSettingsView: View {
     }
 }
 
-private struct ProfileFriendView: View {
-    private let friendID: UUID
-    init(friend: ExplorerFriend) { friendID = friend.id }
+struct ProfileFriendView: View {
+    let owner: UUID
+    let friendID: UUID
     @Environment(SocialStore.self) private var social
     @Environment(\.dismiss) private var dismiss
-    @State private var selectedCountry: Country?
     @State private var showRemove = false
     @State private var showBlock = false
     @State private var showReport = false
 
-    private var friend: ExplorerFriend {
-        social.friends.first { $0.id == friendID } ?? ExplorerFriend(
-            id: friendID, displayName: "Profile unavailable", avatar: "globe",
-            shareExploration: false, countryIds: [], exploredCount: 0)
-    }
-
-    private var countries: [Country] {
-        guard friend.sharesExploration else { return [] }
-        return friend.exploredCountryIDs.compactMap(CountryRepository.country(id:))
-            .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+    private var currentFriend: ExplorerFriend? {
+        guard social.passportOwner == owner else { return nil }
+        return social.friends.first { $0.id == friendID }
     }
 
     var body: some View {
         NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 24) {
-                    HStack(spacing: 15) {
-                        ProfilePhotoAvatar(symbol: friend.avatar, displayName: friend.displayName, path: friend.avatarPath, size: 66)
-                        Text(ProfileIdentity.displayName(for: friend.displayName)).scaledFont(size: 33, design: .serif).foregroundStyle(Palette.pine)
-                    }
-                    if !friend.sharesExploration {
-                        Label("Their exploration is private.", systemImage: "lock")
-                            .font(.subheadline).foregroundStyle(Palette.muted)
-                    } else if countries.isEmpty {
-                        Text("Their completed country readings will appear here.")
-                            .font(.subheadline).foregroundStyle(Palette.muted)
-                    } else {
-                        Text("\(countries.count) country readings completed")
-                            .font(.subheadline).foregroundStyle(Palette.muted)
-                        LazyVStack(spacing: 0) {
-                            ForEach(countries) { country in
-                                Button.haptic { selectedCountry = country } label: { CountryRow(country: country) }
-                                    .buttonStyle(.plain)
-                                Divider()
-                            }
-                        }
-                    }
-                    if let message = social.errorMessage { ProfileStatusMessage(message: message) }
-                }
-                .padding(24).frame(maxWidth: 720).frame(maxWidth: .infinity)
+            if let friend = currentFriend {
+                detail(friend)
+            } else {
+                Palette.paper.ignoresSafeArea().onAppear { dismiss() }
             }
-            .background(Palette.paper)
+        }
+    }
+
+    private func detail(_ friend: ExplorerFriend) -> some View {
+        FriendPassportView(owner: owner, friend: friend)
             .navigationTitle("Friend")
-            .refreshable { await social.refreshVisibleProfiles(force: true) }
-            .refreshSocialProfiles(enabled: !showReport && selectedCountry == nil)
+            .refreshSocialProfiles(enabled: !showReport)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button.haptic("Done") { dismiss() } }
@@ -806,14 +775,10 @@ private struct ProfileFriendView: View {
                         Button("Report profile", systemImage: "flag") { showReport = true }
                         Button("Remove friend", systemImage: "person.badge.minus", role: .destructive) { showRemove = true }
                         Button("Block person", systemImage: "hand.raised", role: .destructive) { showBlock = true }
-                    }.disabled(social.isBusy || !social.friends.contains(where: { $0.id == friendID }))
+                    }.disabled(social.isBusy)
                 }
             }
-            .sheet(item: $selectedCountry) { CountryDetailView(country: $0) }
             .sheet(isPresented: $showReport) { ProfileReportView(friend: friend) }
-            .onChange(of: social.friends.map(\.id)) { _, ids in
-                if !ids.contains(friendID) { dismiss() }
-            }
             .confirmationDialog("Remove \(friend.displayName)?", isPresented: $showRemove, titleVisibility: .visible) {
                 Button("Remove friend", role: .destructive) {
                     Task {
@@ -822,7 +787,7 @@ private struct ProfileFriendView: View {
                     }
                 }
             } message: {
-                Text("You’ll stop seeing each other’s shared exploration. You can connect again with a new invitation.")
+                Text("This removes shared visits and postcards for both of you. You can reconnect with a new invitation.")
             }
             .confirmationDialog("Block \(friend.displayName)?", isPresented: $showBlock, titleVisibility: .visible) {
                 Button("Block person", role: .destructive) {
@@ -834,7 +799,6 @@ private struct ProfileFriendView: View {
             } message: {
                 Text("This removes your friendship and prevents this person from connecting with you through an invitation.")
             }
-        }
     }
 }
 
@@ -909,7 +873,7 @@ struct ProfilePrivacyView: View {
     var body: some View {
         List {
             Section {
-                Label("Your Journal and Passport are private.", systemImage: "lock")
+                Label("Your Journal and Passport start private.", systemImage: "lock")
                 Text("Visits, rankings, photos, notes, bookmarks and reading dates sync to your account. Changes made offline need to sync before they’re available on another device.")
                 DisclosureGroup("Importing an older Journal") {
                     Text("Only import your own entries. Visits, rankings and visit photos queue for private sync. The backup, imported notes, bookmarks and reading history stay on this device. Saving a new edit syncs the change.")
@@ -923,12 +887,12 @@ struct ProfilePrivacyView: View {
                     Text("WorldNiche stores your profile, sharing choice, friendships, invitations, blocks and reports online. Open a friend’s profile to remove, report or block them.")
                 }
                 DisclosureGroup("What others can see") {
-                    Text("Sharing starts off for new profiles. Change it during setup or in Settings. Friends can see completed country readings and compare weekly quiz scores when sharing is on.")
-                    Text("You choose which postcards to send to a friend. Turning sharing off revokes sent cards. Reviews are published separately without your name or photo. A human checks tips before publication.")
+                    Text("Only visits you share with a specific friend appear on their copy of your Passport. Open their Passport in Friends to stop sharing a visit. Journal excerpts use the iOS share sheet. You choose the recipient there. WorldNiche can’t recall those copies.")
+                    Text("Quiz scores and postcards are optional. Turning them off revokes sent cards. Reviews are published separately without your name or photo. A human checks tips before publication.")
                 }
                 DisclosureGroup("Photos") {
                     Text("Find visits in Photos checks dates and locations on this device. Choose selected photos or your library. Change access in iOS Settings.")
-                    Text("The scan never opens, uploads or attaches images. Results aren’t saved. Only confirmed countries and optional years become private visits.")
+                    Text("The scan never opens, uploads or attaches images. Results aren’t saved. Only confirmed countries and optional visit dates become private visits.")
                     Text("To add a profile or Journal photo, use Apple’s picker. It shares only what you choose and needs no library access.")
                 }
                 DisclosureGroup("Post-visit reminders") {
