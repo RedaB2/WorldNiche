@@ -97,7 +97,7 @@ struct ProfileView: View {
                                 .font(.subheadline).foregroundStyle(Palette.muted)
                                 .accessibilityIdentifier("profileSaveConfirmation")
                         }
-                        friendsSection
+                        friendsSection.tourTarget(.profile)
                         if !journal.visitedIDs.isEmpty || !journal.savedIDs.isEmpty {
                             HStack(spacing: 12) {
                                 Label("Your library", systemImage: "book.closed")
@@ -323,6 +323,7 @@ private struct ProfileEditorView: View {
                         .focused($nameFocused)
                         .onSubmit { nameFocused = false }
                         .accessibilityIdentifier("profileNameField")
+                        .tourTarget(.profile)
                         .onChange(of: name) { _, value in
                             if value.count > 32 { name = String(value.prefix(32)) }
                         }
@@ -483,6 +484,7 @@ private struct ProfileEditorView: View {
 }
 
 struct ProfileSettingsView: View {
+    @Environment(WelcomeTour.self) private var tour: WelcomeTour?
     @Environment(SocialStore.self) private var social
     @Environment(\.dismiss) private var dismiss
     @State private var showClearConfirmation = false
@@ -515,6 +517,17 @@ struct ProfileSettingsView: View {
             Form {
                 if !social.deletionPending {
                     accountSettings
+                    if let tour {
+                        Section {
+                            Button {
+                                dismiss()
+                                tour.start()
+                            } label: {
+                                Label("Take the tour", systemImage: "map")
+                            }
+                            .accessibilityIdentifier("replayTour")
+                        }
+                    }
                 } else {
                     Section {
                         Label("Deletion isn’t confirmed. Reconnect and try again.", systemImage: "exclamationmark.circle")

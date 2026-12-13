@@ -136,6 +136,7 @@ def inventory(root: Path) -> dict[str, set[str]]:
             "testSkipIntroAfterSignInStaysDismissed",
             "testIntroExplainsDiscoveryWithoutRequiringAProfile")
         add("IntroUITests", "local",
+            "testWelcomeAndGuidedTour",
             "testIntroOpensOptionalProfileWithoutReauthentication",
             "testIntroLargeTextKeepsSkipAndExploreReachable")
         add("IntroInteractionUITests", "local",

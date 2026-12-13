@@ -14,28 +14,16 @@ struct AccountGate: View {
         GeometryReader { geometry in
             let wide = geometry.size.width >= 660 && !typeSize.isAccessibilitySize
             ScrollView {
-                let layout = wide ? AnyLayout(HStackLayout(spacing: 44)) : AnyLayout(VStackLayout(spacing: 38))
+                let layout = wide ? AnyLayout(HStackLayout(spacing: 44)) : AnyLayout(VStackLayout(spacing: 24))
                 layout {
-                    VStack(spacing: 12) {
-                        Image("AppLogo")
-                            .renderingMode(.template).resizable().scaledToFit()
-                            .frame(width: wide ? 144 : 118)
-                            .accessibilityHidden(true)
-                        Text("WorldNiche")
-                            .scaledFont(size: 40, weight: .medium, design: .serif)
-                            .tracking(-1.2).lineLimit(1).minimumScaleFactor(0.5)
-                            .accessibilityAddTraits(.isHeader)
-                    }
-                    .frame(maxWidth: wide ? 310 : .infinity)
+                    WelcomeArtwork(wide: wide, compact: geometry.size.height < 780 || social.hasPendingInvitation)
+                        .frame(maxWidth: wide ? 360 : 420)
                     VStack(spacing: 20) {
                         if social.deletionPending {
                             Text("Deletion hasn’t been confirmed. Contact support before signing in again.")
                         } else {
                             if social.hasPendingInvitation {
                                 invitationChoice
-                            } else {
-                                Text("Sign in to keep your travel journal private and sync your Passport across devices.")
-                                    .font(.body)
                             }
                             appleButton
                                 .frame(height: typeSize.isAccessibilitySize ? 64 : 54)
@@ -67,7 +55,7 @@ struct AccountGate: View {
                     .frame(maxWidth: typeSize.isAccessibilitySize ? 560 : 350)
                 }
                 .fixedSize(horizontal: false, vertical: true)
-                .padding(.horizontal, 28).padding(.vertical, 32)
+                .padding(.horizontal, 28).padding(.vertical, 16)
                 .frame(maxWidth: .infinity, minHeight: geometry.size.height)
             }
             .scrollBounceBehavior(.basedOnSize)

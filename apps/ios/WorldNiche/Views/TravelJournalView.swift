@@ -41,7 +41,7 @@ struct TravelJournalView: View {
                     Picker("View", selection: $ranking) {
                         Text("Timeline").tag(false)
                         Text("Rank countries").tag(true)
-                    }.pickerStyle(.segmented)
+                    }.pickerStyle(.segmented).tourTarget(.journal)
                 }.frame(maxWidth: 860).padding(.horizontal, 20).padding(.vertical, 12)
                 if travel.visits.isEmpty {
                     ContentUnavailableView {

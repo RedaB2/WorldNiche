@@ -100,6 +100,8 @@ final class IntroInteractionUITests: XCTestCase {
         XCTAssertTrue(app.buttons["introAccountEntry"].isHittable)
         XCTAssertTrue(app.buttons["introContinueExploring"].isHittable)
         app.buttons["introContinueExploring"].tap()
+        XCTAssertTrue(app.buttons["tourSkip"].waitForExistence(timeout: 8))
+        app.buttons["tourSkip"].tap()
         XCTAssertTrue(app.staticTexts["discoverHeadline"].waitForExistence(timeout: 8))
     }
 

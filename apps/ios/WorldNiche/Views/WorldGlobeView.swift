@@ -6,7 +6,7 @@ import simd
 
 /// An offline, tactile world. The texture and hit tests use the same country polygons.
 struct WorldGlobeView: UIViewRepresentable {
-    enum Mode { case explore, location }
+    enum Mode { case explore, location, opening }
 
     let countries: [Country]
     let selectedCountry: Country?
@@ -15,6 +15,7 @@ struct WorldGlobeView: UIViewRepresentable {
     var allowsCountrySelection = true
     var mode: Mode = .explore
     var onInteraction: () -> Void = {}
+    var firstFrame: (() -> Void)? = nil
     var onSpinFinished: () -> Void = {}
     var onSelect: (Country) -> Void
 
@@ -36,6 +37,10 @@ struct WorldGlobeView: UIViewRepresentable {
         context.coordinator.allowsCountrySelection = allowsCountrySelection
         context.coordinator.mode = mode
         context.coordinator.onInteraction = onInteraction
+        if let firstFrame {
+            context.coordinator.firstFrame = firstFrame
+            view.delegate = context.coordinator
+        }
         context.coordinator.configure(view: view, countries: countries)
         return view
     }
@@ -66,12 +71,24 @@ struct WorldGlobeView: UIViewRepresentable {
     static func dismantleUIView(_ uiView: GlobeSceneView, coordinator: Coordinator) {
         coordinator.stopAnimation()
         uiView.onLayout = nil
+        uiView.delegate = nil
         uiView.scene?.rootNode.enumerateChildNodes { node, _ in node.removeAllActions() }
         uiView.scene = nil
     }
 
     @MainActor
-    final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+    final class Coordinator: NSObject, UIGestureRecognizerDelegate, SCNSceneRendererDelegate {
+        var firstFrame: (() -> Void)?
+
+        nonisolated func renderer(_ renderer: SCNSceneRenderer, didRenderScene scene: SCNScene, atTime time: TimeInterval) {
+            Task { @MainActor [weak self] in
+                guard let self, let ready = self.firstFrame else { return }
+                self.firstFrame = nil
+                self.view?.delegate = nil
+                ready()
+            }
+        }
+
         var countries: [Country] = []
         var onSelect: (Country) -> Void
         var allowsCountrySelection = true
@@ -160,6 +177,15 @@ struct WorldGlobeView: UIViewRepresentable {
             worldNode.addChildNode(markerNode)
             view.onLayout = { [weak self] in self?.updateViewport() }
             updateViewport()
+
+            if mode == .opening {
+                view.isUserInteractionEnabled = false
+                if !UIAccessibility.isReduceMotionEnabled {
+                    let turn = SCNAction.rotateBy(x: 0, y: 2 * .pi, z: 0, duration: 3.4)
+                    worldNode.runAction(.repeatForever(turn))
+                }
+                return
+            }
 
             let navigation = GlobeNavigationGesture(target: self, action: #selector(explore(_:)))
             navigation.delegate = self

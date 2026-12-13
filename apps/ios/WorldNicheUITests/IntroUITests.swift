@@ -32,6 +32,8 @@ final class IntroUITests: XCTestCase {
         XCTAssertTrue(app.buttons["introAccountEntry"].isHittable)
         XCTAssertTrue(app.buttons["introContinueExploring"].isHittable)
         app.buttons["introContinueExploring"].tap()
+        XCTAssertTrue(app.buttons["tourSkip"].waitForExistence(timeout: 8))
+        app.buttons["tourSkip"].tap()
         assertDiscovery(app)
     }
 
@@ -61,6 +63,51 @@ final class IntroUITests: XCTestCase {
         XCTAssertTrue(app.buttons["introContinueExploring"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["introContinueExploring"].isHittable)
         app.buttons["introContinueExploring"].tap()
+        XCTAssertTrue(app.buttons["tourSkip"].waitForExistence(timeout: 8))
+        app.buttons["tourSkip"].tap()
+        assertDiscovery(app)
+    }
+
+    @MainActor
+    func testWelcomeAndGuidedTour() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-worldniche-social-fixture", "gate", "-worldniche-intro-fixture", "fresh",
+                               "-worldniche-reading-fixture", "ready", "-worldniche-intro-previews-fixture", "ready"]
+        app.launch()
+        let next = app.buttons["welcomeNext"]
+        XCTAssertTrue(next.waitForExistence(timeout: 12))
+        next.tap()
+        XCTAssertEqual(app.staticTexts["welcomeTitle"].label, "Fill your Passport")
+        next.tap()
+        XCTAssertEqual(app.staticTexts["welcomeTitle"].label, "Rank your travels")
+        XCTAssertFalse(app.buttons["spinButton"].exists)
+        let apple = app.buttons.matching(NSPredicate(format: "identifier == 'accountApple' AND value == 'simulated'")).firstMatch
+        XCTAssertTrue(apple.waitForExistence(timeout: 5))
+        apple.tap()
+        XCTAssertTrue(app.buttons["introFindVisits"].waitForExistence(timeout: 12))
+        app.buttons["introContinue"].tap()
+        app.buttons["introContinue"].tap()
+        app.buttons["introContinueExploring"].tap()
+        for title in ["Start anywhere", "Let the globe choose", "Collect your stamps", "Rank your trips", "Find your people"] {
+            let heading = app.staticTexts["tourTitle"]
+            XCTAssertTrue(heading.waitForExistence(timeout: 8))
+            XCTAssertTrue(heading.wait(for: \.label, toEqual: title, timeout: 6))
+            app.buttons["tourNext"].tap()
+        }
+        XCTAssertTrue(app.buttons["tourNext"].waitForNonExistence(timeout: 5))
+        assertDiscovery(app)
+        app.buttons["Profile"].firstMatch.tap()
+        let setup = app.buttons["setupSettings"]
+        let gear = setup.waitForExistence(timeout: 3) ? setup : app.buttons["profileSettings"]
+        gear.tap()
+        let replay = app.buttons["replayTour"]
+        for _ in 0..<5 {
+            if replay.isHittable { break }
+            app.swipeUp()
+        }
+        replay.tap()
+        XCTAssertTrue(app.buttons["tourSkip"].waitForExistence(timeout: 8))
+        app.buttons["tourSkip"].tap()
         assertDiscovery(app)
     }
 
