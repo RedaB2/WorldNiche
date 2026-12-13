@@ -256,11 +256,13 @@ final class TravelUITests: XCTestCase {
         XCTAssertFalse(disclosure.label.contains("OpenAI"))
         let details = app.staticTexts["picksDataDetails"]
         XCTAssertFalse(details.exists)
+        capture("Personal picks permission", app)
         tap(app.buttons["picksData"])
         XCTAssertTrue(details.waitForExistence(timeout: 6))
         XCTAssertTrue(details.label.contains("OpenAI"))
         XCTAssertTrue(details.label.contains("rankings"))
         XCTAssertTrue(details.label.contains("ratings"))
+        capture("Personal picks disclosure", app)
         tap(app.buttons["picksData"])
         XCTAssertTrue(details.waitForNonExistence(timeout: 6))
         XCTAssertTrue(app.descendants(matching: .any)["picksPrivacy"].firstMatch.exists)

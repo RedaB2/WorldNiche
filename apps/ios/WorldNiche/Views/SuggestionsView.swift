@@ -293,7 +293,7 @@ struct PersonalPicksPermission: View {
                     }
                     .buttonStyle(.glass).accessibilityIdentifier("cancelAI")
                     Button.haptic(action: allow) {
-                        Text("Allow").frame(maxWidth: .infinity)
+                        Text("Allow").foregroundStyle(Color.white).frame(maxWidth: .infinity)
                     }
                     .buttonStyle(.glassProminent).tint(Palette.forest).accessibilityIdentifier("grantAI")
                 }
