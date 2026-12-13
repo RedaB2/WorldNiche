@@ -6,11 +6,11 @@ trap 'rm -rf "$check_dir"' EXIT
 cp "$project_dir"/WorldNiche/Resources/{countries,daily-quiz}.json "$check_dir/"
 swiftc -swift-version 6 \
   "$project_dir/WorldNiche/Models/TravelVisit.swift" \
+  "$project_dir/WorldNiche/Models/TravelSuggestions.swift" \
+  "$project_dir/WorldNiche/Models/ReviewModels.swift" \
   "$project_dir/WorldNiche/Models/TravelPhotoStore.swift" \
   "$project_dir/WorldNiche/Models/TravelStore.swift" \
   "$project_dir/WorldNiche/Models/TravelStyleCatalog.swift" \
-  "$project_dir/WorldNiche/Models/TravelSuggestions.swift" \
-  "$project_dir/WorldNiche/Models/ReviewModels.swift" \
   "$project_dir/WorldNiche/Services/Social/WhereNext.swift" \
   "$project_dir/WorldNiche/Services/Social/TravelPhotoTransport.swift" \
   "$project_dir/WorldNiche/Services/Social/TravelTransport.swift" \

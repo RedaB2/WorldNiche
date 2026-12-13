@@ -63,7 +63,8 @@ PGUSER=wn_test python3 "$project_root/tests/automatic_check_race.py" --psql "$pg
   -f "$project_root/supabase/migrations/20261211000400_friend_postcards.sql" \
   -f "$project_root/tests/friend_postcards.sql" \
   -f "$project_root/supabase/migrations/20261212000100_private_account.sql" \
-  -f "$project_root/tests/private_account.sql" \
+  -f "$project_root/tests/private_account.sql"
+PGUSER=wn_test python3 "$project_root/tests/travel_visit_race.py" --psql "$pg_bin/psql" --socket "$scratch"
+"$pg_bin/psql" -h "$scratch" -p 55433 -U wn_test -d postgres -v ON_ERROR_STOP=1 -q \
   -f "$project_root/supabase/migrations/20261212043000_where_next.sql"
 node "$project_root/tests/where_next_database.mjs" "$pg_bin/psql" "$scratch"
-PGUSER=wn_test python3 "$project_root/tests/travel_visit_race.py" --psql "$pg_bin/psql" --socket "$scratch"
