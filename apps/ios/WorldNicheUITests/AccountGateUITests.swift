@@ -221,6 +221,14 @@ final class AccountGateUITests: XCTestCase {
         tap(app.buttons["journalNote_MA"])
         let editor = app.textViews["journalNoteEditor"]
         tap(editor)
+        // The sheet can finish layout with the editor hittable but unfocused.
+        // Tap near the first line if the initial tap did not place the caret.
+        let focused = app.textViews.matching(identifier: "journalNoteEditor")
+            .matching(NSPredicate(format: "hasKeyboardFocus == YES")).firstMatch
+        if !focused.waitForExistence(timeout: 4) {
+            editor.coordinate(withNormalizedOffset: CGVector(dx: 0.25, dy: 0.1)).tap()
+            XCTAssertTrue(focused.waitForExistence(timeout: 10))
+        }
         let note = "Keep for the trip."
         editor.typeText(note)
         app.journalSaveButton(country: "Morocco", draft: note).tap()
