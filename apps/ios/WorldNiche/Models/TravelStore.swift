@@ -40,6 +40,19 @@ protocol TravelSyncing: Sendable {
     func syncVisits(owner: UUID, since: Int64, changes: [VisitChange], ranking: CountryRanking?) async throws -> VisitPage
 }
 
+/// Local only. A missing consent version means withdrawal is awaiting acknowledgement.
+/// Keep the cache in the same protected, per-account file as the preferences.
+struct WhereNextAccount: Codable, Sendable {
+    struct Cache: Codable, Sendable {
+        let digest: Data
+        let countries: [String]
+        let expiresAt: Int
+    }
+
+    let version: UUID?
+    var cache: Cache?
+}
+
 /// The visible log, pending changes, conflicts and pull cursor commit together.
 /// A tombstone has no itinerary or memory. Exploration and bookmarks never enter this file.
 private struct TravelLog: Codable {
@@ -51,6 +64,7 @@ private struct TravelLog: Codable {
     var moreToPull: Bool?
     var lastSyncedAt: Date?
     var suggestionSettings: Data?
+    var whereNextAccount: WhereNextAccount?
     var ranking: CountryRanking?
     var pendingRanking: Set<UUID> = []
     var rankingDraft: [String]?
@@ -201,6 +215,8 @@ final class TravelStore {
     var canAddSelectedCountries: Bool { isAvailable && (owner == nil || log.moreToPull == false) }
     var conflicts: [TravelVisit] { log.drafts.values.sorted(by: TravelVisit.newestFirst) }
     var suggestionSettings: Data? { log.suggestionSettings }
+    var whereNextAccount: WhereNextAccount? { log.whereNextAccount }
+    @ObservationIgnored var whereNextTask: Task<Void, Never>?
     var hasPendingChanges: Bool { !log.pending.isEmpty || !log.pendingRanking.isEmpty }
     var hasPendingRanking: Bool { !log.pendingRanking.isEmpty }
     var lastSyncedAt: Date? { log.lastSyncedAt }
@@ -324,6 +340,8 @@ final class TravelStore {
     }
 
     func suspend() {
+        whereNextTask?.cancel()
+        whereNextTask = nil
         photos.suspend()
         worker?.cancel()
         worker = nil
@@ -446,10 +464,11 @@ final class TravelStore {
     }
 
     @discardableResult
-    func setSuggestionSettings(_ value: Data?) -> Bool {
-        guard (value?.count ?? 0) <= 32768 else { return false }
+    func setSuggestionSettings(_ value: Data?, account: WhereNextAccount? = nil) -> Bool {
+        guard (value?.count ?? 0) <= 32768, account == nil || owner != nil else { return false }
         var next = log
         next.suggestionSettings = value
+        next.whereNextAccount = account
         return persist(next)
     }
 

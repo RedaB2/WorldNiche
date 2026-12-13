@@ -35,6 +35,7 @@ final class SocialStore {
     private let configuration: SocialConfiguration?
     let quiz: DailyQuizStore
     let travel: TravelStore
+    let whereNextSession = WhereNextSession()
     let api: SocialAPI?
     private let defaults: UserDefaults
     private let photoDirectory: URL?
@@ -1028,6 +1029,9 @@ final class SocialStore {
                 let dailyQuiz: [String: QuizAttempt]
                 let visits: [TravelVisit]
                 let rankedCountryIDs: [String]
+                let suggestionPreferences: SuggestionPreferences?
+                let whereNextAIEnabled: Bool
+                let whereNextCountries: [String]
                 let unresolvedVisitEdits: [TravelVisit]
                 let unresolvedRanking: [String]?
                 let journalEntries: [JournalEntry]
@@ -1038,6 +1042,9 @@ final class SocialStore {
                                     savedCountryIDs: journal.savedIDs.sorted(),
                                     dailyQuiz: quiz.attempts,
                                     visits: travel.visits, rankedCountryIDs: travel.rankedCountryIDs,
+                                    suggestionPreferences: SuggestionPreferences.read(travel.suggestionSettings),
+                                    whereNextAIEnabled: travel.whereNextAccount?.version != nil,
+                                    whereNextCountries: whereNextAIIDs,
                                     unresolvedVisitEdits: travel.conflicts, unresolvedRanking: travel.rankingConflict,
                                     journalEntries: journal.snapshot.entries.values.sorted { $0.countryId < $1.countryId },
                                     readingProgress: journal.snapshot.readingProgress,

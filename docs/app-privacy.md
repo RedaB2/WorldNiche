@@ -38,3 +38,7 @@ Post-visit reminders require a chosen home country and explicit opt-in before re
 WorldNiche never saves or transmits the coordinates. Local reminder data includes an owner marker, home and current country codes, country changes and timing, and up to six unconfirmed reminders. Each is available for review for seven days from its due time. The next app run or check removes expired entries. Opting out or changing accounts clears this data.
 
 See [travel privacy and rollout checks](travel.md). Reassess the signed-in journal, rankings, photos, reviews and friend postcards for the next release before changing the published disclosures.
+
+## Where next? activation review
+
+The quiz and ordinary globe spins work on device. Before enabling [optional AI picks](where-next.md#privacy-and-refresh), review the public moderation-only language, account-linked personalization purposes, Apple disclosures, retention and withdrawal. This feature needs its own consent. It sends a bounded profile through WorldNiche to OpenAI. Confirmed visits can contribute country codes, including visits added from Photos. Photo dates, unconfirmed suggestions, media, notes and other people’s shared stamps stay out of the profile. No public disclosures change with this branch.
