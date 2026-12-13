@@ -153,6 +153,16 @@ class ChangeRoutingTests(unittest.TestCase):
 
 
 class SimulatorVerdictTests(unittest.TestCase):
+    def test_large_batches_leave_time_for_the_fresh_permission_run(self):
+        self.assertEqual(SIMULATOR.test_minutes(1), 45)
+        self.assertEqual(SIMULATOR.test_minutes(38), 45)
+        self.assertEqual(SIMULATOR.test_minutes(49), 74)
+        self.assertEqual(SIMULATOR.test_minutes(60), 90)
+        self.assertEqual(SIMULATOR.test_minutes(80), 90)
+        workflow = (ROOT / ".github/workflows/ci.yml").read_text()
+        native = workflow.split("\n  native:", 1)[1].split("\n  gate:", 1)[0]
+        self.assertIn("timeout-minutes: 120", native)
+
     def setUp(self):
         self.ui = ["JournalUITests/testExample", "DailyQuizUITests/testAnother"]
         self.log = ("Test Case '-[WorldNicheUITests.DailyQuizUITests testAnother]' "

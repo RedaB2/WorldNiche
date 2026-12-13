@@ -83,6 +83,14 @@ def check_environment():
     validate_runtime(runtimes)
 
 
+def test_minutes(count):
+    # The 49-test run took 54 minutes before the separate Deny check.
+    # Reserve up to 90 seconds per test for larger selections.
+    if count <= 38:
+        return 45
+    return min(90, (3 * count + 1) // 2)
+
+
 def run_attempt(number, permission, expected):
     directory = OUTPUT / permission / f"attempt-{number}"
     directory.mkdir(parents=True, exist_ok=False)
@@ -98,8 +106,7 @@ def run_attempt(number, permission, expected):
         capture(["xcrun", "simctl", "bootstatus", device_id, "-b"], directory / "bootstatus.log", 300)
         phase = "UI test execution"
         ready = monotonic()
-        # The former 38-test batch used 41 minutes before analytics and additional UI groups.
-        minutes = 55 if len(expected) > 38 else 45
+        minutes = test_minutes(len(expected))
         code = capture([
             "xcodebuild", "test-without-building",
             "-project", "apps/ios/WorldNiche.xcodeproj", "-scheme", "WorldNiche",
