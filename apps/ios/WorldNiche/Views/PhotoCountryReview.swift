@@ -8,6 +8,7 @@ struct PhotoCountryReview: View {
     @Environment(\.dynamicTypeSize) private var type
     @State private var session = PhotoImportSession()
     @State private var anchor = UIView()
+    @State private var editing: PhotoCountryHint?
     @State private var manual = false
     @State private var manualSave: UUID?
     let completed: () -> Void
@@ -47,6 +48,18 @@ struct PhotoCountryReview: View {
             .sheet(isPresented: $manual, onDismiss: {
                 if manualSave == travel.workspaceID { finish() }
             }) { VisitEditor { manualSave = travel.workspaceID } }
+            .sheet(item: $editing) { hint in
+                if session.stage == .review, session.chosen.contains(hint.id) {
+                    PhotoDateChoices(hint: hint, selected: session.dates[hint.id],
+                                     updating: session.originals[hint.id] != nil) { date in
+                        session.chooseDate(date, for: hint.id)
+                        editing = nil
+                    }
+                    .privacySensitive()
+                    .opacity(phase == .active ? 1 : 0)
+                }
+            }
+            .onChange(of: session.stage) { if session.stage != .review { editing = nil } }
             .onAppear { session.open(travel, active: phase == .active) }
             .onChange(of: phase) { session.phaseChanged(phase, travel: travel) }
             .onChange(of: travel.workspaceID) { session.close(); dismiss() }
@@ -122,15 +135,18 @@ struct PhotoCountryReview: View {
         default: break
         }
         switch session.stage {
-        case .unavailable: return "Finish syncing so we can skip countries already in your Journal."
+        case .unavailable: return "Finish syncing your Journal before reviewing visits."
         case .interrupted: return "Access changed or the scan stopped. Check again for a fresh list."
         case .scanning: return "Checking photo locations on this device."
         case .authorizing, .managing: return "Only photos you allow will be checked."
         case .review:
             if session.total == 0 { return "Choose photos with saved locations or log a visit by hand." }
             if session.located == 0 { return "These photos have no saved locations. You can still log a visit." }
-            return "We skip logged countries, unmapped places and locations near borders."
+            return "We skip dated visits, repeat visits and uncertain locations. You can edit a visit in Journal."
         case .welcome:
+            if !travel.undatedPhotoCandidates.isEmpty {
+                return "Check Photos for missing visit dates and new countries. You choose which visits to update."
+            }
             return "Choose photos or allow your library. WorldNiche checks dates and locations on this device."
         }
     }
@@ -144,7 +160,7 @@ struct PhotoCountryReview: View {
             } else { ProgressView() }
         } else {
             if session.stage == .welcome && session.access != .denied && session.access != .restricted {
-                Label("Only confirmed countries and optional years sync privately. Photos aren’t attached or uploaded.",
+                Label("Only confirmed countries and visit dates sync privately. Photos aren’t attached or uploaded.",
                       systemImage: "lock.fill")
                     .font(.footnote).foregroundStyle(Palette.muted)
                     .multilineTextAlignment(.leading)
@@ -194,7 +210,9 @@ struct PhotoCountryReview: View {
                 .scaledFont(size: 30, design: .serif).tracking(-0.6).accessibilityAddTraits(.isHeader)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityIdentifier("photoReviewHeading")
-            Text("Skip stopovers and saved images. Visit years are optional.")
+            Text(session.originals.isEmpty
+                 ? "Check the suggested photo dates. Choose one visit per country and skip stopovers or saved images."
+                 : "Only update a visit if the photo date matches that trip. Tap a selected date to change it.")
                 .font(.subheadline).foregroundStyle(Palette.muted)
             if session.access == .limited { manage }
             let column = GridItem(.flexible(), spacing: 14, alignment: .top)
@@ -213,17 +231,22 @@ struct PhotoCountryReview: View {
 
     private func row(_ hint: PhotoCountryHint, country: Country) -> some View {
         let selected = session.chosen.contains(hint.id)
-        let clues = hint.years.prefix(3).map(String.init).joined(separator: ", ") + (hint.years.count > 3 ? "…" : "")
+        let updating = session.originals[hint.id] != nil
+        let date = selected ? session.dates[hint.id] : hint.suggestedDate
         let photos = hint.count == 1 ? "1 photo" : "\(hint.count) photos"
         return VStack(alignment: .leading, spacing: 0) {
             Button {
-                session.toggle(hint.id)
+                session.toggle(hint)
             } label: {
                 HStack(spacing: 14) {
                     Text(country.flag).font(.title).accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: 4) {
                         Text(country.name).scaledFont(size: 22, design: .serif)
-                        Text([photos, clues].filter { !$0.isEmpty }.joined(separator: " · "))
+                        if updating {
+                            Label("Update existing visit", systemImage: "calendar.badge.plus")
+                                .font(.footnote.weight(.medium))
+                        }
+                        Text(selected ? photos : "\(photos) · \(photoDateLabel(date))")
                             .font(.footnote).foregroundStyle(Palette.muted)
                     }
                     Spacer(minLength: 0)
@@ -238,31 +261,37 @@ struct PhotoCountryReview: View {
             .accessibilityAddTraits(selected ? .isSelected : [])
             .accessibilityIdentifier("photoCountry_\(hint.id)")
             .sensoryFeedback(.selection, trigger: selected)
-            if selected && !hint.years.isEmpty {
+            if selected {
                 Divider().padding(.horizontal, 16)
-                HStack {
-                    Text("Visit year").font(.subheadline)
-                    Spacer()
-                    Menu {
-                        Picker("Visit year", selection: Binding(get: { session.years[hint.id] },
-                            set: { session.chooseYear($0, for: hint.id) })) {
-                            Text("Unknown").tag(Int?.none)
-                            ForEach(hint.years, id: \.self) { Text(String($0)).tag(Optional($0)) }
-                        }
-                    } label: {
-                        HStack {
-                            Text(session.years[hint.id].map(String.init) ?? "Unknown")
-                            Image(systemName: "chevron.up.chevron.down").font(.caption2)
-                        }.font(.subheadline.weight(.semibold)).frame(minHeight: 44)
-                    }.accessibilityLabel("Visit year for \(country.name)")
-                        .accessibilityValue(session.years[hint.id].map(String.init) ?? "Unknown")
-                        .accessibilityIdentifier("photoYear_\(hint.id)")
-                }.padding(.horizontal, 16)
+                Button {
+                    editing = hint
+                } label: {
+                    HStack {
+                        Text("Visit date")
+                        Spacer()
+                        Text(date == nil ? "Add date" : photoDateLabel(date)).fontWeight(.semibold)
+                        Image(systemName: "chevron.right").font(.caption2)
+                    }
+                    .font(.subheadline).frame(minHeight: 46)
+                    .padding(.horizontal, 16).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Visit date for \(country.name)")
+                .accessibilityValue(photoDateLabel(date))
+                .accessibilityIdentifier("photoDate_\(hint.id)")
             }
         }
         .background(selected ? Palette.pine.opacity(0.07) : Palette.card, in: RoundedRectangle(cornerRadius: 20))
         .overlay(RoundedRectangle(cornerRadius: 20).stroke(selected ? Palette.pine : Palette.line,
                                                          lineWidth: selected ? 1.5 : 0.7))
+    }
+
+    private var confirmationTitle: String {
+        let count = session.chosen.count
+        let updates = session.chosen.filter { session.originals[$0] != nil }.count
+        if updates == 0 { return count == 0 ? "Add selected" : "Add selected (\(count))" }
+        if updates == count { return "Update dates (\(updates))" }
+        return "Add \(count - updates) · Update \(updates)"
     }
 
     private var confirmation: some View {
@@ -272,7 +301,7 @@ struct PhotoCountryReview: View {
                 guard !social.deletionPending, session.confirm(travel) else { return }
                 finish()
             } label: {
-                Label(session.chosen.isEmpty ? "Add selected" : "Add selected (\(session.chosen.count))", systemImage: "lock.fill")
+                Label(confirmationTitle, systemImage: "lock.fill")
                     .font(.headline).foregroundStyle(session.chosen.isEmpty ? Palette.pine : .white)
                     .frame(maxWidth: .infinity, minHeight: 52)
                     .background(session.chosen.isEmpty ? Palette.line : Palette.forest, in: Capsule())
@@ -283,9 +312,67 @@ struct PhotoCountryReview: View {
     }
 
     private func finish() {
-        session.close()
         completed()
         dismiss()
+    }
+}
+
+private func photoDateLabel(_ date: DateComponents?) -> String {
+    TravelVisit.dateLabel(year: date?.year, month: date?.month, day: date?.day)
+}
+
+private struct PhotoDateChoices: View {
+    @Environment(\.dismiss) private var dismiss
+    let hint: PhotoCountryHint
+    let selected: DateComponents?
+    let updating: Bool
+    let choose: (DateComponents?) -> Void
+    @State private var manual = Date.now
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section {
+                    DisclosureGroup("Enter a date") {
+                        DatePicker("Visit date", selection: $manual, in: ...Date.now, displayedComponents: .date)
+                            .environment(\.calendar, TravelVisit.tripCalendar)
+                        Button("Use this date") {
+                            choose(TravelVisit.tripCalendar.dateComponents([.year, .month, .day], from: manual))
+                        }
+                    }
+                    if !updating { Button("Leave date unknown") { choose(nil) } }
+                    if !hint.dates.isEmpty {
+                        Menu("Save just the year") {
+                            ForEach(Set(hint.dates.compactMap(\.year)).sorted(by: >), id: \.self) { year in
+                                Button(String(year)) { choose(DateComponents(year: year)) }
+                            }
+                        }
+                    }
+                }
+                if !hint.dates.isEmpty {
+                    Section {
+                        ForEach(hint.dates, id: \.self) { date in
+                            Button {
+                                choose(date)
+                            } label: {
+                                HStack {
+                                    Text(photoDateLabel(date))
+                                    Spacer()
+                                    if date == selected { Image(systemName: "checkmark") }
+                                }
+                            }
+                        }
+                    } header: {
+                        Text("Dates from Photos")
+                    } footer: {
+                        Text("Choose a date you were there. Where time zones disagree, only the month or year may be known. Log return trips separately.")
+                    }
+                }
+            }
+            .navigationTitle(CountryRepository.country(id: hint.id)?.name ?? "Visit date")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
+        }
     }
 }
 

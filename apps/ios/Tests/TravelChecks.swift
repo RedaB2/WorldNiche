@@ -230,7 +230,7 @@ struct TravelChecks {
         let existing = TravelVisit(countryId: "FR", year: 2022, rating: 5, memory: "Keep this")
         let japan = TravelVisit(countryId: "JP", createdAt: 42)
         let france = TravelVisit(countryId: "FR", year: 2020)
-        let italy = TravelVisit(countryId: "IT", year: 2023)
+        let italy = TravelVisit(countryId: "IT", year: 2023, month: 6, day: 17, createdAt: 42)
         let selected = [japan, italy, france, TravelVisit(countryId: "JP", year: 2021)]
         var phone = TravelStore(directory: directory)
         let guestWorkspace = phone.workspaceID
@@ -239,7 +239,7 @@ struct TravelChecks {
         precondition(phone.setSuggestionSettings(Data([4])))
         // A bad selection rejects the whole batch, including valid rows before it.
         for invalid in [TravelVisit(countryId: "XX"), TravelVisit(countryId: "IT", year: 9999),
-                        TravelVisit(countryId: "IT", year: 2022, month: 3), existing,
+                        TravelVisit(countryId: "IT", year: 2022, month: 2, day: 29), existing,
                         TravelVisit(countryId: "MA", city: "Private")] {
             precondition(phone.addSelectedCountries([japan, invalid], for: nil) == nil)
             precondition(phone.errorMessage != nil && phone.visits == [existing])
@@ -250,6 +250,7 @@ struct TravelChecks {
         precondition(phone.suggestionSettings == Data([4]) && !phone.hasPendingChanges && phone.errorMessage == nil)
         let unknown = guestLog.first { $0.countryId == "JP" }!
         precondition(unknown.year == nil && unknown.id != japan.id && unknown.createdAt != japan.createdAt)
+        precondition(unknown.travelDate == "Date unknown" && phone.undatedPhotoCandidates == ["JP": unknown])
         precondition(phone.photos.items(for: unknown.id).isEmpty)
         precondition(phone.addSelectedCountries(selected, for: nil) == 0 && phone.visits == guestLog)
         phone.suspend()
@@ -283,7 +284,9 @@ struct TravelChecks {
         await phone.synchronize()
         let signedLog = phone.visits
         precondition(phone.hasPendingChanges && signedLog.count == 3 && !signedLog.contains(existing))
-        precondition(signedLog.first { $0.countryId == "IT" }?.year == 2023)
+        let dated = signedLog.first { $0.countryId == "IT" }!
+        precondition(dated.id != italy.id && dated.createdAt != italy.createdAt && dated.durationDays == nil)
+        precondition(dated.travelDate == "17 \(TravelVisit.tripCalendar.shortMonthSymbols[5]) 2023")
         await server.set(.loseReceipt)
         await phone.synchronize()
         phone = TravelStore(directory: directory)
@@ -300,7 +303,7 @@ struct TravelChecks {
         await server.set(.stopAfterPage)
         await duo.synchronize()
         let expanded = selected + [TravelVisit(countryId: "MA")]
-        precondition(duo.visits.count == 2 && !duo.canAddSelectedCountries)
+        precondition(duo.visits.count == 2 && !duo.canAddSelectedCountries && duo.undatedPhotoCandidates.isEmpty)
         precondition(duo.addSelectedCountries(expanded, for: owner) == nil && !duo.hasPendingChanges)
         duo = TravelStore(directory: restore)
         duo.activate(owner, transport: server)
@@ -311,6 +314,8 @@ struct TravelChecks {
         await duo.synchronize()
         await phone.synchronize()
         precondition(duo.visits.count == 4 && duo.visits == phone.visits && !duo.hasPendingChanges)
+        let restored = PassportSummary(duo.visits, year: 2023)
+        precondition(restored.stamps.count == 1 && restored.stamps.first?.visits == [dated] && restored.days == 0)
 
         // Force the atomic file replacement to fail without touching real device files.
         let blocked = root.appending(path: "blocked-selections")
@@ -318,6 +323,76 @@ struct TravelChecks {
         try FileManager.default.createDirectory(at: blocked.appending(path: "guest.json"), withIntermediateDirectories: true)
         precondition(unavailable.addSelectedCountries(selected, for: nil) == nil)
         precondition(unavailable.visits.isEmpty && unavailable.errorMessage != nil)
+    }
+
+    private static func checkPhotoDateRecovery(in root: URL) async {
+        let owner = UUID(), server = SyntheticTravelServer(owner)
+        let cache = root.appending(path: "date-recovery")
+        var phone = TravelStore(directory: cache, retryDelays: [])
+        phone.activate(owner, transport: server)
+        await phone.synchronize()
+        let original = TravelVisit(countryId: "FR", durationDays: 5, rating: 4, budget: 2,
+                                   styles: ["Art"], memory: "Keep this", city: "Lyon")
+        precondition(phone.save(original) && phone.rankCountries(["FR"]))
+        await phone.synchronize()
+        let snapshot = phone.undatedPhotoCandidates
+        precondition(snapshot == ["FR": original])
+        let clue = TravelVisit(countryId: "FR", year: 2024, month: 2, day: 29)
+        let other = TravelVisit(countryId: "JP", year: 2023, month: 5)
+        precondition(phone.addSelectedCountries([clue], for: owner) == 0)
+        precondition(phone.addSelectedCountries([clue], for: UUID(), updating: snapshot) == nil)
+        precondition(phone.addSelectedCountries([clue, clue], for: owner, updating: snapshot) == nil)
+        precondition(phone.addSelectedCountries([TravelVisit(countryId: "FR")], for: owner, updating: snapshot) == nil)
+        precondition(phone.visits == [original] && !phone.hasPendingChanges)
+
+        // Repair and add offline. Even a lost reply must preserve the original ID and details.
+        await server.set(.loseReceipt)
+        precondition(phone.addSelectedCountries([other, clue], for: owner, updating: snapshot) == 2)
+        await phone.synchronize()
+        var repaired = original
+        repaired.year = 2024
+        repaired.month = 2
+        repaired.day = 29
+        precondition(phone.hasPendingChanges && phone.visits.first == repaired)
+        phone.suspend()
+        phone = TravelStore(directory: cache, retryDelays: [])
+        phone.activate(owner, transport: server)
+        precondition(phone.visits.first == repaired && phone.undatedPhotoCandidates.isEmpty)
+        await server.set(.normal)
+        await phone.synchronize()
+        let duo = TravelStore(directory: root.appending(path: "date-recovery-duo"))
+        duo.activate(owner, transport: server)
+        await duo.synchronize()
+        precondition(duo.visits == phone.visits && duo.visits.count == 2 && duo.rankedCountryIDs == ["FR"])
+        precondition(duo.visits.last?.month == 5 && duo.visits.last?.day == nil)
+        precondition(duo.addSelectedCountries([clue], for: owner, updating: snapshot) == nil)
+        precondition(duo.addSelectedCountries([clue], for: owner, updating: ["FR": repaired]) == nil)
+        precondition(duo.visits.first == repaired && !duo.hasPendingChanges)
+
+        // A return trip retains its own date, but both visits share one lifetime stamp.
+        let later = TravelVisit(countryId: "FR", year: 2025, month: 7, day: 9)
+        precondition(duo.save(later))
+        await duo.synchronize()
+        await phone.synchronize()
+        let summary = PassportSummary(phone.visits)
+        precondition(summary.visits.count == 3 && summary.stamps.count == 2 && summary.days == 5)
+        precondition(summary.stamps.first?.visits == [later, repaired])
+        precondition(PassportSummary(phone.visits, year: 2024).stamps.first?.visits == [repaired])
+
+        // Never retarget a stale selection after an edit, second visit or deletion.
+        phone.activate(nil)
+        precondition(phone.save(original))
+        var edited = original
+        edited.memory = "Changed during review"
+        precondition(phone.save(edited, replacing: original))
+        precondition(phone.addSelectedCountries([other, clue], for: nil, updating: snapshot) == nil)
+        let latest = phone.undatedPhotoCandidates
+        precondition(phone.visits == [edited] && latest == ["FR": edited])
+        precondition(phone.save(later) && phone.undatedPhotoCandidates.isEmpty)
+        precondition(phone.addSelectedCountries([other, clue], for: nil, updating: latest) == nil)
+        precondition(phone.delete(later) && phone.delete(edited))
+        precondition(phone.addSelectedCountries([other, clue], for: nil, updating: latest) == nil)
+        precondition(phone.visits.isEmpty)
     }
 
     private static func checkPhotoConflicts(in root: URL) async throws {
@@ -347,6 +422,8 @@ struct TravelChecks {
         await phone.synchronize()
         precondition(phone.visits.isEmpty && phone.conflicts == [trip] && phone.photos.pendingCount(for: trip.id) == 1)
         precondition(phone.photos.data(for: original.id) == nil && !phone.hasPendingChanges)
+        precondition(phone.addSelectedCountries([TravelVisit(countryId: "FR", year: 2023)], for: owner) == nil)
+        precondition(phone.visits.isEmpty && !phone.hasPendingChanges)
 
         // Simulate termination between staging a copy and committing the new visit.
         let interrupted = UUID()
@@ -383,6 +460,7 @@ struct TravelChecks {
         await checkRankings(in: root)
         await checkRankingConflictWithPendingDeletes(in: root)
         try await checkSelectedCountries(in: root)
+        await checkPhotoDateRecovery(in: root)
         try await checkPhotoConflicts(in: root)
         let first = root.appending(path: "device1")
         let second = root.appending(path: "device2")
@@ -400,6 +478,11 @@ struct TravelChecks {
         precondition(!TravelVisit(countryId: "FR", year: 2024, day: 4).isValid())
         precondition(!TravelVisit(countryId: "FR", year: 2025, month: 2, day: 29).isValid())
         precondition(!TravelVisit(countryId: "FR", year: 9999).isValid())
+        // At 10:00 UTC the following day has begun in UTC+14.
+        let boundary = try Date("2024-12-31T10:00:00Z", strategy: .iso8601)
+        let newYear = TravelVisit(countryId: "KI", year: 2025, month: 1, day: 1)
+        precondition(!newYear.isValid(asOf: boundary.addingTimeInterval(-1)))
+        precondition(newYear.isValid(asOf: boundary))
         precondition(!TravelVisit(countryId: "FR", durationDays: -1).isValid())
         precondition(!TravelVisit(countryId: "FR", rating: 0).isValid())
         precondition(!TravelVisit(countryId: "FR", budget: 4).isValid())

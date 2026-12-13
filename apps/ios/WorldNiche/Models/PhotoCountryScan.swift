@@ -11,7 +11,13 @@ nonisolated enum PhotoCountryAccess: Sendable, Equatable {
 nonisolated struct PhotoCountryHint: Identifiable, Sendable, Equatable {
     let id: String
     let count: Int
-    let years: [Int]
+    // Unique calendar dates, never timestamps. One suggestion per country
+    // avoids treating a span between trips as a single stay.
+    let dates: [DateComponents]
+
+    var suggestedDate: DateComponents? {
+        dates.first { $0.day != nil } ?? dates.first
+    }
 }
 
 nonisolated struct PhotoCountryReport: Sendable {
@@ -30,7 +36,7 @@ nonisolated enum PhotoCountryScan {
 
     private struct Tally {
         var count = 0
-        var years = Set<Int>()
+        var dates = Set<DateComponents>()
     }
 
     static func collect(
@@ -44,7 +50,7 @@ nonisolated enum PhotoCountryScan {
             guard access() == permission else { throw CocoaError(.fileReadNoPermission) }
         }
         try validate()
-        let calendar = Calendar(identifier: .gregorian)
+        let calendar = try PhotoCalendar()
         var tallies: [String: Tally] = [:]
         var located = 0
         var processed = 0
@@ -64,9 +70,8 @@ nonisolated enum PhotoCountryScan {
                     tallies[country, default: Tally()].count += 1
                     guard let date = photo.creationDate, date.timeIntervalSinceReferenceDate.isFinite,
                           date <= now else { continue }
-                    let parts = calendar.dateComponents([.era, .year], from: date)
-                    if parts.era == 1, let year = parts.year, (1...9999).contains(year) {
-                        tallies[country, default: Tally()].years.insert(year)
+                    if let day = calendar.date(date, in: country) {
+                        tallies[country, default: Tally()].dates.insert(day)
                     }
                 }
             }
@@ -78,7 +83,10 @@ nonisolated enum PhotoCountryScan {
             }
         }
         var hints: [PhotoCountryHint] = tallies.map { id, value in
-            PhotoCountryHint(id: id, count: value.count, years: value.years.sorted(by: >))
+            let dates = value.dates.sorted {
+                ($0.year ?? 0, $0.month ?? 0, $0.day ?? 0) > ($1.year ?? 0, $1.month ?? 0, $1.day ?? 0)
+            }
+            return PhotoCountryHint(id: id, count: value.count, dates: dates)
         }
         hints.sort { $0.count == $1.count ? $0.id < $1.id : $0.count > $1.count }
         try validate()

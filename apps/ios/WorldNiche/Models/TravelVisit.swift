@@ -30,7 +30,9 @@ struct TravelVisit: Codable, Identifiable, Hashable, Sendable {
         guard let year else { return month == nil && day == nil }
         guard (1...9999).contains(year), day == nil || month != nil else { return false }
         var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = .current
+        // Like sync_travel_visits, accept a day that has already begun anywhere.
+        // A traveler’s calendar day may be ahead of the device reviewing it.
+        calendar.timeZone = TimeZone(secondsFromGMT: 14 * 3600)!
         let first = DateComponents(year: year, month: month ?? 1, day: day ?? 1)
         guard first.isValidDate(in: calendar), let date = calendar.date(from: first) else { return false }
         return calendar.compare(date, to: now, toGranularity: .day) != .orderedDescending

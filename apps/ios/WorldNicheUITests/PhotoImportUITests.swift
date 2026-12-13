@@ -90,15 +90,17 @@ final class PhotoImportUITests: XCTestCase {
         let add = app.buttons["addPhotoCountries"]
         XCTAssertFalse(add.isEnabled)
         app.buttons["photoCountry_FR"].tap()
-        app.buttons["photoYear_FR"].tap()
-        app.buttons["2023"].tap()
+        XCTAssertEqual(app.buttons["photoDate_FR"].value as? String, "14 Jul 2024")
+        app.buttons["photoDate_FR"].tap()
+        app.buttons["23 Feb 2023"].tap()
         app.buttons["photoCountry_JP"].tap()
-        XCTAssertEqual(app.buttons["photoYear_JP"].value as? String, "Unknown")
+        XCTAssertEqual(app.buttons["photoDate_JP"].value as? String, "8 Apr 2025")
         capture("Review selected countries", app)
         add.tap()
         XCTAssertTrue(app.staticTexts["passportVisits"].waitForExistence(timeout: 8))
         XCTAssertEqual(app.staticTexts["passportVisits"].label, "2")
-        XCTAssertTrue(app.buttons["stamp_JP"].exists)
+        XCTAssertTrue(app.buttons["stamp_JP"].label.contains("8 APR 2025"))
+        XCTAssertTrue(app.buttons["stamp_FR"].label.contains("23 FEB 2023"))
         XCTAssertFalse(app.buttons["stamp_MA"].exists)
         app.buttons["passportPeriod"].tap()
         app.buttons["2023"].tap()
@@ -118,6 +120,41 @@ final class PhotoImportUITests: XCTestCase {
         XCTAssertFalse(app.buttons["editVisit_MA"].exists)
     }
 
+    @MainActor func testPassportRepairsUndatedVisitAfterRelaunch() {
+        let app = launch("full")
+        app.buttons["scanPhotoCountries"].tap()
+        app.buttons["photoCountry_JP"].tap()
+        app.buttons["photoDate_JP"].tap()
+        app.buttons["Leave date unknown"].tap()
+        app.buttons["addPhotoCountries"].tap()
+        let stamp = app.buttons["stamp_JP"]
+        XCTAssertTrue(stamp.waitForExistence(timeout: 8))
+        XCTAssertTrue(stamp.label.contains("DATE UNKNOWN"))
+        app.terminate()
+        app.launchArguments = ["-worldniche-skip-intro", "-worldniche-journal-fixture", "resume",
+                               "-worldniche-reading-fixture", "ready", "-worldniche-photo-hints", "limited"]
+        app.launch()
+        XCTAssertTrue(app.buttons["Passport"].firstMatch.waitForExistence(timeout: 16))
+        app.buttons["Passport"].firstMatch.tap()
+        XCTAssertTrue(stamp.waitForExistence(timeout: 8))
+        XCTAssertTrue(stamp.label.contains("DATE UNKNOWN"))
+        app.buttons["passportFindVisits"].tap()
+        app.buttons["scanPhotoCountries"].tap()
+        let country = app.buttons["photoCountry_JP"]
+        XCTAssertTrue(country.waitForExistence(timeout: 6))
+        XCTAssertTrue(country.label.contains("Update existing visit"))
+        let save = app.buttons["addPhotoCountries"]
+        XCTAssertFalse(save.isEnabled)
+        country.tap()
+        XCTAssertEqual(app.buttons["photoDate_JP"].value as? String, "8 Apr 2025")
+        XCTAssertTrue(save.label.contains("Update dates"))
+        save.tap()
+        XCTAssertTrue(stamp.waitForExistence(timeout: 8))
+        XCTAssertTrue(stamp.label.contains("8 APR 2025"))
+        XCTAssertEqual(app.staticTexts["passportVisits"].label, "1")
+        XCTAssertEqual(app.staticTexts["passportCountries"].label, "1")
+    }
+
     @MainActor func testLimitedRemovalsAndEmptyResult() {
         let app = launch("limited")
         app.buttons["scanPhotoCountries"].tap()
@@ -129,8 +166,11 @@ final class PhotoImportUITests: XCTestCase {
         XCTAssertFalse(app.buttons["addPhotoCountries"].isEnabled)
         app.buttons["photoCountry_JP"].tap()
         app.buttons["photoCountry_MA"].tap()
+        XCTAssertEqual(app.buttons["photoDate_MA"].value as? String, "Date unknown")
         app.buttons["addPhotoCountries"].tap()
         XCTAssertTrue(app.staticTexts["passportVisits"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.buttons["stamp_JP"].label.contains("8 APR 2025"))
+        XCTAssertTrue(app.buttons["stamp_MA"].label.contains("DATE UNKNOWN"))
         app.buttons["Journal"].firstMatch.tap()
         app.buttons["journalFindVisits"].tap()
         app.buttons["manageSelectedPhotos"].tap()

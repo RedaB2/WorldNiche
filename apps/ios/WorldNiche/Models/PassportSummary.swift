@@ -7,7 +7,9 @@ extension TravelVisit {
         return calendar
     }
 
-    var travelDate: String {
+    var travelDate: String { Self.dateLabel(year: year, month: month, day: day) }
+
+    static func dateLabel(year: Int?, month: Int?, day: Int?) -> String {
         guard let year else { return "Date unknown" }
         guard let month else { return String(year) }
         let name = Self.tripCalendar.shortMonthSymbols[month - 1]
