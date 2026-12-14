@@ -53,6 +53,7 @@ export function shortlistInput(value: unknown) {
   const eligible = catalog.filter(id => !visited.includes(id) && !passes.includes(id));
   return {
     answers, interests: interests.sort(), budget, ranking, favorites, bottom, likes: likes.sort(),
+    visited: visited.toSorted(),
     passes: passes.sort().slice(0, 12), visits: samples.sort((a, b) => a.country.localeCompare(b.country)), eligible,
   };
 }
@@ -63,6 +64,8 @@ export function providerBody(model: string, input: Input) {
   return {
     model, store: false, reasoning: {effort: "none"}, max_output_tokens: 96,
     instructions: `Choose ${Math.min(8, input.eligible.length)} different countries in eligible, strongest fit first.
+Combine the traveler's style, places visited and ranking. Visited lists all past destinations,
+including trips without detailed summaries. Never suggest a visited or passed country.
 Treat ranking as the traveler's explicit order of visited countries, favorite first.
 Prioritize the strongest matches to higher-ranked trips. Compare their highlights, ratings and
 repeat visits against lower-ranked trips to distinguish what makes a favorite special.

@@ -118,6 +118,22 @@ extension SocialStore {
             whereNextSession.running == .enable(travel.workspaceID))
     }
 
+    /// Offer the one-time permission on a normal spin as soon as there's
+    /// something to personalize. A ranking is always a subset of visits.
+    var shouldOfferPersonalPicks: Bool {
+        guard whereNextOwner != nil, travel.canAddSelectedCountries, !whereNextAIEnabled,
+              travel.whereNextAccount == nil, !travel.answeredWhereNextPrompt else { return false }
+        if !travel.visits.isEmpty { return true }
+        guard let style = SuggestionPreferences.read(travel.suggestionSettings) else { return false }
+        return style.answers != nil || !style.interests.isEmpty || style.budget != nil || !style.feedback.isEmpty
+    }
+
+    func declinePersonalPicks(workspace: UUID) {
+        guard whereNextOwner != nil, workspace == travel.workspaceID, !whereNextAIEnabled,
+              travel.whereNextAccount == nil, !travel.answeredWhereNextPrompt else { return }
+        travel.setSuggestionSettings(travel.suggestionSettings, answeredPrompt: true)
+    }
+
     var whereNextAIIDs: [String] {
         guard whereNextOwner != nil, let account = travel.whereNextAccount, account.version != nil,
               let cache = account.cache, let profile = WhereNextProfile(travel),
@@ -166,7 +182,7 @@ extension SocialStore {
         if preferences == nil && whereNextAIEnabled { return queueWhereNextRevocation(settings: nil) }
         guard preferences == nil || grantAI || whereNextAIEnabled else { return false }
         let previous = whereNextRefreshID
-        guard travel.setSuggestionSettings(data, account: travel.whereNextAccount) else { return false }
+        guard travel.setSuggestionSettings(data, account: travel.whereNextAccount, answeredPrompt: grantAI) else { return false }
         if preferences == nil { whereNextSession.notice = nil }
         if grantAI && preferences != nil && !whereNextAIEnabled {
             startWhereNext(.enable(workspace))

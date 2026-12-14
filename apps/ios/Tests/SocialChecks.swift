@@ -1229,10 +1229,20 @@ private final class CheckSuite {
         let store = makeStore(defaults)
         await store.refresh()
         let workspace = store.travel.workspaceID
+        check(!store.shouldOfferPersonalPicks, "An empty Passport and style skip the automatic permission step")
         var prefs = SuggestionPreferences(interests: [.history, .food], budget: 2,
                                           answers: [.linger, .plan, .quiet, .streets])
         check(store.travel.setSuggestionSettings(try? JSONEncoder().encode(prefs)),
               "Restore an existing style without a grant")
+        check(store.shouldOfferPersonalPicks, "A saved style alone prompts on the next spin")
+        store.declinePersonalPicks(workspace: UUID())
+        check(store.shouldOfferPersonalPicks, "An obsolete screen cannot answer for a different workspace")
+        store.declinePersonalPicks(workspace: workspace)
+        let declined = makeStore(defaults)
+        await declined.refresh()
+        check(!store.shouldOfferPersonalPicks && !declined.shouldOfferPersonalPicks &&
+              SuggestionPreferences.read(declined.travel.suggestionSettings) == prefs,
+              "Not now survives relaunch and preserves saved style for a later explicit grant")
         store.scheduleWhereNextRefresh()
         check(!store.whereNextAIEnabled && fixture.observed(endpoint).isEmpty,
               "Sign-in and local quiz never grant AI access")
@@ -1251,7 +1261,8 @@ private final class CheckSuite {
         fixture.clearRequests()
         store.saveWhereNext(prefs, workspace: workspace, grantAI: true)
         await settle(store)
-        check(!store.isGeneratingWhereNext && store.whereNextAIEnabled && store.whereNextAIIDs.first == "SI" && requests("refresh").count == 1,
+        check(!store.isGeneratingWhereNext && store.whereNextAIEnabled && !store.shouldOfferPersonalPicks &&
+              store.whereNextAIIDs.first == "SI" && requests("refresh").count == 1,
               "One explicit grant gets a quiz-based shortlist with zero visits")
         let first = requests("refresh").first
         let quiz = first?.json()["profile"] as? [String: Any]
@@ -1295,6 +1306,9 @@ private final class CheckSuite {
         let last = requests("refresh").last
         let profile = last?.json()["profile"] as? [String: Any]
         let summaries = profile?["visits"] as? [[String: Any]]
+        check(profile?["answers"] as? [String] == ["linger", "plan", "quiet", "streets"] &&
+              profile?["visited"] as? [String] == ["FR", "JP"] && profile?["ranking"] as? [String] == ["JP", "FR"],
+              "One grant combines existing style with subsequent visits and the full ranking")
         let repeatTrip = summaries?.first { $0["country"] as? String == "JP" }
         check(requests("refresh").count == 2 && profile?["likes"] as? [String] == ["IT", "MX"] &&
               profile?["passes"] as? [String] == ["ES"], "A burst of edits coalesces into one new shortlist")
@@ -1347,6 +1361,8 @@ private final class CheckSuite {
         await settle(resumed)
         check(requests("disable").count == 2 && resumed.travel.whereNextAccount == nil,
               "Pending withdrawal survives relaunch and retries without disclosing a profile")
+        check(!resumed.shouldOfferPersonalPicks && !resumed.travel.visits.isEmpty,
+              "A withdrawal never prompts again just because the Passport still has trips")
 
         let otherDevice = makeStore(isolatedDefaults())
         await otherDevice.refresh()
@@ -1359,7 +1375,8 @@ private final class CheckSuite {
         await settle(otherDevice)
         resumed.scheduleWhereNextRefresh()
         await settle(resumed)
-        check(!resumed.whereNextAIEnabled && resumed.whereNextAIIDs.isEmpty && requests("refresh").count == before,
+        check(!resumed.whereNextAIEnabled && !resumed.shouldOfferPersonalPicks &&
+              resumed.whereNextAIIDs.isEmpty && requests("refresh").count == before,
               "A fresh device can revoke, the first device checks consent before any new disclosure")
 
         let old = resumed.travel.workspaceID
@@ -1388,7 +1405,7 @@ private final class CheckSuite {
         await resumed.deleteAccountAndData()
         let erased = TravelStore(defaults: defaults)
         erased.activate(userA)
-        check(erased.whereNextAccount == nil && erased.suggestionSettings == nil,
+        check(erased.whereNextAccount == nil && !erased.answeredWhereNextPrompt && erased.suggestionSettings == nil,
               "Confirmed account deletion removes local consent, cache and choices")
     }
 

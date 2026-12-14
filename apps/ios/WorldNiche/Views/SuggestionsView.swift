@@ -63,7 +63,7 @@ struct SuggestionSettingsView: View {
                 }
             }
             .sheet(isPresented: $showPermission) {
-                PersonalPicksPermission {
+                PersonalPicksPermission(workspace: workspace) {
                     showPermission = false
                     commit(draft, grantAI: true)
                 }
@@ -248,7 +248,10 @@ struct PersonalPicksPermission: View {
     @Environment(\.dynamicTypeSize) private var type
     @State private var expanded = false
     @State private var height: CGFloat = 226
+    @State private var approved = false
+    let workspace: UUID
     let allow: () -> Void
+    var declined: () -> Void = {}
 
     var body: some View {
         let links = type >= .xxLarge ? AnyLayout(VStackLayout(spacing: 0)) : AnyLayout(HStackLayout(spacing: 20))
@@ -292,7 +295,10 @@ struct PersonalPicksPermission: View {
                         Text("Not now").frame(maxWidth: .infinity)
                     }
                     .buttonStyle(.glass).accessibilityIdentifier("cancelAI")
-                    Button.haptic(action: allow) {
+                    Button.haptic {
+                        approved = true
+                        allow()
+                    } label: {
                         Text("Allow").foregroundStyle(Color.white).frame(maxWidth: .infinity)
                     }
                     .buttonStyle(.glassProminent).tint(Palette.forest).accessibilityIdentifier("grantAI")
@@ -309,6 +315,12 @@ struct PersonalPicksPermission: View {
         .background(Palette.paper).foregroundStyle(Palette.pine).tint(Palette.pine)
         .presentationSizing(.form.fitted(horizontal: false, vertical: true))
         .presentationDetents([.height(height)]).presentationDragIndicator(.visible)
+        .onDisappear {
+            // Both Not now and swiping the sheet away keep ordinary spins available.
+            guard !approved, workspace == social.travel.workspaceID else { return }
+            social.declinePersonalPicks(workspace: workspace)
+            declined()
+        }
     }
 }
 

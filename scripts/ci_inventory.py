@@ -100,6 +100,7 @@ def inventory(root: Path) -> dict[str, set[str]]:
             "testJournalReviewAndSelectedFriendPostcard",
             "testWhereNextFromAnEmptyPassport",
             "testWhereNextOfflineFeedbackRequiresConsent",
+            "testWhereNextDeclineKeepsSpinsShared",
             "testWhereNextCloudIsSeparateAndRevocable")
         add("PhotoImportUITests", "full photo", "testConfirmOnlySelectedVisitsAndRescan")
         add("PhotoImportUITests", "photo",

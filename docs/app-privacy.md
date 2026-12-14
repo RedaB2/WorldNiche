@@ -44,7 +44,7 @@ WorldNiche never saves or transmits the coordinates. Local reminder data include
 
 ### Where next?
 
-General OpenAI picks use the public country catalog by default. An existing style or ranking alone grants no permission to send travel information to OpenAI. Following [Apple guideline 5.1.2(i)](https://developer.apple.com/app-store/review/guidelines/#data-use-and-sharing), the app asks separately before sending [personalized requests](where-next.md#privacy-and-refresh). Before agreeing, open **AI partner & data** in the prompt to see the recipient and shared fields, or **Privacy policy** for the complete policy. Automatic profile checks also have their own permission.
+General OpenAI picks use only the public country catalog. With a visit or saved style, Where next? offers permission on the first spin. After approval, travel style, visited countries and the Journal ranking inform each refresh together. An existing style or ranking alone grants no permission to send travel information to OpenAI. Following [Apple guideline 5.1.2(i)](https://developer.apple.com/app-store/review/guidelines/#data-use-and-sharing), the app asks separately before sending [personalized requests](where-next.md#privacy-and-refresh). Before agreeing, open **AI partner & data** in the prompt to see the recipient and shared fields, or **Privacy policy** for the complete policy. Automatic profile checks also have their own permission.
 
 The manifest adds [Product Personalization](https://developer.apple.com/documentation/technotes/tn3184-adding-data-collection-details-to-your-privacy-manifest) to four linked categories. None is used for tracking.
 

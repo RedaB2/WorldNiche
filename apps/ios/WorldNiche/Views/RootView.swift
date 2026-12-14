@@ -136,9 +136,11 @@ struct ExploreView: View {
     @State private var match: PlaceSuggestion?
     @State private var personalMatch = false
     @State private var signals: [String: ReviewSignal] = [:]
-    private enum PersonalRequest: String, Identifiable {
-        case rankings, like, pass
-        var id: String { rawValue }
+    private struct PersonalRequest: Identifiable {
+        enum Action { case spin, like, pass }
+        let action: Action
+        let workspace: UUID
+        var id: UUID { workspace }
     }
     @State private var personalRequest: PersonalRequest?
     @State private var failedToSave = false
@@ -244,7 +246,11 @@ struct ExploreView: View {
                 if !enabled && personalMatch { clearMatch(); deck = DiscoveryDeck() }
             }
             .onChange(of: social.travel.rankedCountryIDs) {
-                if social.whereNextAIEnabled { clearMatch(); deck = DiscoveryDeck() }
+                if social.whereNextAIEnabled {
+                    deck = DiscoveryDeck()
+                    // An in-flight spin can wait for the updated shortlist.
+                    if spinPhase != .waiting { clearMatch() }
+                }
             }
             .onChange(of: social.travel.visits) {
                 if let match, preferences != nil, lastOption || social.travel.visits.contains(where: { $0.countryId == match.id }) {
@@ -259,13 +265,12 @@ struct ExploreView: View {
                 signals = fresh
             }
             .sheet(item: $personalRequest) { request in
-                let workspace = social.travel.workspaceID
-                PersonalPicksPermission {
+                PersonalPicksPermission(workspace: request.workspace) {
                     personalRequest = nil
-                    guard workspace == social.travel.workspaceID else { return }
+                    guard request.workspace == social.travel.workspaceID else { return }
                     let settings = savedStyle ?? SuggestionPreferences()
-                    if request == .rankings {
-                        guard social.saveWhereNext(settings, workspace: workspace, grantAI: true) else {
+                    if request.action == .spin {
+                        guard social.saveWhereNext(settings, workspace: request.workspace, grantAI: true) else {
                             failedToSave = true
                             return
                         }
@@ -273,8 +278,10 @@ struct ExploreView: View {
                         deck = DiscoveryDeck()
                         spin()
                     } else {
-                        respond(request == .like, settings: settings, grantAI: true)
+                        respond(request.action == .like, settings: settings, grantAI: true)
                     }
+                } declined: {
+                    if request.action == .spin, scenePhase == .active { spin() }
                 }
             }
             .alert("Couldn’t save your preferences.", isPresented: $failedToSave) {
@@ -341,7 +348,9 @@ struct ExploreView: View {
                 if match != nil && !isSpinning { reaction(like: false) }
                 Button {
                     if lastOption && !isSpinning { suggestions = true }
-                    else { spin() }
+                    else if social.shouldOfferPersonalPicks {
+                        personalRequest = PersonalRequest(action: .spin, workspace: social.travel.workspaceID)
+                    } else { spin() }
                 } label: {
                     HStack(spacing: 10) {
                         Image(systemName: isSpinning ? "globe.europe.africa" : (lastOption ? "safari" : "shuffle"))
@@ -360,11 +369,6 @@ struct ExploreView: View {
                 .accessibilityIdentifier("spinButton")
                 .sensoryFeedback(.impact(weight: .light), trigger: spinToken)
                 if match != nil && !isSpinning { reaction(like: true) }
-            }
-            if !isSpinning, !social.whereNextAIEnabled, !social.travel.rankedCountryIDs.isEmpty {
-                Button.haptic("Use my rankings", systemImage: "list.number") { personalRequest = .rankings }
-                    .font(.subheadline.weight(.semibold)).frame(minHeight: 44)
-                    .accessibilityIdentifier("useRankings")
             }
             if !isSpinning, match == nil || !social.whereNextAIEnabled, let status = social.whereNextAIStatus {
                 Text(status)
@@ -410,7 +414,7 @@ struct ExploreView: View {
         let liked = like && preferences?.feedback[selected.id] == true
         return Button.haptic {
             if let settings = preferences { respond(like, settings: settings) }
-            else { personalRequest = like ? .like : .pass }
+            else { personalRequest = PersonalRequest(action: like ? .like : .pass, workspace: social.travel.workspaceID) }
         } label: {
             Image(systemName: like ? (liked ? "heart.fill" : "heart") : "hand.thumbsdown")
                 .font(.title3)

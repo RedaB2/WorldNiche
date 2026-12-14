@@ -25,9 +25,12 @@ test('2.0 separates account sync, photo confirmation and each sharing choice', (
 
 test('general OpenAI discovery and consent for personal picks are distinct', () => {
   const section = privacy.match(/<section id="where-next"[^>]*>([\s\S]*?)<\/section>/)?.[1] ?? '';
-  assert.match(section, /By default, OpenAI .*only the public country catalog/);
+  assert.match(section, /OpenAI selects the shared collection using only the public country catalog/);
   assert.match(section, /offline and if you decline personal picks/);
-  assert.match(section, /Use my rankings/);
+  assert.match(section, /tapping <strong>Where next\?<\/strong> offers this choice once/);
+  assert.match(section, /automatically use your travel style, visited countries and Journal ranking together/);
+  assert.match(section, /Not now.*shared collection/);
+  assert.doesNotMatch(section, /Use my rankings/);
   assert.match(section, /Only after you choose <strong>Allow<\/strong>/);
   assert.doesNotMatch(section, /personalize suggestions on your device/);
   assert.match(section, /visited countries, your full country ranking in order, repeat visits, rounded ratings/);

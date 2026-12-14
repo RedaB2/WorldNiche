@@ -10,7 +10,7 @@ Sign in with Apple, then log two countries in Passport and rank them in Journal.
 
 The production ledger has all 18 migrations through `20261213000100`. The existing daily retention job covers [Where next?](where-next.md) cache expiry and Passport link expiry. [Friend Passports](travel.md#friend-passports) keep reading history private on all clients. Share selected stamps with one friend or create a local image. [Public links](passport-sharing.md#separate-rollout) remain disabled pending log redaction and authorization.
 
-For discovery, try **Explore → Use my rankings → Allow**. With an empty Passport, try **Travel style → Personalize → Allow** instead. The globe spins automatically after permission. Changing a ranking updates the next spin quietly. Deploy the [compatible Where next Edge update](where-next.md#before-any-authorized-activation) before distributing a build that sends the full ranking. Until then the shared collection remains available.
+After logging a trip, try **Explore → Where next? → Allow**. Picks automatically combine saved travel style, visits and Journal rankings. With an empty Passport, try **Travel style → Personalize → Allow** instead. The globe spins automatically after permission. Changing a ranking updates the next spin quietly. Deploy the [compatible Where next Edge update](where-next.md#before-any-authorized-activation) before distributing a build that sends the full ranking. Until then the shared collection remains available.
 
 ## Earlier releases
 

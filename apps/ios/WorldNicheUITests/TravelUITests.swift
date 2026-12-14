@@ -246,10 +246,37 @@ final class TravelUITests: XCTestCase {
         XCTAssertFalse(resumed.staticTexts["aiStatus"].exists)
     }
 
+    @MainActor func testWhereNextDeclineKeepsSpinsShared() {
+        let app = launch("where-next-visits", account: true)
+        let spin = app.buttons["spinButton"]
+        XCTAssertTrue(spin.wait(for: \.isHittable, toEqual: true, timeout: 8))
+        tap(spin)
+        tap(app.buttons["cancelAI"])
+        let reason = app.staticTexts["matchReason"]
+        XCTAssertTrue(reason.waitForExistence(timeout: 8))
+        let first = app.buttons["landingCountry"].label
+        tap(spin)
+        XCTAssertTrue(reason.waitForExistence(timeout: 8))
+        XCTAssertFalse(app.staticTexts["aiDisclosure"].exists)
+        XCTAssertNotEqual(first, app.buttons["landingCountry"].label)
+        tap(app.buttons["suggestionPreferences"])
+        tap(app.buttons["skipStyle"])
+        tap(app.buttons["applySuggestions"])
+        tap(app.buttons["grantAI"])
+        XCTAssertTrue(spin.wait(for: \.label, toEqual: "Spinning…", timeout: 6))
+        XCTAssertTrue(reason.waitForExistence(timeout: 12))
+        XCTAssertFalse(app.buttons["landingCountry"].label.contains("Japan"))
+        tap(app.buttons["suggestionPreferences"])
+        XCTAssertTrue(app.buttons["applySuggestions"].waitForExistence(timeout: 6))
+        XCTAssertEqual(app.buttons["applySuggestions"].label, "Save changes")
+    }
+
     @MainActor func testWhereNextCloudIsSeparateAndRevocable() {
         let app = launch("where-next-ranked", account: true)
-        let personalize = app.buttons["useRankings"]
-        tap(personalize)
+        let spin = app.buttons["spinButton"]
+        XCTAssertFalse(app.buttons["useRankings"].exists)
+        XCTAssertTrue(spin.wait(for: \.isHittable, toEqual: true, timeout: 8))
+        tap(spin)
         let disclosure = app.staticTexts["aiDisclosure"]
         XCTAssertTrue(disclosure.waitForExistence(timeout: 6))
         XCTAssertTrue(disclosure.label.contains("AI partner"))
@@ -267,12 +294,7 @@ final class TravelUITests: XCTestCase {
         XCTAssertTrue(details.waitForNonExistence(timeout: 6))
         XCTAssertTrue(app.descendants(matching: .any)["picksPrivacy"].firstMatch.exists)
         XCTAssertEqual(app.buttons["grantAI"].label, "Allow")
-        tap(app.buttons["cancelAI"])
-        XCTAssertTrue(personalize.wait(for: \.isHittable, toEqual: true, timeout: 6))
-        XCTAssertFalse(app.staticTexts["personalPicksNotice"].exists)
-        tap(personalize)
         tap(app.buttons["grantAI"])
-        let spin = app.buttons["spinButton"]
         XCTAssertTrue(spin.wait(for: \.label, toEqual: "Spinning…", timeout: 6))
         XCTAssertFalse(spin.isEnabled)
         XCTAssertFalse(app.staticTexts["personalPicksNotice"].exists)
@@ -306,8 +328,8 @@ final class TravelUITests: XCTestCase {
         tap(app.buttons["suggestionPreferences"])
         tap(app.buttons["pickOptions"])
         tap(app.buttons["revokeAI"])
-        XCTAssertTrue(personalize.wait(for: \.isHittable, toEqual: true, timeout: 6))
-        tap(app.buttons["spinButton"])
+        XCTAssertTrue(spin.wait(for: \.isHittable, toEqual: true, timeout: 6))
+        tap(spin)
         XCTAssertTrue(reason.waitForExistence(timeout: 8))
         XCTAssertFalse(app.staticTexts["pickSource"].exists)
         tap(app.buttons["likePick"])

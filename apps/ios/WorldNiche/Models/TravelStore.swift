@@ -65,6 +65,8 @@ private struct TravelLog: Codable {
     var lastSyncedAt: Date?
     var suggestionSettings: Data?
     var whereNextAccount: WhereNextAccount?
+    // Local to this account. A dismissed offer never creates a server grant.
+    var answeredWhereNextPrompt: Bool?
     var ranking: CountryRanking?
     var pendingRanking: Set<UUID> = []
     var rankingDraft: [String]?
@@ -216,6 +218,7 @@ final class TravelStore {
     var conflicts: [TravelVisit] { log.drafts.values.sorted(by: TravelVisit.newestFirst) }
     var suggestionSettings: Data? { log.suggestionSettings }
     var whereNextAccount: WhereNextAccount? { log.whereNextAccount }
+    var answeredWhereNextPrompt: Bool { log.answeredWhereNextPrompt == true }
     @ObservationIgnored var whereNextTask: Task<Void, Never>?
     var hasPendingChanges: Bool { !log.pending.isEmpty || !log.pendingRanking.isEmpty }
     var hasPendingRanking: Bool { !log.pendingRanking.isEmpty }
@@ -464,11 +467,13 @@ final class TravelStore {
     }
 
     @discardableResult
-    func setSuggestionSettings(_ value: Data?, account: WhereNextAccount? = nil) -> Bool {
+    func setSuggestionSettings(_ value: Data?, account: WhereNextAccount? = nil, answeredPrompt: Bool = false) -> Bool {
         guard (value?.count ?? 0) <= 32768, account == nil || owner != nil else { return false }
         var next = log
         next.suggestionSettings = value
         next.whereNextAccount = account
+        // Include withdrawals on this or another device, even for older logs.
+        if answeredPrompt || account != nil || log.whereNextAccount != nil { next.answeredWhereNextPrompt = true }
         return persist(next)
     }
 
