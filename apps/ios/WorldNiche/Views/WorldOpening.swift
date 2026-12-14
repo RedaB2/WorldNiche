@@ -32,6 +32,8 @@ struct WorldOpening: View {
                 if launching && showWelcome && step < .dots {
                     Color.clear.contentShape(Rectangle()).onTapGesture(perform: finished)
                         .accessibilityHidden(true)
+                        // Release the first preview tap as soon as its dots appear.
+                        .transition(.identity)
                 }
             }
             .task(id: launching && scene == .active ? rendered : nil) {

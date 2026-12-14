@@ -78,11 +78,12 @@ final class IntroUITests: XCTestCase {
             XCTAssertGreaterThan(min(app.frame.width, app.frame.height), 600, "Use the unfolded Duo")
         }
         let next = app.buttons["welcomeNext"]
+        let title = app.staticTexts["welcomeTitle"]
         XCTAssertTrue(next.wait(for: \.isHittable, toEqual: true, timeout: 12))
         next.tap()
-        XCTAssertEqual(app.staticTexts["welcomeTitle"].label, "Fill your Passport")
+        XCTAssertTrue(title.wait(for: \.label, toEqual: "Fill your Passport", timeout: 3))
         next.tap()
-        XCTAssertEqual(app.staticTexts["welcomeTitle"].label, "Rank your travels")
+        XCTAssertTrue(title.wait(for: \.label, toEqual: "Rank your travels", timeout: 3))
         XCTAssertFalse(app.buttons["spinButton"].exists)
         let apple = app.buttons.matching(NSPredicate(format: "identifier == 'accountApple' AND value == 'simulated'")).firstMatch
         XCTAssertTrue(apple.waitForExistence(timeout: 5))
