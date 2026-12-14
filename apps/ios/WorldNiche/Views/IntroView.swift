@@ -2,6 +2,7 @@ import SwiftUI
 
 struct IntroView: View {
     let explore: () -> Void
+    let guide: () -> Void
     let viewPassport: () -> Void
     @Environment(SocialStore.self) private var social
     @State private var findingVisits = false
@@ -94,7 +95,7 @@ struct IntroView: View {
     }
 
     private var controls: some View {
-        VStack(spacing: 18) {
+        VStack(spacing: 8) {
             HStack(spacing: 7) {
                 ForEach(0..<3) { index in
                     Capsule().fill(index == page ? Palette.pine : Palette.line)
@@ -106,32 +107,47 @@ struct IntroView: View {
             .accessibilityIdentifier("introProgress")
 
             if page == 2 {
+                Button.haptic {
+                    Telemetry.shared.record(.onboardingCompleted)
+                    guide()
+                } label: {
+                    Text("Take the tour").frame(maxWidth: .infinity, minHeight: 30)
+                }
+                .buttonStyle(.glassProminent).tint(Palette.forest)
+                .controlSize(.large)
+                .accessibilityIdentifier("introContinueExploring")
                 Button.haptic("Set up profile") {
                     Telemetry.shared.record(.onboardingCompleted)
                     createProfile()
                 }
-                    .buttonStyle(.glassProminent).tint(Palette.forest)
-                    .controlSize(.large)
-                    .accessibilityIdentifier("introAccountEntry")
-                Button.haptic("Explore on my own") {
-                    Telemetry.shared.record(.onboardingCompleted)
-                    explore()
+                .font(.subheadline.weight(.medium))
+                .frame(minHeight: 44)
+                .accessibilityIdentifier("introAccountEntry")
+            } else if page == 0 && social.travel.visits.isEmpty {
+                Button.haptic { findingVisits = true } label: {
+                    Label("Find visits in Photos", systemImage: "photo.on.rectangle.angled")
+                        .fontWeight(.semibold)
+                        .multilineTextAlignment(.center)
+                        .frame(maxWidth: .infinity, minHeight: 30)
+                        .foregroundStyle(.white)
                 }
-                    .font(.subheadline)
-                    .frame(minHeight: 44)
-                    .accessibilityIdentifier("introContinueExploring")
-            } else {
-                Button.haptic("Continue") { move(to: page + 1) }
-                    .buttonStyle(.glassProminent).tint(Palette.forest)
-                    .controlSize(.large)
+                .buttonStyle(.glassProminent).tint(Palette.forest)
+                .controlSize(.large)
+                .accessibilityIdentifier("introFindVisits")
+                Button.haptic("Continue") { move(to: 1) }
+                    .font(.subheadline.weight(.medium))
+                    .frame(minWidth: 120, minHeight: 44)
                     .accessibilityIdentifier("introContinue")
-                if page == 0 && social.travel.visits.isEmpty {
-                    Button.haptic("Find visits in Photos", systemImage: "photo.on.rectangle.angled") { findingVisits = true }
-                        .font(.subheadline.weight(.semibold)).frame(minHeight: 44)
-                        .accessibilityIdentifier("introFindVisits")
+            } else {
+                Button.haptic { move(to: page + 1) } label: {
+                    Text("Continue").frame(maxWidth: .infinity, minHeight: 30)
                 }
+                .buttonStyle(.glassProminent).tint(Palette.forest)
+                .controlSize(.large)
+                .accessibilityIdentifier("introContinue")
             }
         }
+        .frame(maxWidth: 430)
         .frame(maxWidth: .infinity)
         .padding(.horizontal, 24)
         .padding(.top, 16)
@@ -149,7 +165,7 @@ struct IntroView: View {
             Group {
                 if wide {
                     HStack(spacing: 36) {
-                        globeIntroduction(logoSize: 70)
+                        globeIntroduction
                             .frame(maxWidth: 390)
                         demoGlobe(height: max(220, min(320, size.height - 72)))
                             .frame(maxWidth: 360)
@@ -157,7 +173,7 @@ struct IntroView: View {
                     .frame(minHeight: max(0, size.height - 32))
                 } else {
                     VStack(spacing: 20) {
-                        globeIntroduction(logoSize: size.height < 480 ? 60 : 88)
+                        globeIntroduction
                         demoGlobe(height: max(180, min(320, size.height * 0.45)))
                     }
                 }
@@ -172,14 +188,12 @@ struct IntroView: View {
         .accessibilityIdentifier("introScroll0")
     }
 
-    private func globeIntroduction(logoSize: CGFloat) -> some View {
-        VStack(spacing: 20) {
-            Image("AppLogo")
-                .resizable().scaledToFit()
-                .frame(width: logoSize, height: logoSize)
-                .accessibilityHidden(true)
-            introduction(title: "A little more world,\nevery day.",
-                         detail: "Spin the globe. Pick a country.", index: 0)
+    private var globeIntroduction: some View {
+        VStack(spacing: 12) {
+            Label("PASSPORT", systemImage: "person.text.rectangle")
+                .font(.caption.monospaced().weight(.semibold)).tracking(2).foregroundStyle(Palette.clay)
+            introduction(title: "Where have you been?",
+                         detail: "Turn past trips into Passport stamps. Choose the visits you want to keep, then rank your favorites.", index: 0)
         }
     }
 
@@ -195,15 +209,15 @@ struct IntroView: View {
     private func discoveriesPage(wide: Bool) -> some View {
         ScrollView {
             VStack(spacing: 28) {
+                introduction(title: "Find your next trip.",
+                             detail: "Spin Where next? for ideas shaped by your rankings. Tap a country to explore its stories and sounds.", index: 1)
                 VStack(spacing: 12) {
                     discoverySection(.overview, title: "A country through time", symbol: "globe")
                     discoverySection(.history, title: "A detail from its past", symbol: "book.pages")
                     discoverySection(.music, title: "A song to bring home", symbol: "music.note")
                 }
-                introduction(title: "Get to know\nthe little things.",
-                             detail: "Read a little history and hear what’s playing.", index: 1)
             }
-            .padding(.top, 24)
+            .padding(.top, 20)
             .padding(.horizontal, 28)
             .padding(.bottom, 20)
             .frame(maxWidth: wide ? 680 : 560)
@@ -241,8 +255,8 @@ struct IntroView: View {
     }
 
     private var friendsIntroduction: some View {
-        introduction(title: "Curiosity is better\ntogether.",
-                     detail: "See a friend’s Passport and share a favorite visit. You choose what they see.", index: 2)
+        introduction(title: "Where have your\nfriends been?",
+                     detail: "Connect to compare Passports, swap postcards and see where your travels overlap.", index: 2)
     }
 
     private var invitationPreview: some View {
@@ -371,10 +385,8 @@ struct IntroView: View {
             previewHeading(country.name, source: "At a glance")
             Text(country.overview).font(.subheadline)
                 .foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
-            Link(country.overviewSourceName, destination: country.overviewSourceURL)
-                .font(.caption.weight(.medium))
-            if let label = country.populationLabel {
-                Link(label, destination: country.populationSourceURL)
+            if let label = country.populationCaption {
+                Text(label)
                     .font(.subheadline.weight(.medium))
                     .accessibilityIdentifier("introCountryPopulation")
             }
@@ -391,7 +403,6 @@ struct IntroView: View {
                     previewHeading(fact.title, source: "United States")
                     Text(fact.body).font(.subheadline)
                         .foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
-                    Link(fact.sourceName, destination: fact.sourceURL).font(.caption.weight(.medium))
                     if facts.count > 1 {
                         Button.haptic("Next fact", systemImage: "arrow.right") {
                             guard workspace == social.travel.workspaceID, social.activeOwner != nil else { return }

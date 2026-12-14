@@ -4,7 +4,7 @@ iPhone and unfolded Duo, stacked on [Passport #29](https://github.com/RedaB2/Wor
 
 | Screen | Before | Now |
 | --- | --- | --- |
-| Entry and tour | Apple prompts across the tour, Journal and Profile | One sign-in screen, then “Set up profile” or “Explore on my own”. |
+| Entry and tour | Apple prompts across the tour, Journal and Profile | A spinning globe opens into a welcome screen with three swipeable feature previews and Continue with Apple. A signed-in user can start a Passport, try a preview, set up a profile or follow a five-stop tour. |
 | Discovery and search | “Curious? Ask Niche” and another introduction | “Ask Niche” opens suggestions and sources. Country and capital search, cultural readings and chart credits remain. |
 | Quiz and suggestions | Titles repeated in the date and “Ideas for your next trip.” | Date, question and scoring rule. Travel ideas lead with preferences and costs. |
 | Profile and friends | “Agree and continue” | “Allow automatic checks” and “Continue without automatic checks” follow the OpenAI disclosure. Invitations can be dismissed before sign-in. |
@@ -27,3 +27,12 @@ There is no friend search endpoint or public directory. [Two-account checks](../
 - **Guest claims** remain in the [1.1.1 description](../metadata/version/1.1.1/en-US.json). Update future Store copy, privacy answers, [Privacy](https://worldniche.app/privacy), [Support](https://worldniche.app/support), [Security](https://worldniche.app/security), [deletion help](https://worldniche.app/delete-account) and invitation copy separately.
 - **Hardware checks** follow [Passport and the private account migration](travel.md#local-setup). Verify Apple sign-in, revocation, recovery, deletion and background delivery with disposable test data.
 - **Analytics** stays in [#30](https://github.com/RedaB2/WorldNiche/pull/30). Keep consent optional, separate and revocable. Exclude identifiers and private content.
+
+
+## First launch and the tour
+
+Session restoration runs alongside the globe. Restored accounts fade straight into the app. When signed out, the wordmark slips behind the rotating globe and settles above it. The preview, page indicator, Apple button and links arrive in sequence over about five seconds. Tap during the opening to finish early. Sign-in works as soon as its button appears.
+
+Reduce Motion, VoiceOver, accessibility text sizes and pending invitations skip the sequence. The welcome screen uses example trips. Opening a Passport link while signed out queues it until sign-in. A sign-out clears both the presented Passport and the previous account’s pending links.
+
+After sign-in, a new user can find visits in Photos on the first page. Continue through the interactive country previews and friends introduction to take the tour. Skip goes straight to Explore. Each tip highlights a real control on the current tab. Profile → Settings → Take the tour replays the guide on demand. An incoming invitation or daily quiz notification takes priority.

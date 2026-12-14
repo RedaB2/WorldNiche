@@ -213,15 +213,6 @@ struct CountryDetailView: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .textSelection(.enabled)
                     .accessibilityIdentifier("historicalFactBody")
-                Link(destination: fact.sourceURL) {
-                    Label(fact.sourceName, systemImage: "book")
-                        .scaledFont(size: 13, weight: .medium)
-                        .multilineTextAlignment(.leading)
-                        .frame(minHeight: 44, alignment: .leading)
-                }
-                .accessibilityLabel("Historical source, \(fact.sourceName)")
-                .accessibilityIdentifier("historicalFactSource")
-                .recordLinkTap(.sourceTapped)
                 if facts.count > 1, let index = facts.firstIndex(of: fact) {
                     HStack {
                         Text("Fact \(index + 1) of \(facts.count)")
@@ -295,18 +286,12 @@ struct CountryDetailView: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .textSelection(.enabled)
                 .accessibilityIdentifier("countryOverview")
-            Link(country.overviewSourceName, destination: country.overviewSourceURL)
-                .scaledFont(size: 13, weight: .medium)
-                .accessibilityIdentifier("countryOverviewSource")
-                .recordLinkTap(.sourceTapped)
-            if let label = country.populationLabel {
-                Link(destination: country.populationSourceURL) {
-                    Label(label, systemImage: "person.2")
-                        .scaledFont(size: 13, weight: .medium)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                .accessibilityIdentifier("countryPopulation")
-                .recordLinkTap(.sourceTapped)
+            if let label = country.populationCaption {
+                Label(label, systemImage: "person.2")
+                    .scaledFont(size: 14, weight: .medium)
+                    .foregroundStyle(Palette.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("countryPopulation")
             }
             countryLocation
             Rectangle().fill(Palette.line).frame(height: 1).padding(.top, 8)

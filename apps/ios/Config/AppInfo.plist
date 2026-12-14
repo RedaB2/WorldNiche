@@ -8,6 +8,10 @@
         <key>CFBundleURLName</key><string>io.worldniche.app.invitation</string>
         <key>CFBundleURLSchemes</key><array><string>worldniche</string></array>
     </dict></array>
+    <key>UILaunchScreen</key>
+    <dict>
+        <key>UIColorName</key><string>LaunchPaper</string>
+    </dict>
     <key>NSUserActivityTypes</key><array><string>NSUserActivityTypeBrowsingWeb</string></array>
     <key>NSPhotoLibraryAddUsageDescription</key>
     <string>Save only the card you choose to your photo library.</string>

@@ -10,7 +10,7 @@ const expectedCommit = process.argv[3];
 const request = (path, options = {}) => fetch(new URL(path, origin), {
   redirect: "manual", signal: AbortSignal.timeout(20000), ...options,
 });
-for (const path of ["/", "/privacy", "/security", "/support", "/community", "/delete-account"]) {
+for (const path of ["/", "/privacy", "/security", "/support", "/community", "/delete-account", "/sources"]) {
   const response = await request(path);
   assert.equal(response.status, 200, path);
   assert.match(response.headers.get("content-type"), /text\/html/);

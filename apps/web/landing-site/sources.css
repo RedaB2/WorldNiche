@@ -1,0 +1,18 @@
+#lookup { margin-bottom: 1.5rem; }
+#query {
+  background: var(--card); color: var(--ink); padding: .8rem 1rem;
+  font: inherit; border: 1px solid var(--line); border-radius: .8rem; width: 100%;
+}
+#matches { margin-top: .6rem; font-size: .875rem; color: var(--muted); }
+#directory details { border-top: 1px solid var(--line); scroll-margin-top: 6rem; }
+#directory summary {
+  cursor: pointer; padding: 1.05rem .3rem;
+  font: 400 1.25rem/1.35 var(--serif);
+}
+#directory summary::marker { color: var(--accent); font-size: .75em; }
+#directory ul {
+  list-style: none; padding: 1.25rem; background: var(--card);
+  border-radius: .9rem; margin: 0 0 1rem;
+}
+#directory small { color: var(--muted); display: block; margin-top: .2rem; }
+#directory li + li { margin-top: 1.1rem; }

@@ -1,3 +1,4 @@
+import { sourceDirectory } from "./source-directory.mjs";
 import { cp, readFile, writeFile, mkdir, readdir, rm } from "node:fs/promises";
 import { resolve, dirname, extname } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -34,3 +35,8 @@ const install = `<p class="install"><a href="https://apps.apple.com/app/id${appl
     <p class="install-note">After installing, return to this invitation and tap Open in WorldNiche.</p>`;
 await writeFile(invite, template.replace("__INSTALL_ACTION__", install));
 console.log("Imported landing and invitation sources with the public App Store link.");
+
+const directoryPath = resolve(root, "content/landing/sources.html");
+const directoryPage = await readFile(directoryPath, "utf8");
+const directory = await sourceDirectory();
+await writeFile(directoryPath, directoryPage.replace("<!-- COUNTRY_DIRECTORY -->", () => directory));

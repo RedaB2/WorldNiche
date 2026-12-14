@@ -32,6 +32,8 @@ final class IntroUITests: XCTestCase {
         XCTAssertTrue(app.buttons["introAccountEntry"].isHittable)
         XCTAssertTrue(app.buttons["introContinueExploring"].isHittable)
         app.buttons["introContinueExploring"].tap()
+        XCTAssertTrue(app.buttons["tourSkip"].waitForExistence(timeout: 8))
+        app.buttons["tourSkip"].tap()
         assertDiscovery(app)
     }
 
@@ -61,6 +63,66 @@ final class IntroUITests: XCTestCase {
         XCTAssertTrue(app.buttons["introContinueExploring"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["introContinueExploring"].isHittable)
         app.buttons["introContinueExploring"].tap()
+        XCTAssertTrue(app.buttons["tourSkip"].waitForExistence(timeout: 8))
+        app.buttons["tourSkip"].tap()
+        assertDiscovery(app)
+    }
+
+    @MainActor
+    func testWelcomeAndGuidedTour() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-worldniche-social-fixture", "gate", "-worldniche-intro-fixture", "fresh",
+                               "-worldniche-reading-fixture", "ready", "-worldniche-intro-previews-fixture", "ready"]
+        app.launch()
+        if ProcessInfo.processInfo.environment["WORLDNICHE_UI_TEST_DISPLAY_ID"] == "3" {
+            XCTAssertGreaterThan(min(app.frame.width, app.frame.height), 600, "Use the unfolded Duo")
+        }
+        let next = app.buttons["welcomeNext"]
+        let title = app.staticTexts["welcomeTitle"]
+        XCTAssertTrue(next.wait(for: \.isHittable, toEqual: true, timeout: 12))
+        next.tap()
+        XCTAssertTrue(title.wait(for: \.label, toEqual: "Fill your Passport", timeout: 3))
+        next.tap()
+        XCTAssertTrue(title.wait(for: \.label, toEqual: "Rank your travels", timeout: 3))
+        XCTAssertFalse(app.buttons["spinButton"].exists)
+        let apple = app.buttons.matching(NSPredicate(format: "identifier == 'accountApple' AND value == 'simulated'")).firstMatch
+        XCTAssertTrue(apple.waitForExistence(timeout: 5))
+        apple.tap()
+        let photos = app.buttons["introFindVisits"]
+        XCTAssertTrue(photos.waitForExistence(timeout: 12))
+        XCTAssertLessThan(photos.frame.midY, app.buttons["introContinue"].frame.midY)
+        XCTAssertTrue(photos.isHittable)
+        app.buttons["introContinue"].tap()
+        app.buttons["introContinue"].tap()
+        app.buttons["introContinueExploring"].tap()
+        for title in ["Start anywhere", "Let the globe choose", "Collect your stamps", "Rank your trips", "Find your people"] {
+            let heading = app.staticTexts["tourTitle"]
+            XCTAssertTrue(heading.waitForExistence(timeout: 8))
+            XCTAssertTrue(heading.wait(for: \.label, toEqual: title, timeout: 6))
+            app.buttons["tourNext"].tap()
+        }
+        XCTAssertTrue(app.buttons["tourNext"].waitForNonExistence(timeout: 5))
+        assertDiscovery(app)
+        app.buttons["Profile"].firstMatch.tap()
+        let setup = app.buttons["setupSettings"]
+        let gear = setup.waitForExistence(timeout: 3) ? setup : app.buttons["profileSettings"]
+        gear.tap()
+        let replay = app.buttons["replayTour"]
+        XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 6))
+        // On an unfolded Duo the app frame uses portrait coordinates. Drag
+        // within the visible Settings form so the sheet receives the gesture.
+        for _ in 0..<8 where !replay.exists || !replay.isHittable {
+            let form = app.collectionViews.allElementsBoundByIndex.first { $0.isHittable }
+                ?? app.scrollViews.allElementsBoundByIndex.first { $0.isHittable }
+                ?? app
+            let start = form.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.72))
+            let end = form.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.30))
+            start.press(forDuration: 0.08, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.1)
+        }
+        XCTAssertTrue(replay.wait(for: \.isHittable, toEqual: true, timeout: 5))
+        replay.tap()
+        XCTAssertTrue(app.buttons["tourSkip"].waitForExistence(timeout: 8))
+        app.buttons["tourSkip"].tap()
         assertDiscovery(app)
     }
 

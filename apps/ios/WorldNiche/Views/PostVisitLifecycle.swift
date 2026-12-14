@@ -18,6 +18,7 @@ extension PostVisitReminders {
 struct PostVisitLifecycle: ViewModifier {
     let social: SocialStore
     @Environment(\.scenePhase) private var phase
+    @Environment(\.isEnabled) private var canPresent
     @State private var anchor = UIView()
     @State private var reminderSheet: UIViewController?
     private let reminders = PostVisitReminders.shared
@@ -54,8 +55,8 @@ struct PostVisitLifecycle: ViewModifier {
                 reminderSheet = nil
             }
             .onChange(of: phase, initial: true) { _, phase in reminders.setActive(phase == .active) }
-            .task(id: phase == .active && workspace.ready && !workspace.deleting ? reminders.route : nil) {
-                guard phase == .active, workspace.ready, !workspace.deleting,
+            .task(id: canPresent && phase == .active && workspace.ready && !workspace.deleting ? reminders.route : nil) {
+                guard canPresent, phase == .active, workspace.ready, !workspace.deleting,
                       let stop = reminders.route, let country = CountryRepository.country(id: stop.countryID) else { return }
                 await present(country, stop: stop, in: workspace.id)
             }

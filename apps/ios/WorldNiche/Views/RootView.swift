@@ -2,9 +2,11 @@ import SwiftUI
 
 struct RootView: View {
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.isEnabled) private var canPresent
     @Environment(SocialStore.self) private var social
     @Environment(DiscoveryJournal.self) private var journal
     @State private var selectedTab = RootTab.discover
+    @State private var tour = WelcomeTour()
     @State private var introResolved = false
     @State private var presentsIntro = false
     @State private var notificationQuiz = false
@@ -17,7 +19,7 @@ struct RootView: View {
             if !introResolved {
                 Palette.paper.ignoresSafeArea()
             } else if presentsIntro {
-                IntroView(explore: { finishIntro() }, viewPassport: {
+                IntroView(explore: { finishIntro() }, guide: { finishIntro(); tour.start() }, viewPassport: {
                     selectedTab = .passport
                     finishIntro()
                 }, createProfile: {
@@ -31,6 +33,8 @@ struct RootView: View {
                     Tab("Passport", systemImage: "person.text.rectangle", value: RootTab.passport) { privateJournal { PassportView() } }
                     Tab("Profile", systemImage: "person.crop.circle", value: RootTab.profile) { ProfileView() }
                 }
+                .allowsHitTesting(tour.stop == nil)
+                .accessibilityHidden(tour.stop != nil)
                 .tabBarMinimizeBehavior(.onScrollDown)
                 .id(notificationNavigationID)
                 .task(id: selectedTab) {
@@ -47,13 +51,21 @@ struct RootView: View {
                 }
             }
         }
+        .overlay {
+            if let stop = tour.stop { TourOverlay(stop: stop) }
+        }
+        .environment(tour)
+        .onChange(of: tour.stop) { previous, stop in
+            if let stop { selectedTab = stop.tab }
+            else if previous != nil { selectedTab = .discover }
+        }
         .task(id: social.whereNextRefreshID) { social.scheduleWhereNextRefresh() }
         .task(id: scenePhase) {
             if scenePhase == .active { social.scheduleWhereNextRefresh() }
             // A newly attached scene can still be inactive on its first appearance.
             if scenePhase != .background { await notifications.refresh(social) }
         }
-        .onChange(of: notifications.openQuiz, initial: true) { _, request in
+        .onChange(of: canPresent ? notifications.openQuiz : nil, initial: true) { _, request in
             if request != nil, social.activeOwner != nil {
                 finishIntro()
                 notificationNavigationID += 1
@@ -83,35 +95,34 @@ struct RootView: View {
     private func privateJournal<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
         let travel = social.travel
         if !travel.isAvailable || (travel.visits.isEmpty && !travel.canAddSelectedCountries && travel.isSyncing) {
-            VStack(spacing: 18) {
+            ScrollView {
                 if let message = travel.errorMessage {
-                    Label(message, systemImage: "lock.fill")
-                        .multilineTextAlignment(.center)
-                    Button("Try again") {
-                        Task {
-                            if travel.isAvailable { await social.syncTravel() }
-                            else { await social.refresh() }
-                        }
-                    }.buttonStyle(.bordered)
+                    ContentUnavailableView("Journal unavailable", systemImage: "book.closed",
+                                           description: Text(message))
                 } else {
-                    ProgressView("Opening your private journal…")
+                    ProgressView().accessibilityLabel("Loading journal").padding()
                 }
-            }.padding(24).frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background(Palette.paper)
+            }
+            .refreshable {
+                if travel.isAvailable { await social.syncTravel() }
+                else { await social.refresh() }
+            }
+            .background(Palette.paper)
         } else {
             content().id(travel.workspaceID)
         }
     }
 
     private func finishIntro() {
+        tour.stop = nil
         introProgress.complete()
         presentsIntro = false
     }
 
-    private enum RootTab: Hashable { case discover, journal, passport, profile }
 }
 
 struct ExploreView: View {
+    @Environment(WelcomeTour.self) private var tour: WelcomeTour?
     @Environment(\.verticalSizeClass) private var verticalSizeClass
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -168,42 +179,49 @@ struct ExploreView: View {
     var body: some View {
         NavigationStack {
             GeometryReader { geometry in
-                ScrollView {
-                    sections {
-                        masthead
-                        heading.padding(.top, 12)
-                        searchControls.padding(.top, 16)
-                        quickActions.padding(.top, 6)
-                        if completedQuizDay == social.quiz.day, detail == nil, !showQuiz, !showStreak,
-                           !showAbout, !suggestions, library == nil, QuizNotifications.shared.canSuggest(social) {
-                            QuizReminderOffer()
-                        }
+                ScrollViewReader { scroll in
+                    ScrollView {
+                        sections {
+                            masthead
+                            heading.padding(.top, 12)
+                            searchControls.id(TourStop.search).tourTarget(.search).padding(.top, 16)
+                            quickActions.padding(.top, 6)
+                            if completedQuizDay == social.quiz.day, detail == nil, !showQuiz, !showStreak,
+                               !showAbout, !suggestions, library == nil, QuizNotifications.shared.canSuggest(social) {
+                                QuizReminderOffer()
+                            }
 
-                        HStack(spacing: 6) {
-                            Image(systemName: "hand.draw").accessibilityHidden(true)
-                            Text("Drag to turn. Pinch to zoom. Pan with two fingers.")
-                                .accessibilityIdentifier("discoverGuidance")
-                        }
-                        .scaledFont(size: 12)
-                        .multilineTextAlignment(.center)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .foregroundStyle(Palette.muted)
-                        .padding(.top, 6)
-                    } destination: {
-                        globe(preferredHeight: max(200, min(geometry.size.width - 30, usesColumns ? 400 : 355)))
-                            .layoutPriority(-1)
-                            .padding(.horizontal, usesColumns ? 0 : -26)
-                            .padding(.top, 2)
+                            HStack(spacing: 6) {
+                                Image(systemName: "hand.draw").accessibilityHidden(true)
+                                Text("Drag to turn. Pinch to zoom. Pan with two fingers.")
+                                    .accessibilityIdentifier("discoverGuidance")
+                            }
+                            .scaledFont(size: 12)
+                            .multilineTextAlignment(.center)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .foregroundStyle(Palette.muted)
+                            .padding(.top, 6)
+                        } destination: {
+                            globe(preferredHeight: max(200, min(geometry.size.width - 30, usesColumns ? 400 : 355)))
+                                .layoutPriority(-1)
+                                .padding(.horizontal, usesColumns ? 0 : -26)
+                                .padding(.top, 2)
 
-                        spinControls.padding(.bottom, usesColumns ? 8 : 24)
+                            spinControls.id(TourStop.spin).padding(.bottom, usesColumns ? 8 : 24)
+                        }
+                        .frame(idealHeight: dynamicTypeSize.isAccessibilitySize ? nil : geometry.size.height)
+                        .padding(.horizontal, 26)
+                        .frame(maxWidth: usesColumns ? .infinity : 620)
+                        .frame(maxWidth: .infinity)
                     }
-                    .frame(idealHeight: dynamicTypeSize.isAccessibilitySize ? nil : geometry.size.height)
-                    .padding(.horizontal, 26)
-                    .frame(maxWidth: usesColumns ? .infinity : 620)
-                    .frame(maxWidth: .infinity)
+                    .scrollBounceBehavior(.basedOnSize, axes: .vertical)
+                    .scrollIndicators(.hidden)
+                    .onChange(of: tour?.stop, initial: true) { _, stop in
+                        if let stop, stop.tab == .discover {
+                            scroll.scrollTo(stop, anchor: stop == .spin ? .bottom : .center)
+                        }
+                    }
                 }
-                .scrollBounceBehavior(.basedOnSize, axes: .vertical)
-                .scrollIndicators(.hidden)
             }
             .background(Palette.paper)
             .toolbar(.hidden, for: .navigationBar)
@@ -367,6 +385,7 @@ struct ExploreView: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .disabled(isSpinning)
                 .accessibilityIdentifier("spinButton")
+                .tourTarget(.spin)
                 .sensoryFeedback(.impact(weight: .light), trigger: spinToken)
                 if match != nil && !isSpinning { reaction(like: true) }
             }

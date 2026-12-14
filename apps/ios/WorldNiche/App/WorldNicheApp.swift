@@ -9,6 +9,9 @@ struct WorldNicheApp: App {
     @StateObject private var factCatalog = HistoricalFactCatalog.shared
     @State private var catalogRefreshID = 0
     @State private var sharedPassport: PassportRoute?
+    @State private var pendingPassport: PassportRoute?
+    @State private var launching = true
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var scenePhase
 
     init() {
@@ -34,22 +37,38 @@ struct WorldNicheApp: App {
         quizDelegate.social = store
     }
 
+    private var showWelcome: Bool {
+        !social.resolvingSession && social.activeOwner == nil && !(social.isSignedIn && social.deletionPending)
+    }
+
+    @ViewBuilder private var sessionContent: some View {
+        if !social.resolvingSession, let owner = social.activeOwner {
+            if social.guestImport.shouldOffer(to: owner) {
+                GuestImportView().id(owner)
+            } else {
+                signedIn(owner: owner).id(owner)
+            }
+        } else if !social.resolvingSession && social.isSignedIn && social.deletionPending {
+            ProfileSettingsView()
+        }
+    }
+
     var body: some Scene {
         WindowGroup {
             ZStack {
-                if social.resolvingSession {
-                    ProgressView("Opening WorldNiche…")
-                        .frame(maxWidth: .infinity, maxHeight: .infinity).background(Palette.paper)
-                } else if let owner = social.activeOwner {
-                    if social.guestImport.shouldOffer(to: owner) {
-                        GuestImportView().id(owner)
-                    } else {
-                        signedIn(owner: owner).id(owner)
+                Palette.paper.ignoresSafeArea()
+                // Only the restored workspace waits for the globe. Welcome
+                // needs its own interactive root while its controls appear.
+                sessionContent
+                    .disabled(launching)
+                    .allowsHitTesting(!launching)
+                    .accessibilityHidden(launching)
+                if launching || showWelcome {
+                    WorldOpening(launching: launching, showWelcome: showWelcome) {
+                        let fade = Animation.easeOut(duration: reduceMotion ? 0.15 : 0.28)
+                        withAnimation(showWelcome ? nil : fade) { launching = false }
                     }
-                } else if social.isSignedIn && social.deletionPending {
-                    ProfileSettingsView()
-                } else {
-                    AccountGate()
+                    .transition(.opacity)
                 }
             }
                 .environment(journal)
@@ -74,6 +93,8 @@ struct WorldNicheApp: App {
                 }
                 .onChange(of: social.activeOwner) { previous, current in
                     if previous != nil && previous != current {
+                        sharedPassport = nil
+                        pendingPassport = nil
                         QuizNotifications.shared.endSession()
                         PostVisitReminders.shared.reset()
                     }
@@ -98,8 +119,12 @@ struct WorldNicheApp: App {
                 .onChange(of: social.isBusy) { _, busy in
                     if !busy { Task { await social.resumeInvitation() } }
                 }
+                .onChange(of: pendingPassport?.id, initial: true) { _, _ in presentPendingPassport() }
+                .onChange(of: launching) { _, _ in presentPendingPassport() }
+                .onChange(of: social.activeOwner) { _, _ in presentPendingPassport() }
+                .onChange(of: social.presentsInvitation) { _, _ in presentPendingPassport() }
                 .fullScreenCover(item: $sharedPassport) { route in
-                    SharedPassportView(route: route).id(route.id)
+                    if social.activeOwner != nil { SharedPassportView(route: route).id(route.id) }
                 }
                 .onOpenURL(perform: open)
                 .onContinueUserActivity(NSUserActivityTypeBrowsingWeb) { activity in
@@ -108,9 +133,16 @@ struct WorldNicheApp: App {
         }
     }
 
+    private func presentPendingPassport() {
+        guard !launching, social.activeOwner != nil, !social.presentsInvitation,
+              let route = pendingPassport else { return }
+        sharedPassport = route
+        pendingPassport = nil
+    }
+
     private func open(_ url: URL) {
         if let route = PassportRoute(url) {
-            sharedPassport = route
+            pendingPassport = route
         } else {
             Task { await social.openInvitation(url) }
         }

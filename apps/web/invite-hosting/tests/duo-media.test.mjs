@@ -19,7 +19,7 @@ async function fixture() {
     await cp(resolve(source, path), resolve(scratch, path));
   }
   await writeFile(resolve(scratch, 'content/landing/index.html'), '<!doctype html><title>WorldNiche</title><video poster="/landing/assets/app-poster.jpg"><source src="/landing/assets/app-demo.mp4"></video>');
-  for (const name of ['privacy', 'security', 'support', 'community', 'delete-account']) {
+  for (const name of ['privacy', 'security', 'support', 'community', 'delete-account', 'sources']) {
     await writeFile(resolve(scratch, `content/landing/${name}.html`), '<!doctype html><title>WorldNiche</title><a href="mailto:boutayeb.reda@icloud.com">Contact</a>');
   }
   await writeFile(resolve(scratch, 'content/invite/index.html'), '<!doctype html><title>Invitation</title>__INSTALL_ACTION__');

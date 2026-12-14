@@ -21,6 +21,8 @@ struct CountryReadingChecks {
             precondition(!intro.text.isEmpty && !intro.sourceName.isEmpty && intro.sourceURL.scheme == "https" &&
                          intro.sourceURL.host != nil && !intro.sourceURL.path.isEmpty && intro.sourceURL.path != "/")
             precondition((country.population2025 ?? 0) > 0 && country.populationLabel?.contains("2025 UN projection") == true)
+            precondition(country.populationCaption?.hasSuffix("people · 2025") == true)
+            precondition(country.populationCaption?.contains("UN projection") == false)
             let source = country.populationSourceURL
             precondition(source.host == "data.un.org" && source.absoluteString.contains("crID%3A\(country.unPopulationLocation!)%3B") &&
                          source.absoluteString.contains("timeID%3A76"), "Wrong population source for \(country.id)")

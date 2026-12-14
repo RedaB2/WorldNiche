@@ -47,7 +47,7 @@ assert.equal(invite.status, 200);
 assert.equal(invite.headers.get("cache-control"), "no-store");
 assert.doesNotMatch(await invite.text(), /__INSTALL_ACTION__/);
 
-for (const page of ["privacy", "security", "support", "community", "delete-account"]) {
+for (const page of ["privacy", "security", "support", "community", "delete-account", "sources"]) {
   const response = await fetch(`/${page}`);
   assert.equal(response.status, 200, page);
   assert.equal(response.headers.get("content-type"), "text/html; charset=utf-8");

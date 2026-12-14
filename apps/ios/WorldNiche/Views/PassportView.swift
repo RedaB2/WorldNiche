@@ -27,7 +27,7 @@ struct PassportView: View {
                         TravelSyncNotice()
                         layout {
                             VStack(spacing: 16) {
-                                booklet(summary)
+                                booklet(summary).tourTarget(.passport)
                                 if !summary.stamps.isEmpty {
                                     visitActions
                                     PostVisitOffer()

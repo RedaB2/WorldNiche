@@ -13,7 +13,7 @@ test("packaging is self-contained, rejects missing real media, and deduplicates 
     for (const directory of ["scripts", "worker", ".openai", "content/landing/assets", "content/invite"]) await mkdir(resolve(scratch, directory), { recursive: true });
     for (const path of ["scripts/build.mjs", "scripts/configuration.mjs", "worker/handler.js", "hosting.example.json", "association.example.json"]) await cp(resolve(source, path), resolve(scratch, path));
     await writeFile(resolve(scratch, "content/landing/index.html"), '<!doctype html><title>WorldNiche</title><video poster="/landing/assets/app-poster.jpg"><source src="/landing/assets/app-demo.mp4"></video>');
-    const publicPages = ["privacy", "security", "support", "community", "delete-account"];
+    const publicPages = ["privacy", "security", "support", "community", "delete-account", "sources"];
     for (const page of publicPages) await writeFile(resolve(scratch, `content/landing/${page}.html`), `<!doctype html><title>${page}</title><main>${page}</main>`);
     await writeFile(resolve(scratch, "content/invite/index.html"), '<!doctype html><title>Invitation</title>__INSTALL_ACTION__');
     await writeFile(resolve(scratch, "content/invite/style.css"), 'body { margin: 0; }');

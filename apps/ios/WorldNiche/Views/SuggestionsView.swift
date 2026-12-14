@@ -358,9 +358,6 @@ struct StoryPicker: View {
                     Text(item.country.flag + "  " + item.country.name).font(.headline)
                     Text(item.fact.title).scaledFont(size: 32, design: .serif)
                     Text(item.fact.body).lineSpacing(5)
-                    Link(destination: item.fact.sourceURL) {
-                        Label(item.fact.sourceName, systemImage: "arrow.up.right.square").font(.subheadline)
-                    }
                 }
                 .padding(24).frame(maxWidth: 620)
             }

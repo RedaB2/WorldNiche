@@ -41,7 +41,12 @@ final class IntroInteractionUITests: XCTestCase {
         reveal(overview, on: 1, in: app)
         overview.tap()
         XCTAssertTrue(element("introOverviewContent", in: app).waitForExistence(timeout: 5))
-        XCTAssertTrue(element("introCountryPopulation", in: app).exists)
+        let population = element("introCountryPopulation", in: app)
+        XCTAssertTrue(population.label.contains("2025"))
+        XCTAssertFalse(population.label.contains("UN projection"))
+        XCTAssertFalse(app.descendants(matching: .any).matching(NSPredicate(
+            format: "label CONTAINS %@", "National Archives"
+        )).firstMatch.exists)
         XCTAssertFalse(element("introMusicContent", in: app).exists)
         XCTAssertEqual(music.value as? String, "Collapsed")
 
@@ -100,6 +105,8 @@ final class IntroInteractionUITests: XCTestCase {
         XCTAssertTrue(app.buttons["introAccountEntry"].isHittable)
         XCTAssertTrue(app.buttons["introContinueExploring"].isHittable)
         app.buttons["introContinueExploring"].tap()
+        XCTAssertTrue(app.buttons["tourSkip"].waitForExistence(timeout: 8))
+        app.buttons["tourSkip"].tap()
         XCTAssertTrue(app.staticTexts["discoverHeadline"].waitForExistence(timeout: 8))
     }
 
