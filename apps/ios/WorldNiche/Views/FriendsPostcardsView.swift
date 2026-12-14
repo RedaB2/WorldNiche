@@ -210,7 +210,6 @@ private struct PostcardMailbox: View {
                             }
                         }
                     } else if loading { ProgressView("Getting postcards") }
-                    else { Button.haptic("Try again") { Task { await refresh() } } }
                 }.padding(20)
             }
             .refreshable { await refresh() }
@@ -245,7 +244,7 @@ private struct PostcardMailbox: View {
         } catch {
             guard request == run else { return }
             cards = nil
-            message = "Connect to refresh postcards."
+            message = "Connect to the internet, then pull down to try again."
         }
     }
 

@@ -26,7 +26,7 @@ struct GuestImportView: View {
                             .accessibilityAddTraits(.isHeader)
                         Text("This device has an older journal. Add it to \(account) only if it’s yours.")
                         VStack(alignment: .leading, spacing: 16) {
-                            Label("Visits, rankings and visit photos will sync privately when connected.", systemImage: "lock")
+                            Label("Visits, rankings and photos will sync to your account.", systemImage: "lock")
                             Label("Notes, bookmarks and reading history stay on this device.", systemImage: "iphone")
                             Label("Existing entries take priority. Find the original in Settings on this device.", systemImage: "archivebox")
                         }
@@ -65,13 +65,13 @@ struct GuestImportView: View {
             .scrollBounceBehavior(.basedOnSize)
             .background(Palette.paper).foregroundStyle(Palette.pine)
             .alert("Is this journal yours?", isPresented: $confirming) {
-                Button("Import privately") {
+                Button("Import journal") {
                     working = true
                     Task { await importJournal(owner: owner, workspace: workspace) }
                 }
                 Button("Cancel", role: .cancel) {}
             } message: {
-                Text("Only \(account) will have access to this backup. You can’t move it to another account.")
+                Text("Only \(account) will have access to this backup. You can’t move it to another account. Connected friends see imported country stamps after sync. Dates, rankings and photos stay private.")
             }
         }
     }

@@ -8,6 +8,7 @@ parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument('--psql', required=True)
 parser.add_argument('--socket', required=True)
 parser.add_argument('--port', default='55433')
+parser.add_argument('--connected', action='store_true')
 args = parser.parse_args()
 command = [args.psql, '-h', args.socket, '-p', args.port, '-d', 'postgres', '-Atq', '-v', 'ON_ERROR_STOP=1']
 
@@ -36,6 +37,37 @@ def race(first, second):
         raise AssertionError(process.stderr.read())
     return result
 
+
+if args.connected:
+    # A forwarded invitation must grant access to at most one recipient.
+    people = [f"74000000-0000-4000-8000-{i:012d}" for i in range(3)]
+    clients = []
+    for i, person in enumerate(people):
+        session = f"84000000-0000-4000-8000-{i:012d}"
+        client = f"""set role authenticated;
+          set request.jwt.claims='{{"sub":"{person}","session_id":"{session}"}}';"""
+        run(f"""insert into auth.users values ('{person}','connected{i}@example.invalid',now());
+          insert into auth.sessions values ('{session}','{person}');
+          {client}select public.update_my_profile('Explorer','globe',false);""")
+        clients.append(client)
+    owner, recipient, stranger = people
+    issue = clients[0] + f"select public.create_passport_invite('{owner}');"
+    link = json.loads(run(issue))['token']
+    confirm = clients[1] + f"select public.connect_friend('{recipient}','{link}');"
+    compete = clients[2] + f"select public.connect_friend('{stranger}','{link}');"
+    assert json.loads(race(confirm, compete))['status'] == 'unavailable'
+    assert json.loads(race(confirm, confirm))['status'] == 'already_friends'
+    assert run(f"select count(*) from wn_private.passport_versions where '{owner}' in (sender,recipient) and connected;") == '2'
+    remove = clients[0] + f"select public.remove_friend('{recipient}');"
+    assert json.loads(race(remove, confirm))['status'] == 'unavailable'
+    assert run(f"select count(*) from wn_private.passport_versions where '{owner}' in (sender,recipient);") == '0'
+    link = json.loads(run(issue))['token']
+    old = clients[1] + f"select public.accept_invite('{link}');"
+    compete = clients[2] + f"select public.connect_friend('{stranger}','{link}');"
+    assert json.loads(race(old, compete))['status'] == 'unavailable'
+    assert run(f"select count(*) from wn_private.passport_versions where '{owner}' in (sender,recipient) and connected;") == '0'
+    print('PASS: one recipient per Passport invitation, replay after removal and concurrent legacy acceptance.')
+    raise SystemExit
 
 alice = '00000000-0000-0000-0000-000000000001'
 bob = '00000000-0000-0000-0000-000000000002'

@@ -315,7 +315,10 @@ actor SocialAPI {
     }
 
     struct CreatedInvite: Decodable, Sendable { let token: String; let expiresAt: String }
-    func createInvite() async throws -> CreatedInvite { try await rpc("create_invite", body: [:]) }
+    func createInvite(owner: UUID) async throws -> CreatedInvite {
+        guard currentUserID() == owner else { throw SocialError.signInRequired }
+        return try await rpc("create_passport_invite", body: ["p_owner": owner.uuidString])
+    }
 
     struct InvitePreview: Decodable, Sendable {
         let status: String
@@ -323,13 +326,19 @@ actor SocialAPI {
         let avatar: String?
         let expiresAt: String?
         let alreadyFriends: Bool?
+        let sharesPassport: Bool?
     }
     func previewInvite(_ token: String) async throws -> InvitePreview {
         try await rpc("preview_invite", body: ["p_token": token])
     }
     struct AcceptResult: Decodable, Sendable { let status: String; let friendId: UUID? }
-    func acceptInvite(_ token: String) async throws -> AcceptResult {
-        try await rpc("accept_invite", body: ["p_token": token])
+    func acceptInvite(_ token: String, owner: UUID) async throws -> AcceptResult {
+        guard currentUserID() == owner else { throw SocialError.signInRequired }
+        return try await rpc("accept_invite", body: ["p_token": token])
+    }
+    func connectFriend(_ token: String, owner: UUID) async throws -> AcceptResult {
+        guard currentUserID() == owner else { throw SocialError.signInRequired }
+        return try await rpc("connect_friend", body: ["p_token": token, "p_owner": owner.uuidString])
     }
 
     private struct Acknowledgement: Decodable, Sendable { let ok: Bool }

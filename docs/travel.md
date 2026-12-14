@@ -1,6 +1,6 @@
 # Travel journal and Passport
 
-The 2.0 backend adds eight migrations after the original ten. Public Passport links require separate activation. See [deployment](deployment.md) for the existing release process.
+The 2.0 backend adds nine migrations after the original ten. Public Passport links require separate activation. See [deployment](deployment.md) for the existing release process.
 
 ## Local setup
 
@@ -18,6 +18,7 @@ The local PostgreSQL harness applies the existing ten migrations through `202611
 | `20261212000200_friend_passports.sql` | One visit per friend grant, private reading history and scoped revocation |
 | `20261212043000_where_next.sql` | Private consent, bounded model usage and expiring picks |
 | `20261213000100_passport_links.sql` | Owner inventory, export, cleanup and revocation with creation and preview disabled |
+| `20261213173042_connected_passports.sql` | Single-use friend invitations, shared country stamps and exploration totals |
 
 Run these checks from the repository root. The backend suite creates a disposable local database. Never run its bootstrap or fixtures against a hosted project.
 
@@ -59,9 +60,13 @@ Concurrent edits retain a private draft under **Journal → Compare edits**. A d
 
 ## Friend Passports
 
-Open **Profile → Friends**, choose a person and tap **Share a visit**. Each stamp starts with only the country of a synced visit. Preview an optional year, month with year or selected highlights before sharing. Choose **What they see** to inspect or stop sharing a stamp. The map and counts include only stamps shared with that friend. Return visits count separately. Visits without a shared year appear below dated trips.
+Choose **Profile → Friends → Add a friend** to send a single-use invitation. Send directly to the intended friend. Opening the invitation in WorldNiche with a signed-in friend profile connects the two accounts. A brief banner shows the friend’s approved name. If signed out, choose **Continue with invitation** at sign-in and complete profile setup. When both apps support this invitation, each friend sees one stamp per country visited and an exploration count. Current and future synced visits appear automatically. Country names come from the catalog. Website and messaging previews never connect accounts.
 
-Stamps are snapshots. Editing the private visit does not expand the grant. Stop sharing and choose the visit again to change the selection. Deleting a visit removes its stamps when the deletion syncs. Removing a friend, blocking, account deletion or a restriction revokes access in both directions. Reconnecting does not restore stamps. A stale send cannot reopen access. Revocation takes effect on the server immediately. An open screen updates on refresh. A screenshot or other saved copy cannot be recalled.
+Open a friend’s Passport and choose **What they see** to check your side. **Visited** counts countries with synced trips. **Explored** counts countries you read about in the app. Individual readings, visit dates, repeat trips, photos, ratings, notes and bookmarks stay private. Deleting the final synced visit to a country removes its stamp. Pull down to refresh. Removing or blocking the friend ends access immediately on the server. Replaying a used invitation cannot reconnect you.
+
+Existing friendships, older links and older clients keep individual grants. To manage those, choose a person under **Profile → Friends** and tap **Share a visit**. Each stamp starts with only the country of a synced visit. Preview an optional year, month with year or selected highlights before sharing. Choose **What they see** to inspect or stop sharing a stamp. The map and counts include only stamps shared with that friend. Return visits count separately. Visits without a shared year appear below dated trips.
+
+Individually selected stamps are snapshots. Editing the private visit does not expand the grant. Stop sharing and choose the visit again to change the selection. Deleting a visit removes its stamps when the deletion syncs. Removing a friend, blocking, account deletion or a restriction revokes access in both directions. Reconnecting does not restore stamps. A stale send cannot reopen access. Revocation takes effect on the server immediately. An open screen updates on refresh. A screenshot or other saved copy cannot be recalled.
 
 **Journal excerpt** previews one passage from a visit memory on device. The iOS share sheet receives only that text. Pick the recipient there. The excerpt is never attached to the friend grant, published as a review or sent to a reviewer. External copies cannot be revoked.
 
@@ -96,7 +101,7 @@ Select **Post-visit reminders**, choose your home country and tap **Turn on remi
 
 The first reliable country sets a baseline. After at least three hours in a country other than home, a reliable reading in a different country schedules a local notification about the country just left. iOS runs the 20-minute delay independently of the app. With a US home and qualifying stops in the UK and France, entering France prompts for the UK. Returning to the US prompts for France. Home never prompts. A quick return during the delay cancels that departure when the device detects it.
 
-The Lock Screen may show the departed country. Tapping opens a private draft with the date unknown. Cancel dismisses it. Only **Save** creates a visit. Passport also lists recent stops with controls to review or dismiss each one. There is no automatic rating, public review or sharing.
+The Lock Screen may show the departed country. Tapping opens a private draft with the date unknown. Cancel dismisses it. Only **Save** creates a visit. Passport also lists recent stops with controls to review or dismiss each one. Saving does not post a rating or review. Connected Passports show the country once it syncs.
 
 Matching uses bundled country outlines. Uncertain borders, fast travel and stale readings are skipped. The app never saves or transmits coordinates. Consent, home, the active account marker and recent country codes and times stay in protected local storage outside backups. Up to six unanswered suggestions expire after seven days each. A later departure from the same country replaces its unanswered suggestion. Earlier logged visits do not block a new trip. A manual entry added during a stay or before review can suppress that suggestion. After 30 days without a usable sample the next reading starts fresh. Cleanup runs on launch or the next check.
 

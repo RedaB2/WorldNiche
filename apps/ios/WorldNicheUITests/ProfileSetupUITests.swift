@@ -16,7 +16,7 @@ final class ProfileSetupUITests: XCTestCase {
         XCTAssertTrue(addFriend.isHittable)
         addFriend.tap()
         XCTAssertTrue(app.otherElements.matching(identifier: "LP.CaptionBar.TopCaption").firstMatch.waitForExistence(timeout: 10), app.debugDescription)
-        XCTAssertEqual(app.otherElements["LP.CaptionBar.TopCaption"].label, "Share cultures with Mira")
+        XCTAssertEqual(app.otherElements["LP.CaptionBar.TopCaption"].label, "Connect Passports with Mira")
         capture("Add a friend with a personal link preview", app)
     }
 
@@ -38,7 +38,7 @@ final class ProfileSetupUITests: XCTestCase {
         for _ in 0..<5 where !addFriend.isHittable { app.scrollViews.firstMatch.swipeUp() }
         addFriend.tap()
         XCTAssertTrue(app.otherElements.matching(identifier: "LP.CaptionBar.TopCaption").firstMatch.waitForExistence(timeout: 10), app.debugDescription)
-        XCTAssertEqual(app.otherElements["LP.CaptionBar.TopCaption"].label, "Share cultures with Mira")
+        XCTAssertEqual(app.otherElements["LP.CaptionBar.TopCaption"].label, "Connect Passports with Mira")
         capture("Friend preview uses approved name", app)
     }
 

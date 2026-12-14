@@ -93,7 +93,7 @@ Sign in with Apple to keep a private travel Journal and Passport. Explore countr
 - Try the optional tour folded, unfolded and with larger text. Skip profile setup, log a visit and open Passport. Check that Photos, reminders and location remain optional.
 - Search for Morocco, save it, add a private note and reopen it. Verify saved edits on another device after sync. Check the music chart, history and source links independently.
 - Open an invitation while signed out. Sign in without accepting it, then repeat with acceptance enabled.
-- Set up a friend profile with a nickname and optional photo. Verify sharing starts off and existing choices survive. Decline automatic checks, edit, and verify that the choice is remembered.
+- Set up a friend profile with a nickname and optional photo. Verify quiz and postcard sharing starts off and existing choices survive. Open a new invitation from a consenting test account. Check the friendship banner and both Passport counts. Decline automatic checks, edit, and verify that the choice is remembered.
 - Check invitations, postcards, reviews, reporting and blocking with consenting test accounts. Friends must never see private notes, rankings or bookmarks.
 - Verify export and in-app deletion only with a consenting disposable account. Deletion is permanent.
 
@@ -105,7 +105,7 @@ WorldNiche requires Sign in with Apple to keep visits, photos, country rankings 
 
 Choose **Continue with Apple**, then skip the optional tour. In **Journal**, choose **Log visit**, select a country and save. Open **Passport** to see the stamp. **Find visits in Photos** is optional. Notifications, location and photo access can all be declined.
 
-A friend profile is optional. Choose a nickname to add friends. Sharing starts off for new profiles. Approved names and photos appear to friends. Declining automatic OpenAI checks keeps human review available. Reviews require a separate publication action. Friend profiles and reviews offer reporting and blocking.
+A friend profile is optional. Choose a nickname to add friends. Opening a new Passport invitation in the app with a signed-in friend profile connects both accounts and shares visited countries and exploration totals. Quiz and postcard sharing starts off for new profiles. Approved names and photos appear to friends. Declining automatic OpenAI checks keeps human review available. Reviews require a separate publication action. Friend profiles and reviews offer reporting and blocking.
 
 Open **Profile → Settings** for sharing controls, export, sign-out and **Delete account and all data**. Account deletion needs internet access and may request fresh Apple authorization. Privacy, support, community guidelines and the app license are available before sign-in.
 

@@ -264,7 +264,7 @@ private final class SocialUIResponses: @unchecked Sendable {
         whereNextVersion = UUID()
         whereNextEnabled = false
         reviews = ReviewUIFixture()
-        passports = PassportUIFixture(demo: mode.hasPrefix("passports"))
+        passports = PassportUIFixture(demo: mode.hasPrefix("passports"), manual: mode == "passports-manual")
         postcards = []
         travelRows = [:]
         travelPhotos = [:]
@@ -383,7 +383,12 @@ private final class SocialUIResponses: @unchecked Sendable {
         case "/rest/v1/rpc/revoke_postcard":
             postcards.removeAll { $0["id"] as? String == body["p_card"] as? String }
             value = ["ok": true]
-        case "/rest/v1/rpc/create_invite":
+        case "/rest/v1/rpc/preview_invite" where mode == "passports":
+            value = ["status": "available", "display_name": "Jun", "avatar": "wave", "shares_passport": true] as [String: Any]
+        case "/rest/v1/rpc/connect_friend" where mode == "passports":
+            guard body["p_owner"] as? String == currentOwner.uuidString else { return (403, Data(), 0) }
+            value = ["status": "accepted", "friend_id": "33333333-3333-4333-8333-333333333333"]
+        case "/rest/v1/rpc/create_passport_invite":
             value = ["token": String(repeating: "a", count: 64), "expires_at": "2030-01-01T00:00:00Z"]
         case "/rest/v1/rpc/ensure_private_account": value = currentOwner.uuidString
         case "/rest/v1/rpc/get_my_profile":

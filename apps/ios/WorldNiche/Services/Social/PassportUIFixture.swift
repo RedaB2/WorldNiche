@@ -22,13 +22,21 @@ struct PassportUIFixture {
         var version = UUID().uuidString
         var received = [[String: Any]]()
         var sent = [[String: Any]]()
+        var countries: [String]?
+        var explored = 0
     }
 
     private var pairs = [String: Pair]()
 
-    init(demo: Bool = false) {
+    init(demo: Bool = false, manual: Bool = false) {
         pairs[Self.jun] = Pair()
         guard demo else { return }
+        pairs[Self.sam] = Pair()
+        if !manual {
+            pairs[Self.jun] = Pair(countries: ["IS", "KR", "MA", "MX", "NZ", "PE", "PT"], explored: 24)
+            pairs[Self.lina] = Pair(countries: ["CA", "FR", "IT"], explored: 16)
+            return
+        }
 
         func stamp(_ country: String, _ year: Int?, _ month: Int?, _ styles: [String]) -> [String: Any] {
             var value: [String: Any] = ["id": UUID().uuidString, "country_id": country, "styles": styles]
@@ -51,7 +59,6 @@ struct PassportUIFixture {
             stamp("FR", 2024, nil, ["Art"]),
             stamp("CA", nil, nil, [])
         ])
-        pairs[Self.sam] = Pair()
     }
 
     mutating func respond(to path: String, body: [String: Any]) -> [String: Any] {
@@ -59,7 +66,12 @@ struct PassportUIFixture {
         case "friend_passports":
             let rows = pairs.keys.sorted().map { friend -> [String: Any] in
                 let pair = pairs[friend]!
-                return ["friend_id": friend, "version": pair.version, "received": pair.received, "sent": pair.sent]
+                var row: [String: Any] = ["friend_id": friend, "version": pair.version, "received": pair.received, "sent": pair.sent]
+                if let countries = pair.countries {
+                    row["theirs"] = ["countries": countries, "explored_count": pair.explored] as [String: Any]
+                    row["mine"] = ["countries": ["GR", "JP", "MA"], "explored_count": 12] as [String: Any]
+                }
+                return row
             }
             return ["passports": rows, "more": false]
         case "share_passport_visit":

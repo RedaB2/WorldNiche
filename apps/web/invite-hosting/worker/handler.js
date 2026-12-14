@@ -78,9 +78,9 @@ export function createHandler({ routes, blobs, association }, { invitationName =
         try { name = await invitationName(invitationToken); } catch { /* Keep invitations usable during a preview outage. */ }
         name = typeof name === "string" ? name.trim() : "";
         if (Array.from(name).length > 32 || /[\u0000-\u001f\u007f-\u009f]/u.test(name) || name.toLowerCase() === "explorer") name = "";
-        const title = name ? `Share cultures with ${name}` : "Share cultures with a friend";
-        const description = name ? `Add ${name} as a friend on WorldNiche and explore cultures together.`
-          : "Open this personal link to become friends on WorldNiche and explore cultures together.";
+        const title = name ? `Become friends with ${name}` : "Become friends on WorldNiche";
+        const description = name ? `Add ${name} as a friend on WorldNiche. New Passport invitations share visited countries and exploration totals.`
+          : "Open in WorldNiche to become friends. New Passport invitations share visited countries and exploration totals.";
         const template = new TextDecoder().decode(decodeBytes(blob.base64, 0, blob.size - 1));
         const body = template.replace(/__INVITATION_(TITLE|DESCRIPTION)__/g,
           (_, kind) => escapeHTML(kind === "TITLE" ? title : description));

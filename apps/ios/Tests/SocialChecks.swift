@@ -251,11 +251,12 @@ private final class SocialFixture: @unchecked Sendable {
         case "/rest/v1/rpc/sync_explorations":
             let submitted = body["p_country_ids"] as? [String] ?? []
             value = ["country_ids": Array(Set(submitted + syncedIDs + ["INVALID"])).sorted(), "count": 2]
-        case "/rest/v1/rpc/create_invite": value = ["token": inviteToken, "expires_at": "2026-10-25T12:00:00Z"]
+        case "/rest/v1/rpc/create_passport_invite": value = ["token": inviteToken, "expires_at": "2026-10-25T12:00:00Z"]
         case "/rest/v1/rpc/preview_invite":
             value = ["status": "available", "display_name": "Jun", "avatar": "wave",
                      "expires_at": "2026-10-25T12:00:00Z", "already_friends": false]
-        case "/rest/v1/rpc/accept_invite": value = ["status": "accepted", "friend_id": friendA.uuidString]
+        case "/rest/v1/rpc/accept_invite", "/rest/v1/rpc/connect_friend":
+            value = ["status": "accepted", "friend_id": friendA.uuidString]
         case "/rest/v1/rpc/export_my_data": value = ["user_id": account.uuidString, "profile": profileJSON()]
         case "/functions/v1/delete-account": value = ["deleted": deletionAcknowledged]
         case "/rest/v1/rpc/revoke_invites", "/rest/v1/rpc/remove_friend", "/rest/v1/rpc/block_user", "/rest/v1/rpc/report_user":
@@ -377,12 +378,12 @@ private final class CheckSuite {
 
     func links() {
         var profile = ExplorerProfile(displayName: "Mira", avatar: "globe", shareExploration: false)
-        check(profile.invitationTitle == "Share cultures with Mira", "Invitation preview names the friend")
+        check(profile.invitationTitle == "Connect Passports with Mira", "Invitation preview names the friend")
         profile.pendingDisplayName = "Unreviewed name"
         profile.nameModerationStatus = .pending
-        check(profile.invitationTitle == "Share cultures with Mira", "Invitation never shares a pending name")
+        check(profile.invitationTitle == "Connect Passports with Mira", "Invitation never shares a pending name")
         profile.displayName = "Explorer"
-        check(profile.invitationTitle == "Share cultures with me", "Unapproved first name uses a friend-specific fallback")
+        check(profile.invitationTitle == "Connect Passports with me", "Unapproved first name uses a friend-specific fallback")
         check(InvitationLink.token(from: URL(string: "https://friends.example.test/invite/\(inviteToken)")!, allowedHost: configuration.invitationHost) == inviteToken, "Canonical HTTPS invitation must parse")
         check(InvitationLink.token(from: URL(string: "worldniche://invite/\(inviteToken)")!, allowedHost: nil) == inviteToken, "Canonical app invitation must parse")
         let invalid = [
@@ -1886,10 +1887,10 @@ private final class CheckSuite {
                                 api: api(vault: MemoryVault(savedSession())))
         let valid = configuration.invitationURL(token: inviteToken)!
         await store.openInvitation(valid)
-        check(store.presentsInvitation && store.pendingInvitation == nil && fixture.observed().isEmpty,
+        check(store.presentsInvitation && store.connectedFriend == nil && fixture.observed().isEmpty,
               "Cold-launch link waits for authenticated restoration before reading or redeeming invitation")
         await store.refresh()
-        check(store.invitationConnected && store.pendingInvitation?.displayName == "Jun", "Cold-launch invitation connects automatically after restoring account")
+        check(store.invitationConnected && store.connectedFriend?.displayName == "Jun", "Cold-launch invitation connects automatically after restoring account")
         check(fixture.observed("/rest/v1/rpc/accept_invite").count == 1, "Link tap automatically redeems one mutual friendship")
         let request = fixture.observed("/rest/v1/rpc/accept_invite").first
         check(request?.method == "POST" && request?.json()["p_token"] as? String == inviteToken && request?.authorization != nil,
@@ -1898,10 +1899,100 @@ private final class CheckSuite {
         await store.openInvitation(valid)
         check(fixture.observed("/rest/v1/rpc/accept_invite").count == 1, "Duplicate delivery of completed link does not redeem twice")
         await store.openInvitation(URL(string: "https://evil.test/invite/\(inviteToken)")!)
-        check(store.pendingInvitation == nil && !store.hasPendingInvitation && store.invitationMessage != nil,
+        check(store.connectedFriend == nil && !store.hasPendingInvitation && store.invitationMessage != nil,
               "Invalid new link clears old invitation state and shows an actionable message")
         await store.acceptInvitation()
         check(fixture.observed("/rest/v1/rpc/accept_invite").count == 1, "Invalid link cannot leave a previous token available for retry")
+
+        store.dismissInvitation()
+        check(await store.createInvitation() == valid, "Create a new Passport invitation")
+        check(fixture.observed("/rest/v1/rpc/create_passport_invite").first?.json()["p_owner"] as? String == userA.uuidString,
+              "Issuing a new invitation is bound to the signed-in owner")
+        fixture.respond("/rest/v1/rpc/preview_invite", json: """
+        {"status":"available","display_name":"Jun","avatar":"wave","shares_passport":true}
+        """)
+        let connect = "/rest/v1/rpc/connect_friend"
+        await store.openInvitation(valid)
+        await store.openInvitation(valid)
+        check(store.invitationConnected && store.connectedFriend?.displayName == "Jun" &&
+              fixture.observed(connect).count == 1 &&
+              fixture.observed(connect).first?.json() as? [String: String] == ["p_owner": userA.uuidString, "p_token": inviteToken],
+              "One deliberate link open connects only this account and invitation, even with duplicate delivery")
+        check(store.profile?.shareExploration == false, "Connecting Passports keeps the existing quiz and postcard choice")
+        store.dismissInvitation()
+        fixture.clearRequests()
+        fixture.respond("/rest/v1/rpc/preview_invite", json: """
+        {"status":"available","display_name":"Jun","already_friends":true,"shares_passport":true}
+        """)
+        await store.openInvitation(valid)
+        check(fixture.observed(connect).isEmpty && fixture.observed("/rest/v1/rpc/accept_invite").count == 1,
+              "An existing friendship keeps its individual grants")
+    }
+
+    func invitationForegroundOnly() async {
+        fixture.reset()
+        let defaults = isolatedDefaults()
+        let service = api(vault: MemoryVault(savedSession()))
+        let store = SocialStore(journal: DiscoveryJournal(defaults: defaults), defaults: defaults,
+                                configuration: configuration, api: service)
+        let valid = configuration.invitationURL(token: inviteToken)!
+        let preview = "/rest/v1/rpc/preview_invite"
+        let connect = "/rest/v1/rpc/connect_friend"
+        fixture.respond(preview, json: """
+        {"status":"available","display_name":"Jun","shares_passport":true}
+        """)
+        await store.refresh()
+        store.updateInvitationScene(.background)
+        await store.openInvitation(valid)
+        store.updateInvitationScene(.active)
+        await store.refresh()
+        check(fixture.observed(preview).isEmpty && fixture.observed(connect).isEmpty && !store.presentsInvitation,
+              "A background delivery is never redeemed on foreground refresh")
+
+        responseGate.arm(preview)
+        let opening = Task { await store.openInvitation(valid) }
+        guard await waitForHeldResponse() else {
+            check(false, "Background race must hold preview"); responseGate.release(); opening.cancel(); return
+        }
+        store.updateInvitationScene(.background)
+        store.updateInvitationScene(.active)
+        responseGate.release()
+        await opening.value
+        await store.refresh()
+        check(fixture.observed(connect).isEmpty && fixture.observed("/rest/v1/rpc/accept_invite").isEmpty,
+              "Foreground return cannot accept a preview interrupted by backgrounding")
+
+        fixture.clearRequests()
+        struct Saved: Encodable { let url: URL; let owner: UUID; let receivedAt: Date }
+        defaults.set(try! JSONEncoder().encode(Saved(url: valid, owner: userA, receivedAt: Date())),
+                     forKey: "niche.pendingInvitation.v1")
+        let restored = SocialStore(journal: DiscoveryJournal(defaults: defaults), defaults: defaults,
+                                   configuration: configuration, api: service)
+        await restored.refresh()
+        check(fixture.observed(preview).isEmpty && fixture.observed(connect).isEmpty && !restored.hasPendingInvitation,
+              "A persisted URL from an earlier session cannot enroll even its original owner")
+
+        restored.updateInvitationScene(.inactive)
+        await restored.openInvitation(valid)
+        check(fixture.observed(preview).isEmpty, "An explicit open waits for an active scene")
+        restored.updateInvitationScene(.active)
+        await restored.resumeInvitation()
+        check(restored.invitationConnected && fixture.observed(connect).count == 1,
+              "The active scene handles a fresh open exactly once")
+        restored.dismissInvitation()
+
+        fixture.clearRequests()
+        responseGate.arm(preview)
+        let older = Task { await restored.openInvitation(valid) }
+        guard await waitForHeldResponse() else {
+            check(false, "Replacement race must hold preview"); responseGate.release(); older.cancel(); return
+        }
+        let replacement = String(repeating: "2", count: 64)
+        await restored.openInvitation(configuration.invitationURL(token: replacement)!)
+        responseGate.release()
+        await older.value
+        check(fixture.observed(connect).map { $0.json()["p_token"] as? String } == [replacement],
+              "Only the most recent foreground Passport link can connect after a delayed preview")
     }
 
     func invitationAuthenticationPersistence() async {
@@ -1941,6 +2032,22 @@ private final class CheckSuite {
                   fixture.observed("/rest/v1/rpc/preview_invite").count == (accepted ? 1 : 0) &&
                   fixture.observed("/rest/v1/rpc/accept_invite").count == (accepted ? 1 : 0),
                   "Only the invitation explicitly selected at sign-in can create a friendship (\(scenario))")
+        }
+
+        for optedIn in [false, true] {
+            fixture.reset()
+            fixture.respond("/rest/v1/rpc/preview_invite", json: """
+            {"status":"available","display_name":"Jun","shares_passport":true}
+            """)
+            let defaults = isolatedDefaults()
+            let store = SocialStore(journal: DiscoveryJournal(defaults: defaults), defaults: defaults,
+                                    configuration: configuration, api: api(vault: MemoryVault()))
+            await store.refresh()
+            await store.openInvitation(valid)
+            store.acceptsInvitationOnSignIn = optedIn
+            await store.signInWithApple(identityToken: appleIdentityToken, nonce: appleNonce, name: nil)
+            check(store.invitationConnected == optedIn && fixture.observed("/rest/v1/rpc/connect_friend").count == (optedIn ? 1 : 0),
+                  "A signed-out Passport invitation requires the current gate choice")
         }
 
         for firstAttemptFails in [false, true] {
@@ -3036,6 +3143,27 @@ private final class CheckSuite {
         check((try? await api.friendPassports(owner: userA)) == nil, "Reject sender-only fields on a received stamp")
         fixture.respond(read, json: onePage.replacingOccurrences(of: "\"Art\"", with: "\"Arbitrary text\""))
         check((try? await api.friendPassports(owner: userA)) == nil, "Only curated highlights are accepted")
+        let automatic = """
+        {"passports":[{"friend_id":"\(friendA)","version":"\(version)","sent":[],"received":[],
+        "mine":{"countries":["GR","JP"],"explored_count":8},
+        "theirs":{"countries":["MA"],"explored_count":24}}],"more":false}
+        """
+        fixture.respond(read, json: automatic)
+        guard let connected = try? await api.friendPassports(owner: userA).first else {
+            check(false, "Connected Passport missing"); return
+        }
+        check(connected.theirs?.countries == ["MA"] && connected.theirs?.exploredCount == 24
+              && connected.mine?.countries == ["GR","JP"], "Country stamps and exploration totals stay separate")
+        fixture.clearRequests()
+        try? await api.shareStamp(owner: userA, passport: connected, visit: visit, year: nil, month: nil, styles: [])
+        check(fixture.observed(write).isEmpty, "A connected Passport never sends an individual visit")
+        for invalid in [automatic.replacingOccurrences(of: "\"MA\"", with: "\"MA\",\"MA\""),
+                        automatic.replacingOccurrences(of: "\"MA\"", with: "\"XX\""),
+                        automatic.replacingOccurrences(of: ":24", with: ":999"),
+                        automatic.replacingOccurrences(of: "\"mine\"", with: "\"missing\"")] {
+            fixture.respond(read, json: invalid)
+            check((try? await api.friendPassports(owner: userA)) == nil, "Reject partial and malformed summaries")
+        }
         fixture.respond(read, json: last)
         responseGate.arm(read)
         let held = Task { try? await api.friendPassports(owner: userA) }
@@ -3178,6 +3306,7 @@ private final class CheckSuite {
         await suite.confirmedDeletionRetriesLocalFiles()
         await suite.deletionIdentity()
         await suite.invitationLifecycle()
+        await suite.invitationForegroundOnly()
         await suite.invitationAuthenticationPersistence()
         await suite.invitationFailuresAndReplay()
         await suite.invitationRecoveryAndExpiry()

@@ -80,10 +80,10 @@ struct AccountGate: View {
     private var invitationChoice: some View {
         @Bindable var social = social
         return VStack(spacing: 10) {
-            Toggle("Accept friend invitation", isOn: $social.acceptsInvitationOnSignIn)
+            Toggle("Continue with invitation", isOn: $social.acceptsInvitationOnSignIn)
                 .font(.headline)
                 .accessibilityIdentifier("accountAcceptInvitation")
-            Text("If on, you’ll connect automatically after sign-in and profile setup. Your new friend can see your name, photo and shared activity.")
+            Text("You’ll connect automatically after sign-in and profile setup. New invitations share Passport countries and your exploration count.")
                 .font(.callout)
                 .accessibilityIdentifier("accountInvitationDisclosure")
             Button("Dismiss invitation") { social.dismissInvitation() }

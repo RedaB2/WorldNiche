@@ -63,8 +63,14 @@ struct WorldNicheApp: App {
                     await restoreSession()
                 }
                 .onChange(of: scenePhase, initial: true) { previous, phase in
+                    social.updateInvitationScene(phase == .active ? .active : phase == .background ? .background : .inactive)
                     if phase != .inactive { Telemetry.shared.setForeground(phase == .active) }
-                    if phase == .active && previous != phase { Task { await restoreSession() } }
+                    if phase == .active && previous != phase {
+                        Task {
+                            await restoreSession()
+                            await social.resumeInvitation()
+                        }
+                    }
                 }
                 .onChange(of: social.activeOwner) { previous, current in
                     if previous != nil && previous != current {
@@ -113,11 +119,7 @@ struct WorldNicheApp: App {
     private func signedIn(owner: UUID) -> some View {
         RootView()
             .modifier(PostVisitLifecycle(social: social))
-            .sheet(isPresented: $social.presentsInvitation, onDismiss: {
-                if social.activeOwner == owner { social.dismissInvitation() }
-            }) {
-                FriendInvitationView()
-            }
+            .modifier(FriendInvitationPresentation(owner: owner))
             .task(id: catalogRefreshID) {
                 #if DEBUG && targetEnvironment(simulator)
                 if SocialUITestFixture.isActive { return }

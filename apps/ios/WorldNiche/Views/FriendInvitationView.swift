@@ -1,24 +1,88 @@
 import SwiftUI
 
-struct FriendInvitationView: View {
+struct FriendInvitationPresentation: ViewModifier {
+    let owner: UUID
+    @Environment(SocialStore.self) private var social
+    @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
+
+    private var needsHelp: Bool {
+        guard isEnabled, social.activeOwner == owner, social.presentsInvitation, !social.invitationConnected else { return false }
+        return social.invitationMessage != nil || social.needsProfileSetup || !social.isConfigured
+            || (!social.hasLoadedProfile && social.errorMessage != nil)
+    }
+
+    func body(content: Content) -> some View {
+        content
+            .sheet(isPresented: Binding(
+                get: { needsHelp },
+                set: { if !$0 && needsHelp { social.dismissInvitation() } }
+            )) {
+                FriendInvitationView()
+            }
+            .overlay(alignment: .top) {
+                if isEnabled, social.activeOwner == owner, let friend = social.connectedFriend {
+                    banner(friend)
+                        .transition(reduceMotion ? .opacity : .move(edge: .top).combined(with: .opacity))
+                }
+            }
+            .animation(.easeOut(duration: 0.25), value: isEnabled && social.invitationConnected)
+    }
+
+    private func banner(_ friend: FriendConnection) -> some View {
+        let message = "You’re friends with \(ProfileIdentity.displayName(for: friend.displayName))"
+        return HStack(spacing: 12) {
+            Image(systemName: "person.2.fill")
+                .font(.title2).foregroundStyle(PassportMap.gold).accessibilityHidden(true)
+            Text(message)
+                .font(.headline).fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("friendConnectedBanner")
+            Button.haptic { social.dismissInvitation() } label: {
+                Image(systemName: "xmark")
+                    .font(.subheadline.bold()).frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Dismiss")
+            .accessibilityIdentifier("dismissFriendBanner")
+        }
+        .foregroundStyle(.white)
+        .padding(.leading, 18).padding(.trailing, 2).padding(.vertical, 5)
+        .background(Palette.forest, in: RoundedRectangle(cornerRadius: 26, style: .continuous))
+        .shadow(color: .black.opacity(0.16), radius: 10, y: 4)
+        .padding(.horizontal, 16).padding(.top, 8)
+        .privacySensitive()
+        .task(id: friend.id) {
+            if voiceOver {
+                AccessibilityNotification.Announcement(message).post()
+                return
+            }
+            do { try await Task.sleep(for: .seconds(4)) } catch { return }
+            if social.activeOwner == owner && social.connectedFriend?.id == friend.id {
+                social.dismissInvitation()
+            }
+        }
+    }
+}
+
+private struct FriendInvitationView: View {
     @Environment(SocialStore.self) private var social
     @Environment(\.dismiss) private var dismiss
     @State private var showSetup = false
+
+    private func invitationButton(_ title: LocalizedStringKey, action: @escaping () -> Void) -> some View {
+        Button.haptic(action: action) {
+            Text(title).foregroundStyle(.white)
+        }
+        .buttonStyle(.glassProminent).tint(Palette.forest)
+    }
 
     var body: some View {
         NavigationStack {
             VStack(spacing: 24) {
                 Spacer()
-                if social.invitationConnected, let preview = social.pendingInvitation {
-                    ProfilePhotoAvatar(symbol: preview.avatar, displayName: preview.displayName, size: 80)
-                    Text("You’re friends with \(ProfileIdentity.displayName(for: preview.displayName))")
-                        .scaledFont(size: 32, design: .serif).multilineTextAlignment(.center)
-                    Text("Open Friends in Profile to share a visit.")
-                        .font(.body).foregroundStyle(Palette.muted).multilineTextAlignment(.center)
-                    Button.haptic("Done") { social.dismissInvitation() }
-                        .buttonStyle(.glassProminent).tint(Palette.forest)
-                        .accessibilityIdentifier("friendInvitationDone")
-                } else if !social.isConfigured {
+                if !social.isConfigured {
                     ContentUnavailableView("Invitations unavailable", systemImage: "person.2", description: Text("Try again later."))
                 } else if social.deletionPending {
                     ContentUnavailableView("Deletion in progress", systemImage: "person.crop.circle.badge.exclamationmark", description: Text("Finish deleting your account in Settings."))
@@ -28,17 +92,15 @@ struct FriendInvitationView: View {
                     } else {
                         Text("We couldn’t load your profile yet.")
                             .foregroundStyle(Palette.muted).multilineTextAlignment(.center)
-                        Button.haptic("Try again") { Task { await social.refresh() } }
-                            .buttonStyle(.glassProminent).tint(Palette.forest)
+                        invitationButton("Try again") { Task { await social.acceptInvitation() } }
                             .accessibilityIdentifier("retryInvitationProfile")
                     }
                 } else if social.needsProfileSetup && social.hasPendingInvitation {
                     Text("A friend invited you")
                         .scaledFont(size: 32, design: .serif).multilineTextAlignment(.center)
-                    Text("Finishing your profile accepts this invitation. You can use a nickname.")
+                    Text("Choose a name to connect. New friends see your Passport countries and exploration count.")
                         .foregroundStyle(Palette.muted).multilineTextAlignment(.center)
-                    Button.haptic("Finish your profile") { showSetup = true }
-                        .buttonStyle(.glassProminent).tint(Palette.forest)
+                    invitationButton("Finish your profile") { showSetup = true }
                         .accessibilityIdentifier("finishProfileForInvitation")
                 } else if social.isConnectingInvitation || (social.hasPendingInvitation && social.invitationMessage == nil) {
                     ProgressView("Connecting you…").accessibilityIdentifier("connectingFriendInvitation")
@@ -47,11 +109,10 @@ struct FriendInvitationView: View {
                     Text(message).font(.callout).foregroundStyle(Palette.muted).multilineTextAlignment(.center)
                         .accessibilityIdentifier("invitationError")
                     if social.canRetryInvitation {
-                        Button.haptic("Try again") {
+                        invitationButton("Try again") {
                             Telemetry.shared.record(.inviteRetried)
                             Task { await social.acceptInvitation() }
                         }
-                            .buttonStyle(.glassProminent).tint(Palette.forest)
                             .disabled(social.isBusy)
                             .accessibilityIdentifier("retryFriendInvitation")
                     }
@@ -76,7 +137,8 @@ struct CountryFriendsView: View {
 
     private var travelers: [ExplorerFriend] {
         social.friends.filter { friend in
-            directory.passport(friend.id, in: social)?.received.contains { $0.countryId == country.id } == true
+            guard let passport = directory.passport(friend.id, in: social) else { return false }
+            return passport.theirs?.countries.contains(country.id) ?? passport.received.contains { $0.countryId == country.id }
         }
     }
 
