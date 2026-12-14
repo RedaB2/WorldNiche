@@ -9,8 +9,16 @@ final class AccountGateUITests: XCTestCase {
         let app = launch("gate", extra: ["-worldniche-intro-fixture", "fresh"])
         assertLocked(app)
         let apple = app.buttons["accountApple"]
-        XCTAssertTrue(apple.isHittable)
+        XCTAssertTrue(apple.wait(for: \.isHittable, toEqual: true, timeout: 5))
         XCTAssertTrue(apple.isEnabled)
+        // The last link arrives after the button. Verify a single, settled
+        // welcome screen with the first preview and an active sign-in action.
+        let links = app.descendants(matching: .any)["accountCommunity"].firstMatch
+        XCTAssertTrue(links.waitForExistence(timeout: 6))
+        XCTAssertEqual(app.staticTexts.matching(identifier: "welcomeBrand").count, 1)
+        XCTAssertEqual(app.staticTexts["welcomeTitle"].label, "Where next?")
+        XCTAssertEqual(app.buttons["welcomeNext"].value as? String, "1 of 3")
+        XCTAssertTrue(apple.isHittable)
         XCTAssertEqual(app.buttons.matching(identifier: "accountApple").count, 1)
         XCTAssertFalse(app.textFields["signInEmailField"].exists)
         XCTAssertFalse(app.textFields["emailCodeField"].exists)

@@ -31,6 +31,8 @@ There is no friend search endpoint or public directory. [Two-account checks](../
 
 ## First launch and the tour
 
-Session restoration runs alongside the globe. Reduce Motion replaces the spin and zoom with a fade. The welcome screen uses example trips. Opening a Passport link while signed out queues it until sign-in. A sign-out clears both the presented Passport and the previous account’s pending links.
+Session restoration runs alongside the globe. Restored accounts fade straight into the app. When signed out, the wordmark slips behind the rotating globe and settles above it. The preview, page indicator, Apple button and links arrive in sequence over about five seconds. Tap during the opening to finish early. Sign-in works as soon as its button appears.
+
+Reduce Motion, VoiceOver, accessibility text sizes and pending invitations skip the sequence. The welcome screen uses example trips. Opening a Passport link while signed out queues it until sign-in. A sign-out clears both the presented Passport and the previous account’s pending links.
 
 After sign-in, a new user can find visits in Photos on the first page. Continue through the interactive country previews and friends introduction to take the tour. Skip goes straight to Explore. Each tip highlights a real control on the current tab. Profile → Settings → Take the tour replays the guide on demand. An incoming invitation or daily quiz notification takes priority.

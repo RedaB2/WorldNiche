@@ -181,9 +181,8 @@ struct WorldGlobeView: UIViewRepresentable {
             if mode == .opening {
                 view.isUserInteractionEnabled = false
                 if !UIAccessibility.isReduceMotionEnabled {
-                    // Keep the welcome illustration much calmer than the launch spin.
-                    let duration: TimeInterval = firstFrame == nil ? 28 : 5.8
-                    let turn = SCNAction.rotateBy(x: 0, y: 2 * .pi, z: 0, duration: duration)
+                    // The same sphere keeps turning as the mark settles into the welcome page.
+                    let turn = SCNAction.rotateBy(x: 0, y: 2 * .pi, z: 0, duration: 28)
                     worldNode.runAction(.repeatForever(turn))
                 }
                 return

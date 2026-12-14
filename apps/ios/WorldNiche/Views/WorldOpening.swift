@@ -1,59 +1,97 @@
 import SwiftUI
 
-/// The first frame and session restore run concurrently. Keep the globe alive
-/// through a slow restore, then let the destination show through the zoom.
+/// Keep one SceneKit view alive from the first frame through the first preview.
+/// The root decides when an account is required. Only the welcome path plays
+/// the complete sequence, and a tap can finish it early.
 struct WorldOpening: View {
-    let ready: Bool
+    let launching: Bool
+    let showWelcome: Bool
     let finished: () -> Void
+    @Environment(SocialStore.self) private var social
+    @Environment(\.scenePhase) private var scene
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.scenePhase) private var phase
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
+    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var rendered = false
     @State private var minimumMet = false
-    @State private var zoom = false
+    @State private var step = WelcomeStep.mark
+
+    private enum Action { case wait, finish, assemble }
+
+    private var action: Action {
+        guard launching, !social.resolvingSession else { return .wait }
+        if reduceMotion || voiceOver || typeSize.isAccessibilitySize || social.hasPendingInvitation
+            || social.deletionPending || social.errorMessage != nil { return .finish }
+        guard minimumMet else { return .wait }
+        return rendered && showWelcome ? .assemble : .finish
+    }
 
     var body: some View {
-        GeometryReader { proxy in
-            let diameter = max(1, min(320, min(proxy.size.width, proxy.size.height) * 0.66))
-            // The rendered sphere is smaller than its SceneKit viewport. Cover
-            // the longest diagonal even on the unfolded display.
-            let cover = hypot(proxy.size.width, proxy.size.height) * GlobeViewport.initialScale / diameter * 1.12
-            VStack(spacing: 18) {
-                WorldGlobeView(countries: CountryRepository.countries, selectedCountry: nil,
-                               spinToken: 0, allowsCountrySelection: false, mode: .opening, firstFrame: { rendered = true }, onSelect: { _ in })
-                    .frame(width: diameter, height: diameter)
-                    .scaleEffect(zoom ? cover : 1)
-                    .offset(y: zoom ? 34 : 0)
-                    .accessibilityHidden(true)
-                Text("WorldNiche")
-                    .font(.system(size: 40, weight: .medium, design: .serif))
-                    .tracking(-1.2).foregroundStyle(Palette.pine)
-                    .opacity(zoom ? 0 : 1)
+        AccountGate(showWelcome: showWelcome, step: launching ? step : .complete, firstFrame: { rendered = true })
+            .overlay {
+                if launching && showWelcome && step < .dots {
+                    Color.clear.contentShape(Rectangle()).onTapGesture(perform: finished)
+                        .accessibilityHidden(true)
+                }
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-        }
-        .background(Palette.paper.ignoresSafeArea())
-        .ignoresSafeArea()
-        .allowsHitTesting(false)
-        .task(id: phase == .active ? rendered : nil) {
-            // The scene can draw off screen before iOS removes its launch snapshot.
-            guard phase == .active else { return }
-            // Count the visible spin from the first SceneKit frame. If rendering
-            // is unavailable, never hold a restored session behind the splash.
-            if !reduceMotion {
-                do { try await Task.sleep(for: .milliseconds(rendered ? 800 : 2400)) }
+            .task(id: launching && scene == .active ? rendered : nil) {
+                guard launching, scene == .active, !minimumMet else { return }
+                // Start the clock from the first visible frame. Do not hold
+                // sign-in or a restored session if rendering is unavailable.
+                do { try await Task.sleep(for: .milliseconds(rendered ? 800 : 2200)) }
                 catch { return }
+                minimumMet = true
             }
-            minimumMet = true
-        }
-        .task(id: phase == .active && ready && minimumMet) {
-            guard phase == .active && ready && minimumMet else { return }
-            if !reduceMotion && rendered {
-                withAnimation(.timingCurve(0.48, 0, 0.28, 1, duration: 0.84)) { zoom = true }
-                // Let the corners fill before the destination fades through.
-                do { try await Task.sleep(for: .milliseconds(910)) } catch { return }
+            .task(id: action) {
+                switch action {
+                case .wait: return
+                case .finish: finished()
+                case .assemble:
+                    for cue in WelcomeStep.sequence {
+                        do { try await Task.sleep(for: .milliseconds(cue.delay)) }
+                        catch { return }
+                        withAnimation(cue.motion) { step = cue.step }
+                    }
+                    // Keep the final bounce separate from the app transition.
+                    do { try await Task.sleep(for: .milliseconds(640)) }
+                    catch { return }
+                    finished()
+                }
             }
-            finished()
-        }
+            .onChange(of: scene) { _, phase in
+                if launching, phase == .background, step != .mark { finished() }
+            }
+    }
+}
+
+enum WelcomeStep: Int, Comparable {
+    case mark, tuck, place, heading, caption, dots, apple, privacy, license, support, complete
+
+    static func < (lhs: Self, rhs: Self) -> Bool { lhs.rawValue < rhs.rawValue }
+
+    /// Milliseconds since the preceding cue. Overlap the landings so the
+    /// button is usable before the last link finishes settling.
+    static let sequence: [(step: Self, delay: Int, motion: Animation)] = [
+        (.tuck,       0, .easeInOut(duration: 0.62)),
+        (.place,    580, .spring(duration: 1.05, bounce: 0.15)),
+        (.heading,  690, .spring(duration: 0.67, bounce: 0.32)),
+        (.caption,  290, .spring(duration: 0.62, bounce: 0.21)),
+        (.dots,     310, .spring(duration: 0.54, bounce: 0.4)),
+        (.apple,    320, .spring(duration: 0.66, bounce: 0.28)),
+        (.privacy,  370, .spring(duration: 0.55, bounce: 0.34)),
+        (.license,  220, .spring(duration: 0.55, bounce: 0.34)),
+        (.support,  220, .spring(duration: 0.55, bounce: 0.34)),
+        (.complete, 320, .spring(duration: 0.72, bounce: 0.26))
+    ]
+}
+
+extension View {
+    func welcomeArrival(_ arrived: Bool, fromY: CGFloat = -22) -> some View {
+        opacity(arrived ? 1 : 0)
+            .scaleEffect(arrived ? 1 : 0.92)
+            .offset(y: arrived ? 0 : fromY)
+            .allowsHitTesting(arrived)
+            .accessibilityHidden(!arrived)
     }
 }
 
@@ -61,6 +99,9 @@ struct WorldOpening: View {
 struct WelcomeArtwork: View {
     let wide: Bool
     let compact: Bool
+    let stage: CGSize
+    let step: WelcomeStep
+    let firstFrame: () -> Void
     @State private var page = 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -71,26 +112,51 @@ struct WelcomeArtwork: View {
     ]
 
     var body: some View {
+        let centered = step < .place
+        let behind = step == .tuck
+        let height: CGFloat = compact ? 166 : wide ? 222 : 246
+        let markSize = min(286, stage.width * 0.65, stage.height * 0.54)
+        let middle = CGPoint(x: stage.width / 2, y: stage.height / 2 - 32)
         VStack(spacing: compact ? 10 : 18) {
             Text("WorldNiche")
                 .scaledFont(size: 40, weight: .medium, design: .serif)
                 .tracking(-1.2).lineLimit(1).minimumScaleFactor(0.55)
                 .accessibilityAddTraits(.isHeader)
+                .accessibilityIdentifier("welcomeBrand")
+                // Slip the wordmark behind the sphere before it reappears
+                // above. The measured destination also works in two columns.
+                .visualEffect { view, geometry in
+                    let frame = geometry.frame(in: .named("welcomeStage"))
+                    let below = markSize / (2 * GlobeViewport.initialScale) + 36
+                    return view.scaleEffect(behind ? 0.48 : 1)
+                        .offset(x: centered ? middle.x - frame.midX : 0,
+                                y: centered ? middle.y + (behind ? 0 : below) - frame.midY : 0)
+                }
             TabView(selection: $page) {
                 WorldGlobeView(countries: CountryRepository.countries, selectedCountry: nil,
-                               spinToken: 0, allowsCountrySelection: false, mode: .opening, onSelect: { _ in })
+                               spinToken: 0, allowsCountrySelection: false, mode: .opening, firstFrame: firstFrame, onSelect: { _ in })
                     .allowsHitTesting(false).padding(5).tag(0)
                 samplePassport.tag(1)
                 sampleList.tag(2)
             }
             .tabViewStyle(.page(indexDisplayMode: .never))
-            .frame(height: compact ? 166 : wide ? 222 : 246)
+            .frame(height: height)
+            .visualEffect { view, geometry in
+                let frame = geometry.frame(in: .named("welcomeStage"))
+                return view.scaleEffect(centered ? markSize / (height - 10) : 1)
+                    .offset(x: centered ? middle.x - frame.midX : 0,
+                            y: centered ? middle.y - frame.midY : 0)
+            }
+            .zIndex(1)
+            .allowsHitTesting(step >= .dots)
             .accessibilityHidden(true)
             VStack(spacing: 6) {
                 Text(stories[page].0).font(.title2.bold()).accessibilityIdentifier("welcomeTitle")
+                    .welcomeArrival(step >= .heading, fromY: -38)
                 Text(stories[page].1).foregroundStyle(Palette.muted)
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: 316)
+                    .welcomeArrival(step >= .caption)
             }
             .frame(minHeight: 88, alignment: .top)
             Button {
@@ -107,6 +173,7 @@ struct WelcomeArtwork: View {
             .accessibilityValue("\(page + 1) of \(stories.count)")
             .accessibilityIdentifier("welcomeNext")
             .padding(.vertical, -10)
+            .welcomeArrival(step >= .dots, fromY: -16)
         }
     }
 

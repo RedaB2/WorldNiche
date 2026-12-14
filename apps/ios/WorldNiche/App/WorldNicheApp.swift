@@ -37,6 +37,10 @@ struct WorldNicheApp: App {
         quizDelegate.social = store
     }
 
+    private var showWelcome: Bool {
+        !social.resolvingSession && social.activeOwner == nil && !(social.isSignedIn && social.deletionPending)
+    }
+
     var body: some Scene {
         WindowGroup {
             ZStack {
@@ -51,7 +55,7 @@ struct WorldNicheApp: App {
                 } else if social.isSignedIn && social.deletionPending {
                     ProfileSettingsView()
                 } else {
-                    AccountGate()
+                    Palette.paper.ignoresSafeArea()
                 }
             }
                 // Let restoration and sync run underneath the globe. Routes
@@ -60,9 +64,10 @@ struct WorldNicheApp: App {
                 .allowsHitTesting(!launching)
                 .accessibilityHidden(launching)
                 .overlay {
-                    if launching {
-                        WorldOpening(ready: !social.resolvingSession) {
-                            withAnimation(.easeOut(duration: reduceMotion ? 0.15 : 0.28)) { launching = false }
+                    if launching || showWelcome {
+                        WorldOpening(launching: launching, showWelcome: showWelcome) {
+                            let fade = Animation.easeOut(duration: reduceMotion ? 0.15 : 0.28)
+                            withAnimation(showWelcome ? nil : fade) { launching = false }
                         }
                         .transition(.opacity)
                     }

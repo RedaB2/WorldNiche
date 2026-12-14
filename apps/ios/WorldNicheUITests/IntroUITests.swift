@@ -78,7 +78,7 @@ final class IntroUITests: XCTestCase {
             XCTAssertGreaterThan(min(app.frame.width, app.frame.height), 600, "Use the unfolded Duo")
         }
         let next = app.buttons["welcomeNext"]
-        XCTAssertTrue(next.waitForExistence(timeout: 12))
+        XCTAssertTrue(next.wait(for: \.isHittable, toEqual: true, timeout: 12))
         next.tap()
         XCTAssertEqual(app.staticTexts["welcomeTitle"].label, "Fill your Passport")
         next.tap()
