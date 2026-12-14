@@ -63,7 +63,21 @@ struct VisitEditor: View {
         return result
     }
 
+    @State private var invitation: TravelStore.RankingInvitation?
+
     var body: some View {
+        Group {
+            if let invitation {
+                RankNewCountries(invitation) { dismiss() }
+            } else {
+                content
+            }
+        }
+        .onChange(of: social.travel.workspaceID) { dismiss() }
+        .onChange(of: social.deletionPending) { if social.deletionPending { dismiss() } }
+    }
+
+    private var content: some View {
         NavigationStack {
             Form {
                 Section {
@@ -94,7 +108,7 @@ struct VisitEditor: View {
                         Text("Enter 1 to 36,500 days.").font(.caption).foregroundStyle(.red)
                     }
                 } header: {
-                    Label("Private visit", systemImage: "lock")
+                    Text("Visit details")
                 } footer: {
                     if alreadyLogged {
                         Text("Already logged. Use Log visit in Journal for another trip.")
@@ -200,13 +214,11 @@ struct VisitEditor: View {
             .onAppear {
                 if workspaceID == nil { workspaceID = social.travel.workspaceID }
             }
-            .onChange(of: social.travel.workspaceID) { dismiss() }
-            .onChange(of: social.deletionPending) { if social.deletionPending { dismiss() } }
             .alert("Delete this visit?", isPresented: $confirmDelete) {
                 Button("Delete", role: .destructive) { commit(deleting: true) }
                 Button("Cancel", role: .cancel) {}
             } message: {
-                Text("This removes the visit, its photos, memory and any linked review or friend postcard. Your other visits and country notes stay.")
+                Text(social.travel.removal(of: draft).warning)
             }
             .alert("Couldn’t save changes", isPresented: $failed) {
                 Button("OK", role: .cancel) {}
@@ -267,6 +279,10 @@ struct VisitEditor: View {
             guard social.travel.photos.add(next, to: entry.id) else { failed = true; return }
             pendingPhotos.removeFirst()
         }
-        dismiss()
+        if original == nil, let next = social.travel.beginRankingInvitation(for: [entry.countryId]) {
+            invitation = next
+        } else {
+            dismiss()
+        }
     }
 }

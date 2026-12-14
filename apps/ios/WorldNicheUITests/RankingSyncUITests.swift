@@ -1,5 +1,21 @@
 import XCTest
 
+@MainActor
+enum RankingGesture {
+    /// Drag the actual grab area in normal mode, with no editing toggle or menu.
+    static func move(_ country: String, before other: String, in app: XCUIApplication,
+                     file: StaticString = #filePath, line: UInt = #line) {
+        let handles = app.descendants(matching: .any)
+        let from = handles["rankHandle_" + country].firstMatch
+        let to = handles["rankHandle_" + other].firstMatch
+        XCTAssertTrue(from.wait(for: \.isHittable, toEqual: true, timeout: 6), file: file, line: line)
+        XCTAssertTrue(to.wait(for: \.isHittable, toEqual: true, timeout: 6), file: file, line: line)
+        let start = from.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        let end = to.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.2))
+        start.press(forDuration: 0.65, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.2)
+    }
+}
+
 final class RankingSyncUITests: XCTestCase {
     override func setUpWithError() throws { continueAfterFailure = false }
 
@@ -24,6 +40,15 @@ final class RankingSyncUITests: XCTestCase {
         XCTAssertTrue(status.waitForExistence(timeout: timeout), "Expected \(text)")
     }
 
+    @MainActor private func expectIdle(_ app: XCUIApplication, timeout: TimeInterval = 8) {
+        let progress = app.descendants(matching: .any)["visitSyncState"].firstMatch
+        XCTAssertTrue(progress.waitForNonExistence(timeout: timeout))
+        XCTAssertFalse(app.staticTexts["Synced privately"].exists)
+        XCTAssertFalse(app.buttons["refreshTravel"].exists)
+        XCTAssertFalse(app.staticTexts["Couldn’t check for updates. Try again when connected."].exists)
+        XCTAssertFalse(app.staticTexts["Your changes are saved on this device. Try syncing again when connected."].exists)
+    }
+
     @MainActor private func expectOrder(_ countries: [String], in app: XCUIApplication) {
         for (index, id) in countries.enumerated() {
             let rank = app.descendants(matching: .any)["rank_\(index + 1)_\(id)"].firstMatch
@@ -40,15 +65,14 @@ final class RankingSyncUITests: XCTestCase {
 
     @MainActor func testPrivateRankingSurvivesSyncAndRelaunch() {
         let first = ranking("ranking")
-        expectState("Synced privately", in: first)
+        expectIdle(first)
         expectOrder(["JP", "FR"], in: first)
-        first.buttons["rankOptions_FR"].tap()
-        first.buttons["Move to first"].tap()
+        RankingGesture.move("FR", before: "JP", in: first)
         expectOrder(["FR", "JP"], in: first)
         first.buttons["rankCountry_MA"].tap()
         let edited = ["FR", "JP", "MA"]
         expectOrder(edited, in: first)
-        expectState("Synced privately", in: first)
+        expectIdle(first)
         capture("Edited and synced privately", first)
         first.terminate()
 
@@ -58,16 +82,16 @@ final class RankingSyncUITests: XCTestCase {
         expectOrder(edited, in: cached)
         expectState("Checking for updates", in: cached, timeout: 2)
         capture("Cached order while checking for updates", cached)
-        expectState("Synced privately", in: cached, timeout: 16)
+        expectIdle(cached, timeout: 16)
         expectOrder(edited, in: cached)
         cached.terminate()
 
         // A new local directory has no ranking or visits to fall back on.
         let restored = ranking("ranking-restore")
-        expectState("Synced privately", in: restored)
+        expectIdle(restored)
         expectOrder(edited, in: restored)
-        restored.buttons["refreshTravel"].tap()
-        expectState("Synced privately", in: restored)
+        restored.descendants(matching: .any)["rankingList"].firstMatch.swipeDown()
+        expectIdle(restored)
         expectOrder(edited, in: restored)
         capture("Same account restored on a clean workspace", restored)
     }

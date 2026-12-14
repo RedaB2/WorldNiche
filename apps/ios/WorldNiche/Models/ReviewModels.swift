@@ -46,7 +46,8 @@ struct ReviewFeed: Decodable, Sendable {
 
 /// No dependency on journal fields, exploration status or private visit text.
 /// Edits start from the published review or its own pending submission.
-struct ReviewDraft: Sendable {
+struct ReviewDraft: Identifiable, Sendable {
+    let id = UUID()
     let previous: UUID?
     var visit: UUID
     var rating: Int
@@ -56,14 +57,14 @@ struct ReviewDraft: Sendable {
     var year: Int?
     var tip: String
 
-    init(visit: UUID, editing review: CountryReview? = nil) {
+    init(visit: UUID, editing review: CountryReview? = nil, selectedRating: Int? = nil) {
         self.visit = visit
         previous = review?.id
-        rating = review?.rating ?? 0
+        rating = selectedRating.flatMap { (1...5).contains($0) ? $0 : nil } ?? review?.rating ?? 0
         trip = review?.trip
         highlight = review?.highlight
         budget = review?.budget
-        year = review?.travelYear
+        year = review?.visitId == visit ? review?.travelYear : nil
         tip = review?.tip ?? ""
     }
 

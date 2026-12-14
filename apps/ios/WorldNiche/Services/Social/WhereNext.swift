@@ -170,7 +170,10 @@ extension SocialStore {
     var whereNextRefreshID: WhereNextWork? {
         guard whereNextOwner != nil, let account = travel.whereNextAccount else { return nil }
         guard let version = account.version else { return .revoke(travel.workspaceID) }
-        return .check(travel.workspaceID, version: version, digest: WhereNextProfile(travel)?.digest)
+        // Keep checking consent while ranking, but avoid spending a refresh on
+        // an interim order. Closing the prompt changes the observed task ID.
+        let digest = travel.isChoosingRanking ? nil : WhereNextProfile(travel)?.digest
+        return .check(travel.workspaceID, version: version, digest: digest)
     }
 
     @discardableResult
