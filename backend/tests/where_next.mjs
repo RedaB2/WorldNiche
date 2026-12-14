@@ -34,7 +34,7 @@ function fixture(options = {}) {
     if (url === "https://api.openai.com/v1/responses") {
       providers.push(body);
       if (options.fail) throw new Error("private upstream detail");
-      return json(options.result ?? complete({countries}));
+      return json(options.recommend ? complete({countries: options.recommend(JSON.parse(body.input))}) : options.result ?? complete({countries}));
     }
     if (url === config.supabaseURL + "/rest/v1/rpc/where_next_access") return json(options.state ?? enabled);
     if (url === config.supabaseURL + "/rest/v1/rpc/where_next_cache") {
@@ -43,7 +43,7 @@ function fixture(options = {}) {
         return json(options.reserve ?? {status: "reserved", claim});
       }
       finishes.push(body);
-      return json(options.finish ?? ready);
+      return json(options.finish ?? {...ready, countries: body.p_countries});
     }
     throw new Error("unknown endpoint");
   });
@@ -82,13 +82,55 @@ test("the exact native catalog bounds a private, fixed-output Responses request"
   assert.equal(request.max_output_tokens, 96);
   assert.equal(request.text.format.strict, true);
   assert.deepEqual(request.text.format.schema.properties.countries.items.enum, catalog);
-  const {visited, ...signals} = profile;
-  assert.deepEqual(JSON.parse(request.input), {...signals,
+  assert.deepEqual(JSON.parse(request.input), {...profile,
     eligible: catalog.filter(id => !["JP", "US", "CN"].includes(id))});
   for (const secret of [owner, version, session, claim, "fixture-", reservations[0].p_hash]) {
     assert.ok(!JSON.stringify(request).toLowerCase().includes(secret));
   }
   assert.ok(!JSON.stringify(reservations).includes("Food"));
+});
+
+test("reordering middle ranks changes the provider input, reservation and returned picks", async () => {
+  const ranking = ["CN", "JP", "DE", "IT", "ES", "NZ", "US", "BR"];
+  const reordered = ["CN", "JP", "DE", "ES", "IT", "NZ", "US", "BR"];
+  const {send, providers, reservations} = fixture({
+    // A deterministic provider lets the test isolate order without a paid call.
+    recommend: input => input.ranking[3] === "IT" ? countries : [...countries].reverse(),
+  });
+  for (const order of [ranking, reordered]) {
+    const profile = {ranking: order, visited: [...ranking].sort(), interests: [], visits: [], likes: [], passes: []};
+    const response = await send({...refresh, profile});
+    assert.equal(response.status, 200);
+    assert.deepEqual((await response.json()).countries, order === ranking ? countries : [...countries].reverse());
+    const request = providers.at(-1);
+    assert.match(request.instructions, /ranking.*favorite first/);
+    const input = JSON.parse(request.input);
+    assert.deepEqual(input.ranking, order);
+    assert.ok(order.every(id => !input.eligible.includes(id)));
+    assert.deepEqual(input.visited, [...ranking].sort());
+    assert.ok(!("favorites" in input || "bottom" in input));
+  }
+  assert.notEqual(reservations[0].p_hash, reservations[1].p_hash);
+});
+
+test("travel style and rankings include all visited countries even beyond the 12 detailed summaries", async () => {
+  const visited = catalog.filter(id => !countries.includes(id)).slice(0, 16);
+  const visits = visited.slice(0, 12).map(country => ({country, styles: ["Music"], repeated: false}));
+  const ranking = [visited[2], visited[0]];
+  const passes = ["US"];
+  const signals = {answers: profile.answers, interests: profile.interests, budget: 2, ranking, visits, likes: [], passes};
+  const {send, providers, reservations} = fixture();
+  for (const order of [visited, [...visited].reverse()]) {
+    const response = await send({...refresh, profile: {...signals, visited: order}});
+    assert.equal(response.status, 200);
+    const input = JSON.parse(providers.at(-1).input);
+    assert.deepEqual(input, {...signals, visited, eligible: catalog.filter(id => !visited.includes(id) && !passes.includes(id))});
+  }
+  assert.equal(reservations[0].p_hash, reservations[1].p_hash);
+  const unseenInSummaries = visited.at(-1);
+  const repeat = fixture({recommend: () => [...countries.slice(0, 7), unseenInSummaries]});
+  assert.equal((await repeat.send({...refresh, profile: {...signals, visited}})).status, 503);
+  assert.equal(repeat.finishes.length, 0);
 });
 
 test("disabled or unapproved models cannot process a profile, withdrawal still works", async () => {
@@ -114,6 +156,8 @@ test("invalid requests, extra fields and untrusted travel data never reach provi
     {answers: undefined, budget: undefined, interests: [], visits: [], likes: [], passes: []},
     {notes: "private"}, {answers: ["linger"]}, {answers: ["quiet", "quiet", "quiet", "quiet"]},
     {interests: ["Free text"]}, {likes: ["ZZ"]}, {likes: ["US"]}, {passes: ["FR", "FR"]},
+    {ranking: ["JP", "CN"]},
+    ...[["JP", "JP"], ["CA"], ["private"], "JP", null].map(ranking => ({favorites: undefined, bottom: undefined, ranking})),
     {bottom: ["CA"]}, {favorites: ["CN"]}, {budget: null}, {budget: 4},
     ...[{repeated: 1}, {city: "private"}, {country: "US"}, {styles: ["private"]}, {rating: 2.3}]
       .map(extra => ({visits: [{...visit, ...extra}]})),

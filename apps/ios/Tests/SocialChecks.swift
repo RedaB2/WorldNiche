@@ -1229,29 +1229,41 @@ private final class CheckSuite {
         let store = makeStore(defaults)
         await store.refresh()
         let workspace = store.travel.workspaceID
+        check(!store.shouldOfferPersonalPicks, "An empty Passport and style skip the automatic permission step")
         var prefs = SuggestionPreferences(interests: [.history, .food], budget: 2,
                                           answers: [.linger, .plan, .quiet, .streets])
-        check(store.saveWhereNext(prefs, ai: false, workspace: workspace),
-              "Personalization works without cloud access")
+        check(store.travel.setSuggestionSettings(try? JSONEncoder().encode(prefs)),
+              "Restore an existing style without a grant")
+        check(store.shouldOfferPersonalPicks, "A saved style alone prompts on the next spin")
+        store.declinePersonalPicks(workspace: UUID())
+        check(store.shouldOfferPersonalPicks, "An obsolete screen cannot answer for a different workspace")
+        store.declinePersonalPicks(workspace: workspace)
+        let declined = makeStore(defaults)
+        await declined.refresh()
+        check(!store.shouldOfferPersonalPicks && !declined.shouldOfferPersonalPicks &&
+              SuggestionPreferences.read(declined.travel.suggestionSettings) == prefs,
+              "Not now survives relaunch and preserves saved style for a later explicit grant")
         store.scheduleWhereNextRefresh()
         check(!store.whereNextAIEnabled && fixture.observed(endpoint).isEmpty,
               "Sign-in and local quiz never grant AI access")
         fixture.fail(endpoint, statuses: [404])
-        store.saveWhereNext(prefs, ai: true, workspace: workspace, grantAI: true)
+        store.saveWhereNext(prefs, workspace: workspace, grantAI: true)
+        check(store.isGeneratingWhereNext && store.whereNextAIStatus == nil,
+              "Wait from the initial permission check without a second loading label")
         await settle(store)
-        check(!store.whereNextAIEnabled && store.whereNextAIIDs.isEmpty && requests("refresh").isEmpty,
+        check(!store.isGeneratingWhereNext && !store.whereNextAIEnabled && store.whereNextAIIDs.isEmpty && requests("refresh").isEmpty,
               "Older backends fail closed without uploading a profile")
-        check(store.whereNextAIStatus?.contains("unavailable") == true, "Explain an unavailable personal service")
-        store.saveWhereNext(prefs, ai: false, workspace: workspace)
-        check(store.whereNextAIStatus == nil, "Device-only save clears an earlier connection notice")
-        store.saveWhereNext(prefs, ai: true, workspace: workspace)
+        check(store.whereNextAIStatus != nil, "Explain an unavailable personal service")
+        check(store.shouldOfferPersonalPicks, "A failed grant can be retried explicitly on the next spin")
+        check(!store.saveWhereNext(prefs, workspace: workspace), "Personalizing requires permission")
         store.scheduleWhereNextRefresh()
         check(requests("enable").isEmpty, "Saving a stale form cannot enable disclosure")
 
         fixture.clearRequests()
-        store.saveWhereNext(prefs, ai: true, workspace: workspace, grantAI: true)
+        store.saveWhereNext(prefs, workspace: workspace, grantAI: true)
         await settle(store)
-        check(store.whereNextAIEnabled && store.whereNextAIIDs.first == "SI" && requests("refresh").count == 1,
+        check(!store.isGeneratingWhereNext && store.whereNextAIEnabled && !store.shouldOfferPersonalPicks &&
+              store.whereNextAIIDs.first == "SI" && requests("refresh").count == 1,
               "One explicit grant gets a quiz-based shortlist with zero visits")
         let first = requests("refresh").first
         let quiz = first?.json()["profile"] as? [String: Any]
@@ -1268,6 +1280,7 @@ private final class CheckSuite {
         await restored.refresh()
         fixture.fail(endpoint, statuses: [503])
         restored.scheduleWhereNextRefresh()
+        check(!restored.isGeneratingWhereNext, "Consent checks leave valid cached picks immediately available")
         await settle(restored)
         check(restored.whereNextAIIDs == store.whereNextAIIDs && requests("refresh").count == 1,
               "Reopening offline uses the same account’s fresh cache")
@@ -1287,22 +1300,38 @@ private final class CheckSuite {
         for id in ["IT", "MX", "ES"] {
             prefs.feedback[id] = id != "ES"
             prefs.feedback["private-freeform"] = true
-            store.saveWhereNext(prefs, ai: true, workspace: workspace)
+            store.saveWhereNext(prefs, workspace: workspace)
             store.scheduleWhereNextRefresh()
         }
         await settle(store)
         let last = requests("refresh").last
         let profile = last?.json()["profile"] as? [String: Any]
         let summaries = profile?["visits"] as? [[String: Any]]
+        check(profile?["answers"] as? [String] == ["linger", "plan", "quiet", "streets"] &&
+              profile?["visited"] as? [String] == ["FR", "JP"] && profile?["ranking"] as? [String] == ["JP", "FR"],
+              "One grant combines existing style with subsequent visits and the full ranking")
         let repeatTrip = summaries?.first { $0["country"] as? String == "JP" }
         check(requests("refresh").count == 2 && profile?["likes"] as? [String] == ["IT", "MX"] &&
               profile?["passes"] as? [String] == ["ES"], "A burst of edits coalesces into one new shortlist")
-        check(profile?["favorites"] as? [String] == ["JP"] && profile?["bottom"] as? [String] == ["FR"] &&
+        check(profile?["ranking"] as? [String] == ["JP", "FR"] && profile?["favorites"] == nil &&
               repeatTrip?["repeated"] as? Bool == true && repeatTrip?["rating"] as? Int == 4 &&
               repeatTrip?["styles"] as? [String] == ["Art"], "Rank contrasts and repeat visits use only closed signals")
         let wire = String(decoding: try! JSONSerialization.data(withJSONObject: profile ?? [:]), as: UTF8.self)
         check(!["private-", "2025", "duration", "city", "memory", trip.id.uuidString].contains(where: wire.contains),
               "No visit UUID, dates, duration, city, journal text or free-form fields in the profile")
+        let original = store.whereNextRefreshID
+        fixture.picks(["KR", "PT", "GE", "VN", "CO", "AT", "SI", "CR"])
+        check(store.travel.rankCountries(["FR", "JP"]), "Reverse the two visited countries")
+        check(store.whereNextRefreshID != original && store.whereNextAIIDs.isEmpty,
+              "Reordering alone invalidates the old personal shortlist")
+        store.scheduleWhereNextRefresh()
+        await settle(store)
+        let reordered = requests("refresh").last?.json()["profile"] as? [String: Any]
+        check(reordered?["ranking"] as? [String] == ["FR", "JP"] && requests("refresh").count == 3,
+              "A rank-only change reaches the provider in its new order")
+        let updated = TravelSuggestions.picks(preferences: prefs, visits: store.travel.visits,
+                                              modelIDs: store.whereNextAIIDs, seed: 4)
+        check(updated.first?.id == "KR", "The new provider order leads the next spin")
         let previous = store.whereNextRefreshID
         trip.memory = "different memory"
         store.travel.save(trip)
@@ -1311,15 +1340,17 @@ private final class CheckSuite {
               "A note change leaves the cache and refresh identity untouched")
         fixture.picks(["JP", "JP", "ZZ", "ES"])
         prefs.budget = 3
-        store.saveWhereNext(prefs, ai: true, workspace: workspace)
+        store.saveWhereNext(prefs, workspace: workspace)
         await settle(store)
         check(store.whereNextAIIDs.isEmpty && store.whereNextAIEnabled, "Bad, duplicate and excluded IDs fail closed")
         fixture.picks(["SI", "PT", "GE", "VN", "CO", "AT", "KR", "CR"])
         responseGate.arm(endpoint, requiring: "countries")
         store.scheduleWhereNextRefresh()
         check(await waitForHeldResponse(), "Expected an in-flight shortlist")
+        check(store.isGeneratingWhereNext, "A spin can wait for the shortlist after the grant")
         fixture.fail(endpoint, statuses: [503])
-        store.saveWhereNext(nil, ai: false, workspace: workspace)
+        store.saveWhereNext(nil, workspace: workspace)
+        check(!store.isGeneratingWhereNext, "Withdrawal immediately ends the wait for a personal result")
         responseGate.release()
         await settle(store)
         check(!store.whereNextAIEnabled && store.travel.suggestionSettings == nil &&
@@ -1331,10 +1362,12 @@ private final class CheckSuite {
         await settle(resumed)
         check(requests("disable").count == 2 && resumed.travel.whereNextAccount == nil,
               "Pending withdrawal survives relaunch and retries without disclosing a profile")
+        check(!resumed.shouldOfferPersonalPicks && !resumed.travel.visits.isEmpty,
+              "A withdrawal never prompts again just because the Passport still has trips")
 
         let otherDevice = makeStore(isolatedDefaults())
         await otherDevice.refresh()
-        resumed.saveWhereNext(prefs, ai: true, workspace: resumed.travel.workspaceID, grantAI: true)
+        resumed.saveWhereNext(prefs, workspace: resumed.travel.workspaceID, grantAI: true)
         await settle(resumed)
         check(!resumed.whereNextAIIDs.isEmpty && !otherDevice.whereNextAIEnabled,
               "New installations cannot inherit consent to send their own profile")
@@ -1343,12 +1376,13 @@ private final class CheckSuite {
         await settle(otherDevice)
         resumed.scheduleWhereNextRefresh()
         await settle(resumed)
-        check(!resumed.whereNextAIEnabled && resumed.whereNextAIIDs.isEmpty && requests("refresh").count == before,
+        check(!resumed.whereNextAIEnabled && !resumed.shouldOfferPersonalPicks &&
+              resumed.whereNextAIIDs.isEmpty && requests("refresh").count == before,
               "A fresh device can revoke, the first device checks consent before any new disclosure")
 
         let old = resumed.travel.workspaceID
         responseGate.arm(endpoint, requiring: #""enabled":true"#)
-        resumed.saveWhereNext(prefs, ai: true, workspace: old, grantAI: true)
+        resumed.saveWhereNext(prefs, workspace: old, grantAI: true)
         check(await waitForHeldResponse(), "Hold the server grant before the device can commit it")
         resumed.revokeWhereNextAI(workspace: old)
         responseGate.release()
@@ -1357,14 +1391,14 @@ private final class CheckSuite {
               requests("refresh").count == before, "A late grant cannot undo withdrawal or disclose a profile")
 
         responseGate.arm(endpoint, requiring: "countries")
-        resumed.saveWhereNext(prefs, ai: true, workspace: old, grantAI: true)
+        resumed.saveWhereNext(prefs, workspace: old, grantAI: true)
         check(await waitForHeldResponse(), "Expected a pending shortlist before changing accounts")
         await resumed.signOut()
         fixture.switchAccount(to: userB)
         await resumed.signInWithApple(identityToken: appleIdentityToken, nonce: appleNonce, name: nil)
         responseGate.release()
-        check(!resumed.whereNextAIEnabled && resumed.whereNextAIIDs.isEmpty &&
-              !resumed.saveWhereNext(prefs, ai: true, workspace: old, grantAI: true) &&
+        check(!resumed.isGeneratingWhereNext && !resumed.whereNextAIEnabled && resumed.whereNextAIIDs.isEmpty &&
+              !resumed.saveWhereNext(prefs, workspace: old, grantAI: true) &&
               !resumed.revokeWhereNextAI(workspace: old), "No late response, grant or reset crosses accounts")
         await resumed.signOut()
         fixture.switchAccount(to: userA)
@@ -1372,7 +1406,7 @@ private final class CheckSuite {
         await resumed.deleteAccountAndData()
         let erased = TravelStore(defaults: defaults)
         erased.activate(userA)
-        check(erased.whereNextAccount == nil && erased.suggestionSettings == nil,
+        check(erased.whereNextAccount == nil && !erased.skipsWhereNextPrompt && erased.suggestionSettings == nil,
               "Confirmed account deletion removes local consent, cache and choices")
     }
 

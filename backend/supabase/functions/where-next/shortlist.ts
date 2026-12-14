@@ -27,15 +27,19 @@ function unique(values: unknown, allowed: string[], max = allowed.length): value
 // Build a new, bounded object from closed vocabularies. Never forward the
 // supplied object or put an account ID, session, city or note into a prompt.
 export function shortlistInput(value: unknown) {
-  if (!record(value) || !only(value, ["answers", "interests", "budget", "visited", "visits", "favorites", "bottom", "likes", "passes"])) return;
-  const {answers, interests, budget, visited, visits, favorites, bottom, likes, passes} = value;
+  if (!record(value) || !only(value, ["answers", "interests", "budget", "visited", "visits", "ranking", "favorites", "bottom", "likes", "passes"])) return;
+  const {answers, interests, budget, visited, visits, ranking, favorites, bottom, likes, passes} = value;
   if (answers !== undefined && (!Array.isArray(answers) || answers.length !== choices.length ||
       !answers.every((answer, i) => choices[i].includes(answer)))) return;
   if (budget !== undefined && budget !== 1 && budget !== 2 && budget !== 3) return;
   if (!unique(interests, styles) || !unique(visited, catalog) || !unique(likes, catalog, 12) || !unique(passes, catalog) ||
-      !unique(favorites, visited, 3) || !unique(bottom, visited, 3) || favorites.some(id => bottom.includes(id)) ||
       likes.some(id => passes.includes(id)) || !Array.isArray(visits) || visits.length > 12) return;
-  if (!answers && !budget && !interests.length && !visits.length && !likes.length && !passes.length) return;
+  // Build 21 sent only the extremes. Do not infer an order for unranked visits.
+  if (ranking === undefined) {
+    if (!unique(favorites, visited, 3) || !unique(bottom, visited, 3) || favorites.some(id => bottom.includes(id))) return;
+  } else if (!unique(ranking, visited) || favorites !== undefined || bottom !== undefined) return;
+  if (!answers && !budget && !interests.length && !visits.length && !likes.length && !passes.length &&
+      !(Array.isArray(ranking) && ranking.length)) return;
   const samples = [];
   for (const visit of visits) {
     if (!record(visit) || !only(visit, ["country", "rating", "repeated", "styles"])) return;
@@ -48,7 +52,8 @@ export function shortlistInput(value: unknown) {
   if (new Set(samples.map(sample => sample.country)).size !== samples.length) return;
   const eligible = catalog.filter(id => !visited.includes(id) && !passes.includes(id));
   return {
-    answers, interests: interests.sort(), budget, favorites, bottom, likes: likes.sort(),
+    answers, interests: interests.sort(), budget, ranking, favorites, bottom, likes: likes.sort(),
+    visited: visited.toSorted(),
     passes: passes.sort().slice(0, 12), visits: samples.sort((a, b) => a.country.localeCompare(b.country)), eligible,
   };
 }
@@ -59,10 +64,16 @@ export function providerBody(model: string, input: Input) {
   return {
     model, store: false, reasoning: {effort: "none"}, max_output_tokens: 96,
     instructions: `Choose ${Math.min(8, input.eligible.length)} different countries in eligible, strongest fit first.
+Combine the traveler's style, places visited and ranking. Visited lists all past destinations,
+including trips without detailed summaries. Never suggest a visited or passed country.
+Treat ranking as the traveler's explicit order of visited countries, favorite first.
+Prioritize the strongest matches to higher-ranked trips. Compare their highlights, ratings and
+repeat visits against lower-ranked trips to distinguish what makes a favorite special.
+Unranked visits are neutral. A lower rank does not mean dislike. For older profiles without
+ranking, compare favorites (best first) with bottom (lowest first).
 Weigh time in one place versus multiple stops, plans versus wandering, quiet versus social time,
 city streets versus wild landscapes. Imagine a particular day that fits the combination of answers
-and interests before picking. Budget 1 favors
-restraint, 3 flexibility. Compare favorites (best first) with bottom (lower rank need not mean disliked).
+and interests before picking. Budget 1 favors restraint, 3 flexibility.
 Look at repeat trips, ratings out of five, styles, likes and passes for contrasts. With no trips, rely on
 the choices. Vary regions and include an unexpected fit. Avoid stereotypes and demographic assumptions.
 Return only ISO country codes, no travel advice, safety, entry or price claims.`,

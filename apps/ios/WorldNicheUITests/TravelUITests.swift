@@ -137,7 +137,7 @@ final class TravelUITests: XCTestCase {
     }
 
     @MainActor func testJournalSearchAndPersonalSuggestions() {
-        let app = launch("reading-reset")
+        let app = launch("where-next", account: true)
         tap(app.buttons["Journal"].firstMatch)
         tap(app.buttons["journalLogVisit"])
         tap(app.buttons["pickVisitCountry"])
@@ -155,11 +155,15 @@ final class TravelUITests: XCTestCase {
         tap(app.buttons["showInterests"])
         tap(app.buttons["interest_Food"])
         tap(app.buttons["applySuggestions"])
-        tap(app.buttons["spinButton"])
-        XCTAssertTrue(app.staticTexts["matchReason"].waitForExistence(timeout: 8))
+        tap(app.buttons["grantAI"])
+        XCTAssertTrue(app.staticTexts["matchReason"].waitForExistence(timeout: 12))
         let pick = app.buttons["landingCountry"]
         XCTAssertFalse(pick.label.contains("Japan"))
         capture("Personal suggestion", app)
+    }
+
+    @MainActor private func waitForPersonalPicks(_ app: XCUIApplication) {
+        XCTAssertTrue(app.staticTexts["personalPicksNotice"].wait(for: \.label, toEqual: "Your picks are ready", timeout: 12))
     }
 
     @MainActor private func chooseStyle(_ app: XCUIApplication, choices: [String]) {
@@ -171,22 +175,22 @@ final class TravelUITests: XCTestCase {
     }
 
     @MainActor func testWhereNextFromAnEmptyPassport() {
-        let app = launch("reading-reset")
+        let app = launch("where-next", account: true)
         let spin = app.buttons["spinButton"]
         XCTAssertEqual(spin.label, "Where next?")
         XCTAssertFalse(app.buttons["whereNext"].exists)
         chooseStyle(app, choices: ["linger", "wander", "quiet", "streets"])
         XCTAssertEqual(app.staticTexts["travelPersona"].label, "The Regular")
-        XCTAssertTrue(app.staticTexts["pickPrivacy"].label.contains("no personal data"))
-        XCTAssertEqual(app.buttons["applySuggestions"].label, "Personalize on this device")
+        XCTAssertFalse(app.buttons["Personalize on this device"].exists)
+        XCTAssertEqual(app.buttons["applySuggestions"].label, "Personalize")
         capture("Travel style", app)
         tap(app.buttons["applySuggestions"])
-        tap(spin)
+        tap(app.buttons["grantAI"])
         let reason = app.staticTexts["matchReason"]
-        XCTAssertTrue(reason.waitForExistence(timeout: 8))
+        XCTAssertTrue(reason.waitForExistence(timeout: 12))
         let landing = app.buttons["landingCountry"]
         let first = landing.label
-        XCTAssertTrue(["Portugal", "Vietnam", "Italy"].contains(where: first.contains), first)
+        XCTAssertTrue(first.contains("Slovenia"), first)
         XCTAssertFalse(reason.label.isEmpty)
         XCTAssertFalse(app.staticTexts["countryTitle"].exists)
         XCTAssertFalse(app.staticTexts["pickSource"].exists)
@@ -213,7 +217,7 @@ final class TravelUITests: XCTestCase {
         let reset = app.buttons["resetStyle"]
         if !reset.isHittable { app.swipeUp() }
         tap(reset)
-        tap(app.buttons["Turn off and erase"])
+        tap(app.buttons["Clear style"])
         XCTAssertTrue(spin.wait(for: \.label, toEqual: "Where next?", timeout: 6))
         XCTAssertFalse(reason.exists)
     }
@@ -223,66 +227,114 @@ final class TravelUITests: XCTestCase {
         tap(app.buttons["spinButton"])
         let reason = app.staticTexts["matchReason"]
         XCTAssertTrue(reason.waitForExistence(timeout: 8))
-        XCTAssertEqual(app.staticTexts["pickSource"].label, "AI-curated collection")
+        XCTAssertFalse(app.staticTexts["pickSource"].exists)
         let original = app.buttons["landingCountry"].label
         tap(app.buttons["likePick"])
-        tap(app.alerts.buttons["Cancel"])
+        tap(app.buttons["cancelAI"])
         XCTAssertEqual(app.buttons["likePick"].label, "More like this")
         tap(app.buttons["passPick"])
-        tap(app.alerts.buttons["Personalize"])
+        tap(app.buttons["grantAI"])
+        XCTAssertTrue(app.staticTexts["personalPicksNotice"].wait(for: \.label, toEqual: "Connect to turn on personal picks.", timeout: 8))
         XCTAssertTrue(reason.waitForExistence(timeout: 8))
-        let next = app.buttons["landingCountry"].label
-        XCTAssertNotEqual(original, next)
-        for visited in ["France", "Japan", "Brazil", "United States", "New Zealand", "Morocco"] {
-            XCTAssertFalse(next.contains(visited))
-        }
+        XCTAssertNotEqual(original, app.buttons["landingCountry"].label)
         XCTAssertFalse(app.staticTexts["pickSource"].exists)
         app.terminate()
         let resumed = launch("gate-resume", account: true)
         tap(resumed.buttons["suggestionPreferences"])
         XCTAssertTrue(resumed.buttons["clearFeedback"].waitForExistence(timeout: 6))
+        XCTAssertEqual(resumed.buttons["applySuggestions"].label, "Personalize")
         XCTAssertFalse(resumed.staticTexts["aiStatus"].exists)
     }
 
+    @MainActor func testWhereNextDeclineKeepsSpinsShared() {
+        let app = launch("where-next-visits", account: true)
+        let spin = app.buttons["spinButton"]
+        XCTAssertTrue(spin.wait(for: \.isHittable, toEqual: true, timeout: 8))
+        tap(spin)
+        tap(app.buttons["cancelAI"])
+        let reason = app.staticTexts["matchReason"]
+        XCTAssertTrue(reason.waitForExistence(timeout: 8))
+        let first = app.buttons["landingCountry"].label
+        tap(spin)
+        XCTAssertTrue(reason.waitForExistence(timeout: 8))
+        XCTAssertFalse(app.staticTexts["aiDisclosure"].exists)
+        XCTAssertNotEqual(first, app.buttons["landingCountry"].label)
+        tap(app.buttons["suggestionPreferences"])
+        tap(app.buttons["skipStyle"])
+        tap(app.buttons["applySuggestions"])
+        tap(app.buttons["grantAI"])
+        XCTAssertTrue(spin.wait(for: \.label, toEqual: "Spinning…", timeout: 6))
+        XCTAssertTrue(reason.waitForExistence(timeout: 12))
+        XCTAssertFalse(app.buttons["landingCountry"].label.contains("Japan"))
+        tap(app.buttons["suggestionPreferences"])
+        XCTAssertTrue(app.buttons["applySuggestions"].waitForExistence(timeout: 6))
+        XCTAssertEqual(app.buttons["applySuggestions"].label, "Save changes")
+    }
+
     @MainActor func testWhereNextCloudIsSeparateAndRevocable() {
-        let app = launch("where-next", account: true)
-        chooseStyle(app, choices: ["roam", "plan", "social", "wild"])
-        XCTAssertEqual(app.staticTexts["travelPersona"].label, "The Expedition Leader")
-        let personalize = app.buttons["aiPreferences"]
-        XCTAssertEqual(personalize.label, "Personalize with OpenAI")
-        XCTAssertFalse(app.buttons["grantAI"].exists)
-        tap(personalize)
+        let app = launch("where-next-ranked", account: true)
+        let spin = app.buttons["spinButton"]
+        XCTAssertFalse(app.buttons["useRankings"].exists)
+        XCTAssertTrue(spin.wait(for: \.isHittable, toEqual: true, timeout: 8))
+        tap(spin)
         let disclosure = app.staticTexts["aiDisclosure"]
         XCTAssertTrue(disclosure.waitForExistence(timeout: 6))
-        XCTAssertTrue(disclosure.label.contains("visited and ranked countries"))
-        XCTAssertTrue(disclosure.label.contains("notes and photos stay out"))
-        XCTAssertEqual(app.buttons["grantAI"].label, "Allow OpenAI and save")
-        tap(app.buttons["cancelAI"])
-        XCTAssertTrue(personalize.wait(for: \.isHittable, toEqual: true, timeout: 6))
-        XCTAssertFalse(app.staticTexts["aiStatus"].exists)
-        XCTAssertEqual(personalize.label, "Personalize with OpenAI")
-        tap(personalize)
+        XCTAssertTrue(disclosure.label.contains("AI partner"))
+        XCTAssertFalse(disclosure.label.contains("OpenAI"))
+        let details = app.staticTexts["picksDataDetails"]
+        XCTAssertFalse(details.exists)
+        capture("Personal picks permission", app)
+        tap(app.buttons["picksData"])
+        XCTAssertTrue(details.waitForExistence(timeout: 6))
+        XCTAssertTrue(details.label.contains("OpenAI"))
+        XCTAssertTrue(details.label.contains("rankings"))
+        XCTAssertTrue(details.label.contains("ratings"))
+        capture("Personal picks disclosure", app)
+        tap(app.buttons["picksData"])
+        XCTAssertTrue(details.waitForNonExistence(timeout: 6))
+        XCTAssertTrue(app.descendants(matching: .any)["picksPrivacy"].firstMatch.exists)
+        XCTAssertEqual(app.buttons["grantAI"].label, "Allow")
         tap(app.buttons["grantAI"])
-        let edit = app.buttons["suggestionPreferences"]
-        XCTAssertTrue(edit.wait(for: \.isHittable, toEqual: true, timeout: 6))
-        tap(edit)
-        XCTAssertTrue(app.staticTexts["aiStatus"].wait(for: \.label, toEqual: "Simulated AI picks", timeout: 12))
-        tap(app.buttons["applySuggestions"])
-        tap(app.buttons["spinButton"])
-        XCTAssertTrue(app.staticTexts["pickSource"].waitForExistence(timeout: 8))
-        XCTAssertEqual(app.staticTexts["pickSource"].label, "Simulated AI pick")
-        XCTAssertTrue(app.buttons["landingCountry"].label.contains("Slovenia"))
-        tap(edit)
-        XCTAssertTrue(personalize.wait(for: \.label, toEqual: "Manage OpenAI personalization", timeout: 6))
-        tap(personalize)
-        XCTAssertTrue(app.buttons["revokeAI"].waitForExistence(timeout: 6))
-        XCTAssertFalse(app.buttons["grantAI"].exists)
-        tap(app.buttons["revokeAI"])
-        XCTAssertTrue(app.buttons["applySuggestions"].wait(for: \.label, toEqual: "Save changes on this device", timeout: 6))
-        tap(app.buttons["applySuggestions"])
-        tap(app.buttons["spinButton"])
-        XCTAssertTrue(app.staticTexts["matchReason"].waitForExistence(timeout: 8))
+        XCTAssertTrue(spin.wait(for: \.label, toEqual: "Spinning…", timeout: 6))
+        XCTAssertFalse(spin.isEnabled)
+        XCTAssertFalse(app.staticTexts["personalPicksNotice"].exists)
+        let reason = app.staticTexts["matchReason"]
+        XCTAssertTrue(reason.waitForExistence(timeout: 12))
+        XCTAssertTrue(spin.isEnabled)
+        XCTAssertTrue(app.buttons["landingCountry"].label.contains("South Korea"))
         XCTAssertFalse(app.staticTexts["pickSource"].exists)
+        capture("Japan ranked first", app)
+        tap(app.buttons["Journal"].firstMatch)
+        tap(app.buttons["Rank countries"])
+        let elements = app.descendants(matching: .any)
+        let france = elements["rank_2_FR"].firstMatch
+        XCTAssertTrue(france.waitForExistence(timeout: 6))
+        // Earlier ranking lists support the same long press on the row itself.
+        let handles = elements["rankHandle_FR"].firstMatch.exists
+        let source = handles ? elements["rankHandle_FR"].firstMatch : france
+        let target = elements[handles ? "rankHandle_JP" : "rank_1_JP"].firstMatch
+        let start = source.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        let end = target.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.2))
+        start.press(forDuration: 0.75, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.3)
+        XCTAssertTrue(elements["rank_1_FR"].firstMatch.waitForExistence(timeout: 5))
+        tap(app.buttons["Explore"].firstMatch)
+        waitForPersonalPicks(app)
+        XCTAssertEqual(spin.label, "Where next?")
+        XCTAssertFalse(reason.exists)
+        tap(spin)
+        XCTAssertTrue(reason.waitForExistence(timeout: 8))
+        XCTAssertTrue(app.buttons["landingCountry"].label.contains("Slovenia"))
+        capture("France ranked first", app)
+        tap(app.buttons["suggestionPreferences"])
+        tap(app.buttons["pickOptions"])
+        tap(app.buttons["revokeAI"])
+        XCTAssertTrue(spin.wait(for: \.isHittable, toEqual: true, timeout: 6))
+        tap(spin)
+        XCTAssertTrue(reason.waitForExistence(timeout: 8))
+        XCTAssertFalse(app.staticTexts["pickSource"].exists)
+        tap(app.buttons["likePick"])
+        XCTAssertTrue(disclosure.waitForExistence(timeout: 6))
+        tap(app.buttons["cancelAI"])
     }
 
     @MainActor func testJournalReviewAndSelectedFriendPostcard() {

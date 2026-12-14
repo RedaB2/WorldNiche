@@ -232,10 +232,8 @@ struct TravelTopic: Equatable, Sendable {
         }
     }
 
-    func invitation(answers: Set<TravelChoice>, interests: [TravelStyle],
-                    inspiration: String?, variation: UInt64) -> String {
+    func invitation(answers: Set<TravelChoice>, interests: Set<TravelStyle>, variation: Int) -> String {
         if answers.isEmpty {
-            if let inspiration { return "\(opener), inspired by \(inspiration)." }
             if interests.contains(.history) { return "Trace the history of \(phrase)." }
             if interests.contains(.art), [.landmark, .craft, .place].contains(kind) {
                 return "Fill a sketchbook page with the details of \(phrase)."
