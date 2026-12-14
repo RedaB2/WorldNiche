@@ -124,6 +124,7 @@ struct PostVisitSetup: View {
     @Environment(SocialStore.self) private var social
     @State private var choice: String?
     @State private var choosing = false
+    @ScaledMetric(relativeTo: .subheadline) private var setupHeight: CGFloat = 580
     private let reminders = PostVisitReminders.shared
     private let didConfirm: () -> Void
 
@@ -134,13 +135,14 @@ struct PostVisitSetup: View {
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(alignment: .leading, spacing: 20) {
-                    Image(systemName: "suitcase.rolling.fill")
-                        .font(.largeTitle).foregroundStyle(Palette.clay)
-                        .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 16) {
                     if !reminders.enabled {
-                        Text("After a longer stay abroad, get a reminder once you leave that country. Only you can save a visit.")
-                            .font(.body).fixedSize(horizontal: false, vertical: true)
+                        Label {
+                            Text("After a longer stay abroad, get a reminder when you leave the country. Only you can save a visit.")
+                                .font(.body).fixedSize(horizontal: false, vertical: true)
+                        } icon: {
+                            Image(systemName: "suitcase.rolling.fill").foregroundStyle(Palette.clay)
+                        }
                     }
                     VStack(alignment: .leading, spacing: 12) {
                         Text("Home country").font(.headline)
@@ -167,10 +169,13 @@ struct PostVisitSetup: View {
                         Label("A notification may show the country on your Lock Screen.", systemImage: "bell")
                     }
                 }
-                .font(.subheadline).padding(24).frame(maxWidth: 530).frame(maxWidth: .infinity)
+                .font(.subheadline).padding(.horizontal, 24).padding(.vertical, 16)
+                .frame(maxWidth: 530).frame(maxWidth: .infinity)
             }
+            .scrollBounceBehavior(.basedOnSize)
             .background(Palette.paper).foregroundStyle(Palette.pine)
             .safeAreaInset(edge: .bottom) {
+                let canSave = choice != nil && choice != reminders.home && reminders.ready && !reminders.busy && phase == .active
                 Button {
                     guard let choice, phase == .active else { return }
                     didConfirm()
@@ -178,13 +183,13 @@ struct PostVisitSetup: View {
                     dismiss()
                 } label: {
                     Text(reminders.enabled ? "Save home country" : "Turn on reminders")
-                        .font(.headline).frame(maxWidth: .infinity, minHeight: 35)
+                        .font(.headline).frame(maxWidth: .infinity)
                 }
-                .buttonStyle(.borderedProminent).controlSize(.large)
-                .tint(Palette.forest).foregroundStyle(.white)
-                .disabled(choice == nil || choice == reminders.home || !reminders.ready || reminders.busy || phase != .active)
+                .buttonStyle(.borderedProminent).controlSize(.large).buttonBorderShape(.capsule)
+                .tint(Palette.forest).foregroundStyle(canSave ? .white : Palette.pine)
+                .disabled(!canSave)
                 .accessibilityIdentifier("postVisitEnable")
-                .padding().frame(maxWidth: 520).background(Palette.paper)
+                .padding(.horizontal, 24).padding(.vertical, 12).frame(maxWidth: 530).background(Palette.paper)
             }
             .navigationTitle("Post-visit reminders").navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -196,6 +201,8 @@ struct PostVisitSetup: View {
             .onAppear { if choice == nil { choice = reminders.home } }
             .onChange(of: social.travel.workspaceID) { dismiss() }
         }
+        .presentationDetents(reminders.enabled ? [.medium, .large] : [.height(setupHeight), .large])
+        .presentationDragIndicator(.visible)
     }
 }
 
@@ -234,6 +241,7 @@ struct PostVisitOffer: View {
     private typealias Offer = PostVisitReminders.Offer
     var inExplore = false
     @Environment(\.isEnabled) private var canPresent
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(WelcomeTour.self) private var tour: WelcomeTour?
     @Environment(SocialStore.self) private var social
     @Environment(\.scenePhase) private var phase
@@ -273,6 +281,7 @@ struct PostVisitOffer: View {
                 }.editorialCard()
             } else if let showing, showing == eligible {
                 offerCard(showing)
+                    .transition(.opacity)
             } else if preferences && reminders.ready {
                 VStack(alignment: .leading, spacing: 10) {
                     if reminders.busy || phase != .active { ProgressView("Checking permissions…") }
@@ -295,6 +304,7 @@ struct PostVisitOffer: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+        .clipped()
         .task(id: eligible) {
             // iOS can briefly deactivate the scene as permission alerts close.
             guard phase != .inactive else { return }
@@ -334,7 +344,7 @@ struct PostVisitOffer: View {
 
     private func offerCard(_ kind: Offer) -> some View {
         let background = kind == .background
-        return VStack(alignment: .leading, spacing: 6) {
+        return VStack(alignment: .leading, spacing: 4) {
             Label {
                 if background {
                     Text(preferences ? "Post-visit reminders are on" : "Get reminders while the app is closed")
@@ -350,19 +360,24 @@ struct PostVisitOffer: View {
                 if visible { kind.policy.snooze() }
             }
             Text(background
-                 ? "With Always location access, WorldNiche can check for departures on this device and remind you even when the app is closed."
-                 : "Get a reminder to add a Passport stamp after you leave a country. We skip home.")
+                 ? "With Always location access, this device can check for departures even when WorldNiche is closed."
+                 : "Get a reminder to add a Passport stamp when you leave a country. We skip your home country.")
                 .font(.footnote).foregroundStyle(Palette.muted)
                 .fixedSize(horizontal: false, vertical: true)
             ViewThatFits(in: .horizontal) {
-                HStack(spacing: 14) { choices(kind) }
+                HStack(spacing: 10) { choices(kind) }
                     .fixedSize(horizontal: true, vertical: false)
-                VStack(alignment: .leading, spacing: 2) { choices(kind) }
+                VStack(spacing: 8) { choices(kind) }
             }
-            .font(.subheadline.weight(.medium))
+            .font(.subheadline.weight(.semibold))
+            .controlSize(.large)
+            .buttonBorderShape(.capsule)
+            .multilineTextAlignment(.center)
+            .frame(maxWidth: .infinity)
+            .padding(.top, 6)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, 16).padding(.top, 14).padding(.bottom, 8)
+        .padding(.horizontal, 14).padding(.vertical, 12)
         .foregroundStyle(Palette.pine)
         .background(Palette.card, in: RoundedRectangle(cornerRadius: 18))
         .overlay(RoundedRectangle(cornerRadius: 18).stroke(Palette.line, lineWidth: 0.7))
@@ -371,7 +386,7 @@ struct PostVisitOffer: View {
 
     @ViewBuilder private func choices(_ kind: Offer) -> some View {
         let background = kind == .background
-        Button.haptic(background ? "Check in background" : "Set up reminders") {
+        Button.haptic {
             kind.policy.snooze()
             if background {
                 preferences = true
@@ -380,14 +395,21 @@ struct PostVisitOffer: View {
                 showing = nil
                 setup = true
             }
+        } label: {
+            Text(background ? "Check in background" : "Set up reminders").frame(maxWidth: .infinity)
         }
         .buttonStyle(.borderedProminent).tint(Palette.forest).foregroundStyle(.white)
         .accessibilityIdentifier(background ? "postVisitBackgroundOffer" : "postVisitOffer")
-        Button.haptic("Not now") {
+        Button.haptic {
             kind.policy.snooze()
-            showing = nil
+            withAnimation(reduceMotion ? nil : .smooth(duration: 0.28)) {
+                preferences = false
+                showing = nil
+            }
+        } label: {
+            Text("Not now").frame(maxWidth: .infinity)
         }
-        .frame(minHeight: 44)
+        .buttonStyle(.bordered).tint(Palette.pine)
         .accessibilityHint("Wait two days before asking again.")
         .accessibilityIdentifier(background ? "postVisitBackgroundLater" : "postVisitLater")
     }

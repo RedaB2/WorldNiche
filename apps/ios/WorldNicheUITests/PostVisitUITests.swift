@@ -35,6 +35,7 @@ final class PostVisitUITests: XCTestCase {
             XCTAssertFalse(app.buttons["No thanks"].exists)
             let action = entry == .snoozeOffer ? later : offer
             if !action.isHittable { app.swipeUp() }
+            capture("Post-visit setup offer", app)
             action.tap()
             if entry == .explore { return app }
             if entry == .cancelOffer {
@@ -44,6 +45,7 @@ final class PostVisitUITests: XCTestCase {
                 cancel.tap()
             }
             XCTAssertTrue(offer.waitForNonExistence(timeout: 5))
+            assertOfferDismissed(app)
             XCTAssertTrue(passport.wait(for: \.isHittable, toEqual: true, timeout: 5))
             passport.tap()
             XCTAssertFalse(offer.waitForExistence(timeout: 1))
@@ -51,6 +53,15 @@ final class PostVisitUITests: XCTestCase {
         }
         openSettings(app)
         return app
+    }
+
+    @MainActor private func assertOfferDismissed(_ app: XCUIApplication) {
+        XCTAssertFalse(app.buttons["postVisitLater"].exists)
+        XCTAssertFalse(app.buttons["postVisitBackgroundLater"].exists)
+        XCTAssertFalse(app.buttons["postVisitOfferSettings"].exists)
+        XCTAssertFalse(app.buttons["postVisitLocationSettings"].exists)
+        XCTAssertFalse(app.staticTexts["Post-visit reminders are on"].exists)
+        XCTAssertFalse(app.staticTexts["Finish setting up reminders"].exists)
     }
 
     @MainActor private func openSettings(_ app: XCUIApplication) {
@@ -163,6 +174,10 @@ final class PostVisitUITests: XCTestCase {
         }
         XCTAssertTrue(offer.waitForNonExistence(timeout: 5))
         XCTAssertFalse(system.exists)
+        if !request {
+            assertOfferDismissed(app)
+            capture("Background offer dismissed", app)
+        }
         openSettings(app)
         XCTAssertEqual(app.switches["postVisitReminders"].firstMatch.value as? String, "1")
         XCTAssertEqual(app.switches["postVisitBackground"].firstMatch.value as? String, request ? "1" : "0")
@@ -180,14 +195,14 @@ final class PostVisitUITests: XCTestCase {
         let environment = ProcessInfo.processInfo.environment
         let run = environment["WORLDNICHE_POST_VISIT_TEST"] ?? ""
         let usesLocation = run == "live"
-        let nudge = ["nudge", "nudge-keep", "nudge-later"].contains(run)
+        let nudge = ["nudge", "nudge-keep", "nudge-later", "nudge-explore-later"].contains(run)
         try XCTSkipUnless(nudge || ["background", "cold", "deny", "deny-notifications", "cancel", "off", "live"].contains(run),
                           "Select an isolated post-visit scenario.")
         try XCTSkipUnless(environment["SIMULATOR_UDID"] != nil, "Use a fresh disposable simulator with a simulated location.")
         let entry: Entry = switch run {
         case "cold", "cancel": .cancelOffer
         case "nudge-later": .snoozeOffer
-        case "nudge", "nudge-keep": .explore
+        case "nudge", "nudge-keep", "nudge-explore-later": .explore
         default: .settings
         }
         let app = launch(usesLocation ? run : (run == "cold" ? "simulated-cold" : "simulated"), entry: entry)
