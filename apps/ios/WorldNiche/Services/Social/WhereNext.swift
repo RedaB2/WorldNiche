@@ -160,7 +160,6 @@ extension SocialStore {
         if let account = travel.whereNextAccount, account.version == nil {
             return "Personal picks will turn off across devices when you reconnect."
         }
-        if !whereNextAIIDs.isEmpty { return "Your picks are ready" }
         if let notice = whereNextSession.notice, notice.workspace == travel.workspaceID { return notice.message }
         return nil
     }
@@ -257,10 +256,9 @@ extension SocialStore {
                 }
             } catch {
                 guard !Task.isCancelled, workspace == travel.workspaceID, whereNextOwner == owner else { return }
-                let message = work == .enable(workspace)
-                    ? "Connect to turn on personal picks."
-                    : "Showing the shared collection for now."
-                whereNextSession.notice = (workspace, message)
+                if work == .enable(workspace) {
+                    whereNextSession.notice = (workspace, "Connect to turn on personal picks.")
+                }
             }
         }
     }

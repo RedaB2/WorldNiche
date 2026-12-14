@@ -1,6 +1,6 @@
 # Travel journal and Passport
 
-The 2.0 backend adds nine migrations after the original ten. Public Passport links require separate activation. See [deployment](deployment.md) for the existing release process.
+The 2.0 backend adds ten migrations after the original ten. Public Passport links require separate activation. See [deployment](deployment.md) for the existing release process.
 
 ## Local setup
 
@@ -19,6 +19,7 @@ The local PostgreSQL harness applies the existing ten migrations through `202611
 | `20261212043000_where_next.sql` | Private consent, bounded model usage and expiring picks |
 | `20261213000100_passport_links.sql` | Owner inventory, export, cleanup and revocation with creation and preview disabled |
 | `20261213173042_connected_passports.sql` | Single-use friend invitations, shared country stamps and exploration totals |
+| `20261214032533_where_next_spend_guards.sql` | [Where next](where-next.md#cost-and-limits) burst limits, cost reservations and ranking refreshes |
 
 Run these checks from the repository root. The backend suite creates a disposable local database. Never run its bootstrap or fixtures against a hosted project.
 

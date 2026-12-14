@@ -229,10 +229,6 @@ final class TravelUITests: XCTestCase {
         capture("Personal suggestion", app)
     }
 
-    @MainActor private func waitForPersonalPicks(_ app: XCUIApplication) {
-        XCTAssertTrue(app.staticTexts["personalPicksNotice"].wait(for: \.label, toEqual: "Your picks are ready", timeout: 12))
-    }
-
     @MainActor private func chooseStyle(_ app: XCUIApplication, choices: [String]) {
         tap(app.buttons["suggestionPreferences"])
         for choice in choices {
@@ -301,9 +297,10 @@ final class TravelUITests: XCTestCase {
         XCTAssertEqual(app.buttons["likePick"].label, "More like this")
         tap(app.buttons["passPick"])
         tap(app.buttons["grantAI"])
-        XCTAssertTrue(app.staticTexts["personalPicksNotice"].wait(for: \.label, toEqual: "Connect to turn on personal picks.", timeout: 8))
         XCTAssertTrue(reason.waitForExistence(timeout: 8))
         XCTAssertNotEqual(original, app.buttons["landingCountry"].label)
+        XCTAssertFalse(app.staticTexts["personalPicksNotice"].exists)
+        XCTAssertFalse(app.staticTexts["Connect to turn on personal picks."].exists)
         XCTAssertFalse(app.staticTexts["pickSource"].exists)
         app.terminate()
         let resumed = launch("gate-resume", account: true)
@@ -385,7 +382,9 @@ final class TravelUITests: XCTestCase {
         start.press(forDuration: 0.75, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.3)
         XCTAssertTrue(elements["rank_1_FR"].firstMatch.waitForExistence(timeout: 5))
         tap(app.buttons["Explore"].firstMatch)
-        waitForPersonalPicks(app)
+        XCTAssertTrue(spin.wait(for: \.isHittable, toEqual: true, timeout: 6))
+        // Watch through the two-second refresh debounce before requesting the next pick.
+        XCTAssertFalse(app.staticTexts["personalPicksNotice"].waitForExistence(timeout: 3))
         XCTAssertEqual(spin.label, "Where next?")
         XCTAssertFalse(reason.exists)
         tap(spin)

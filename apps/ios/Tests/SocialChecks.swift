@@ -1351,6 +1351,7 @@ private final class CheckSuite {
         let updated = TravelSuggestions.picks(preferences: prefs, visits: store.travel.visits,
                                               modelIDs: store.whereNextAIIDs, seed: 4)
         check(updated.first?.id == "KR", "The new provider order leads the next spin")
+        check(store.whereNextAIStatus == nil, "Refreshing a ranked shortlist finishes quietly")
         let previous = store.whereNextRefreshID
         trip.memory = "different memory"
         store.travel.save(trip)
@@ -1362,6 +1363,14 @@ private final class CheckSuite {
         store.saveWhereNext(prefs, workspace: workspace)
         await settle(store)
         check(store.whereNextAIIDs.isEmpty && store.whereNextAIEnabled, "Bad, duplicate and excluded IDs fail closed")
+        check(store.whereNextAIStatus == nil, "Invalid picks fall back without a notice")
+        let previousStatusChecks = requests("status").count
+        fixture.fail(endpoint, statuses: [429])
+        store.scheduleWhereNextRefresh()
+        await settle(store)
+        check(requests("status").count == previousStatusChecks + 1 && !store.isGeneratingWhereNext &&
+              store.whereNextAIEnabled && store.whereNextAIIDs.isEmpty && store.whereNextAIStatus == nil,
+              "A rate limit ends the wait quietly without retrying or revoking the grant")
         fixture.picks(["SI", "PT", "GE", "VN", "CO", "AT", "KR", "CR"])
         responseGate.arm(endpoint, requiring: "countries")
         store.scheduleWhereNextRefresh()

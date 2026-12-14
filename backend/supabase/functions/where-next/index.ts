@@ -7,4 +7,5 @@ Deno.serve(createHandler({
   enabled: Deno.env.get("WHERE_NEXT_ENABLED") === "true",
   model: Deno.env.get("WHERE_NEXT_MODEL"),
   openaiKey: Deno.env.get("WHERE_NEXT_OPENAI_KEY"),
+  report: event => console.warn(JSON.stringify(event)),
 }));
