@@ -36,11 +36,8 @@ struct PostVisitSettings: View {
                 if reminders.enabled && !blocked && reminders.supportsBackground {
                     backgroundToggle
                 }
-                if reminders.locationAccess == .denied || waitingForAlways {
-                    Button.haptic("Open location settings", systemImage: "location") {
-                        if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
-                    }
-                    .accessibilityIdentifier("postVisitLocationSettings")
+                if reminders.locationAccess == .denied || reminders.waitingForAlways {
+                    LocationSettingsButton()
                 }
                 if reminders.notificationsDenied && reminders.locationAccess != .restricted {
                     Button.haptic("Open notification settings", systemImage: "bell") {
@@ -63,8 +60,8 @@ struct PostVisitSettings: View {
     }
 
     private var backgroundToggle: some View {
-        Toggle(waitingForAlways ? "Background requested" : "Check in background", isOn: Binding(
-            get: { reminders.backgroundEnabled || waitingForAlways },
+        Toggle(reminders.waitingForAlways ? "Background requested" : "Check in background", isOn: Binding(
+            get: { reminders.backgroundEnabled || reminders.waitingForAlways },
             set: { value in
                 if value { confirmBackground = true }
                 else { reminders.disableBackground() }
@@ -84,11 +81,6 @@ struct PostVisitSettings: View {
         reminders.locationAccess == .denied || reminders.locationAccess == .restricted || reminders.notificationsDenied
     }
 
-    private var waitingForAlways: Bool {
-        reminders.enabled && reminders.backgroundRequested && !reminders.backgroundEnabled
-            && reminders.locationAccess == .whileUsing && reminders.supportsBackground
-    }
-
     private var status: String {
         if !reminders.ready { return "Open your journal to finish setting up reminders." }
         if reminders.busy { return "Checking permissions…" }
@@ -99,7 +91,7 @@ struct PostVisitSettings: View {
                 : "Choose While Using the App for WorldNiche in location settings."
         }
         if reminders.notificationsDenied { return "Allow notifications in Settings to use post-visit reminders." }
-        if waitingForAlways {
+        if reminders.waitingForAlways {
             return "Checks run only while WorldNiche is open. Choose Always in location settings for background checks."
         }
         if let message = reminders.errorMessage { return message }
@@ -114,6 +106,17 @@ struct PostVisitSettings: View {
     }
 }
 
+private struct LocationSettingsButton: View {
+    @Environment(\.openURL) private var openURL
+
+    var body: some View {
+        Button.haptic("Open location settings", systemImage: "location") {
+            if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
+        }
+        .accessibilityIdentifier("postVisitLocationSettings")
+    }
+}
+
 /// Home is always an explicit choice, including for someone starting abroad.
 struct PostVisitSetup: View {
     @Environment(\.dismiss) private var dismiss
@@ -121,6 +124,7 @@ struct PostVisitSetup: View {
     @Environment(SocialStore.self) private var social
     @State private var choice: String?
     @State private var choosing = false
+    @ScaledMetric(relativeTo: .subheadline) private var setupHeight: CGFloat = 580
     private let reminders = PostVisitReminders.shared
     private let didConfirm: () -> Void
 
@@ -131,13 +135,14 @@ struct PostVisitSetup: View {
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(alignment: .leading, spacing: 20) {
-                    Image(systemName: "suitcase.rolling.fill")
-                        .font(.largeTitle).foregroundStyle(Palette.clay)
-                        .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 16) {
                     if !reminders.enabled {
-                        Text("After a longer stay abroad, get a reminder once you leave that country. Only you can save a visit.")
-                            .font(.body).fixedSize(horizontal: false, vertical: true)
+                        Label {
+                            Text("After a longer stay abroad, get a reminder when you leave the country. Only you can save a visit.")
+                                .font(.body).fixedSize(horizontal: false, vertical: true)
+                        } icon: {
+                            Image(systemName: "suitcase.rolling.fill").foregroundStyle(Palette.clay)
+                        }
                     }
                     VStack(alignment: .leading, spacing: 12) {
                         Text("Home country").font(.headline)
@@ -160,14 +165,17 @@ struct PostVisitSetup: View {
                     if reminders.enabled {
                         Text("Changing home clears recent suggestions and starts fresh.")
                     } else {
-                        Label("While open, WorldNiche checks approximate location on this device. Coordinates aren’t saved. Background checks are optional.", systemImage: "location")
+                        Label("While open, WorldNiche checks approximate location on this device. Coordinates aren’t saved. After setup, you can also turn on reminders while the app is closed.", systemImage: "location")
                         Label("A notification may show the country on your Lock Screen.", systemImage: "bell")
                     }
                 }
-                .font(.subheadline).padding(24).frame(maxWidth: 530).frame(maxWidth: .infinity)
+                .font(.subheadline).padding(.horizontal, 24).padding(.vertical, 16)
+                .frame(maxWidth: 530).frame(maxWidth: .infinity)
             }
+            .scrollBounceBehavior(.basedOnSize)
             .background(Palette.paper).foregroundStyle(Palette.pine)
             .safeAreaInset(edge: .bottom) {
+                let canSave = choice != nil && choice != reminders.home && reminders.ready && !reminders.busy && phase == .active
                 Button {
                     guard let choice, phase == .active else { return }
                     didConfirm()
@@ -175,13 +183,13 @@ struct PostVisitSetup: View {
                     dismiss()
                 } label: {
                     Text(reminders.enabled ? "Save home country" : "Turn on reminders")
-                        .font(.headline).frame(maxWidth: .infinity, minHeight: 35)
+                        .font(.headline).frame(maxWidth: .infinity)
                 }
-                .buttonStyle(.borderedProminent).controlSize(.large)
-                .tint(Palette.forest).foregroundStyle(.white)
-                .disabled(choice == nil || choice == reminders.home || !reminders.ready || reminders.busy || phase != .active)
+                .buttonStyle(.borderedProminent).controlSize(.large).buttonBorderShape(.capsule)
+                .tint(Palette.forest).foregroundStyle(canSave ? .white : Palette.pine)
+                .disabled(!canSave)
                 .accessibilityIdentifier("postVisitEnable")
-                .padding().frame(maxWidth: 520).background(Palette.paper)
+                .padding(.horizontal, 24).padding(.vertical, 12).frame(maxWidth: 530).background(Palette.paper)
             }
             .navigationTitle("Post-visit reminders").navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -193,6 +201,8 @@ struct PostVisitSetup: View {
             .onAppear { if choice == nil { choice = reminders.home } }
             .onChange(of: social.travel.workspaceID) { dismiss() }
         }
+        .presentationDetents(reminders.enabled ? [.medium, .large] : [.height(setupHeight), .large])
+        .presentationDragIndicator(.visible)
     }
 }
 
@@ -228,8 +238,14 @@ private struct HomePicker: View {
 }
 
 struct PostVisitOffer: View {
+    private typealias Offer = PostVisitReminders.Offer
+    var inExplore = false
+    @Environment(\.isEnabled) private var canPresent
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(WelcomeTour.self) private var tour: WelcomeTour?
+    @Environment(SocialStore.self) private var social
     @Environment(\.scenePhase) private var phase
-    @State private var showing = false
+    @State private var showing: Offer?
     @State private var setup = false
     @State private var preferences = false
     @State private var showPreferences = false
@@ -237,7 +253,7 @@ struct PostVisitOffer: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            if reminders.enabled, !reminders.suggestions.isEmpty {
+            if !inExplore, reminders.enabled, !reminders.suggestions.isEmpty {
                 VStack(alignment: .leading, spacing: 12) {
                     Label("Did you visit?", systemImage: "suitcase").font(.headline)
                     ForEach(reminders.suggestions) { stop in
@@ -263,22 +279,9 @@ struct PostVisitOffer: View {
                         }
                     }
                 }.editorialCard()
-            } else if showing && eligible {
-                VStack(alignment: .leading, spacing: 10) {
-                    Label("Get a reminder after you leave a country? Home is excluded.", systemImage: "bell.badge")
-                        .font(.subheadline).fixedSize(horizontal: false, vertical: true)
-                    Button("Set up post-visit reminders") {
-                        showing = false
-                        setup = true
-                    }
-                        .font(.subheadline.bold()).buttonStyle(.borderedProminent).tint(Palette.forest)
-                        .foregroundStyle(.white).accessibilityIdentifier("postVisitOffer")
-                    HStack {
-                        Button("Not now") { showing = false }
-                        Spacer()
-                        Button("No thanks") { reminders.declineOffer(); showing = false }
-                    }.frame(minHeight: 44).font(.subheadline)
-                }.editorialCard()
+            } else if let showing, showing == eligible {
+                offerCard(showing)
+                    .transition(.opacity)
             } else if preferences && reminders.ready {
                 VStack(alignment: .leading, spacing: 10) {
                     if reminders.busy || phase != .active { ProgressView("Checking permissions…") }
@@ -289,22 +292,34 @@ struct PostVisitOffer: View {
                             Text(guidance).font(.subheadline).foregroundStyle(Palette.muted)
                                 .fixedSize(horizontal: false, vertical: true)
                         }
-                        Button("Reminder settings") { showPreferences = true }
-                            .buttonStyle(.bordered)
-                            .accessibilityIdentifier("postVisitOfferSettings")
+                        if reminders.waitingForAlways {
+                            LocationSettingsButton().buttonStyle(.bordered)
+                        } else {
+                            Button("Reminder settings") { showPreferences = true }
+                                .buttonStyle(.bordered)
+                                .accessibilityIdentifier("postVisitOfferSettings")
+                        }
                     }
                 }.editorialCard()
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+        .clipped()
         .task(id: eligible) {
-            guard eligible else { showing = false; return }
-            guard !showing, await reminders.canOffer(), !Task.isCancelled else { return }
-            showing = true
+            // iOS can briefly deactivate the scene as permission alerts close.
+            guard phase != .inactive else { return }
+            guard let eligible else { showing = nil; return }
+            guard showing != eligible else { return }
+            let available = await reminders.canOffer(eligible)
+            guard !Task.isCancelled else { return }
+            showing = available ? eligible : nil
+        }
+        .onChange(of: phase) {
+            if phase == .background { showing = nil }
         }
         .onDisappear {
             // The tab can retain its state while another tab is selected.
-            showing = false
+            showing = nil
             if !setup && !showPreferences && !reminders.busy { preferences = false }
         }
         .sheet(isPresented: $setup) {
@@ -321,19 +336,92 @@ struct PostVisitOffer: View {
         }
     }
 
-    private var eligible: Bool {
-        phase == .active && reminders.ready && !reminders.enabled && !reminders.busy &&
-            !reminders.notificationsDenied && reminders.locationAccess != .denied &&
-            reminders.locationAccess != .restricted && !setup && !preferences && !showPreferences
+    private var eligible: Offer? {
+        guard phase == .active, canPresent, tour?.stop == nil, !social.presentsInvitation,
+              !setup, !showPreferences, let offer = reminders.eligibleOffer else { return nil }
+        return preferences && offer == .setup ? nil : offer
+    }
+
+    private func offerCard(_ kind: Offer) -> some View {
+        let background = kind == .background
+        return VStack(alignment: .leading, spacing: 4) {
+            Label {
+                if background {
+                    Text(preferences ? "Post-visit reminders are on" : "Get reminders while the app is closed")
+                } else {
+                    Text("Remember your next trip")
+                }
+            } icon: {
+                Image(systemName: background ? "location.circle" : "bell.badge").foregroundStyle(Palette.clay)
+            }
+            .font(.subheadline.bold()).accessibilityAddTraits(.isHeader)
+            .fixedSize(horizontal: false, vertical: true)
+            .onScrollVisibilityChange(threshold: 0.5) { visible in
+                if visible { kind.policy.snooze() }
+            }
+            Text(background
+                 ? "With Always location access, this device can check for departures even when WorldNiche is closed."
+                 : "Get a reminder to add a Passport stamp when you leave a country. We skip your home country.")
+                .font(.footnote).foregroundStyle(Palette.muted)
+                .fixedSize(horizontal: false, vertical: true)
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 10) { choices(kind) }
+                    .fixedSize(horizontal: true, vertical: false)
+                VStack(spacing: 8) { choices(kind) }
+            }
+            .font(.subheadline.weight(.semibold))
+            .controlSize(.large)
+            .buttonBorderShape(.capsule)
+            .multilineTextAlignment(.center)
+            .frame(maxWidth: .infinity)
+            .padding(.top, 6)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 14).padding(.vertical, 12)
+        .foregroundStyle(Palette.pine)
+        .background(Palette.card, in: RoundedRectangle(cornerRadius: 18))
+        .overlay(RoundedRectangle(cornerRadius: 18).stroke(Palette.line, lineWidth: 0.7))
+        .padding(.vertical, 4)
+    }
+
+    @ViewBuilder private func choices(_ kind: Offer) -> some View {
+        let background = kind == .background
+        Button.haptic {
+            kind.policy.snooze()
+            if background {
+                preferences = true
+                reminders.requestBackground()
+            } else {
+                showing = nil
+                setup = true
+            }
+        } label: {
+            Text(background ? "Check in background" : "Set up reminders").frame(maxWidth: .infinity)
+        }
+        .buttonStyle(.borderedProminent).tint(Palette.forest).foregroundStyle(.white)
+        .accessibilityIdentifier(background ? "postVisitBackgroundOffer" : "postVisitOffer")
+        Button.haptic {
+            kind.policy.snooze()
+            withAnimation(reduceMotion ? nil : .smooth(duration: 0.28)) {
+                preferences = false
+                showing = nil
+            }
+        } label: {
+            Text("Not now").frame(maxWidth: .infinity)
+        }
+        .buttonStyle(.bordered).tint(Palette.pine)
+        .accessibilityHint("Wait two days before asking again.")
+        .accessibilityIdentifier(background ? "postVisitBackgroundLater" : "postVisitLater")
     }
 
     private var guidance: String? {
         if reminders.notificationsDenied { return "Allow notifications in iOS Settings to receive reminders." }
         if reminders.locationAccess == .restricted { return "Location access is restricted on this device." }
         if reminders.locationAccess == .denied { return "Allow location access in iOS Settings to check for departures." }
-        if reminders.enabled && reminders.supportsBackground && !reminders.backgroundEnabled {
-            return "Checks run while WorldNiche is open. You can also turn on background checks in Reminder settings."
+        if reminders.waitingForAlways {
+            return "Checks run only while WorldNiche is open. Choose Always in location settings for background checks."
         }
+        if reminders.backgroundEnabled { return "Background checks are on." }
         return reminders.errorMessage
     }
 }
