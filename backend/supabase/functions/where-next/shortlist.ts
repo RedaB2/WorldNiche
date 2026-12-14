@@ -62,7 +62,7 @@ export type Input = NonNullable<ReturnType<typeof shortlistInput>>;
 
 export function providerBody(model: string, input: Input) {
   return {
-    model, store: false, reasoning: {effort: "none"}, max_output_tokens: 96,
+    model, service_tier: "default", store: false, reasoning: {effort: "none"}, max_output_tokens: 96,
     instructions: `Choose ${Math.min(8, input.eligible.length)} different countries in eligible, strongest fit first.
 Combine the traveler's style, places visited and ranking. Visited lists all past destinations,
 including trips without detailed summaries. Never suggest a visited or passed country.

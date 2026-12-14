@@ -117,7 +117,7 @@ Verify `supports_private_reading`, the empty legacy friend projection, selected 
 
 In the disposable database, verify single-use redemption, older clients, concurrent redemption and removal with `bash scripts/check.sh backend`. After deployment, check role grants and the owner-only reading policy. Use consenting test accounts to verify the two maps and removal before public release.
 
-**Where next and Passport links** extend the account export in order. [Where next](where-next.md) uses an authenticated Edge Function and a dedicated provider key. [Passport link activation](passport-sharing.md#separate-rollout) is separate from applying the schema. The existing `worldniche-retention` job was updated in place for both features.
+**Where next and Passport links** extend the account export in order. [Where next](where-next.md) uses an authenticated Edge Function and a dedicated provider key. For the Spin cost controls, apply `20261214032533_where_next_spend_guards.sql` after connected Passports, then deploy `where-next`. Check the [limits, compatibility and rollback steps](where-next.md#before-any-authorized-activation). [Passport link activation](passport-sharing.md#separate-rollout) is separate from applying the schema. The existing `worldniche-retention` job was updated in place for both features.
 
 Deploy functions from `backend/` with `supabase functions deploy delete-account` or `supabase functions deploy moderate-profile`. Both have gateway JWT verification disabled in `config.toml`; their handlers verify the caller themselves. Keep that authentication intact. Local `[auth]` defaults and legacy email templates are not an authoritative snapshot of hosted Auth settings; do not push project-wide Auth configuration as part of a function deploy.
 

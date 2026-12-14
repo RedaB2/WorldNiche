@@ -389,11 +389,6 @@ struct ExploreView: View {
                 .sensoryFeedback(.impact(weight: .light), trigger: spinToken)
                 if match != nil && !isSpinning { reaction(like: true) }
             }
-            if !isSpinning, match == nil || !social.whereNextAIEnabled, let status = social.whereNextAIStatus {
-                Text(status)
-                    .font(.caption).foregroundStyle(Palette.muted).multilineTextAlignment(.center)
-                    .accessibilityIdentifier("personalPicksNotice")
-            }
             if let match, !isSpinning, let settings = preferences,
                !settings.interests.isEmpty, SuggestionCompanion.available {
                 StoryPicker(country: match.country, settings: settings).id(match.id)

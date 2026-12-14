@@ -77,6 +77,7 @@ test("the exact native catalog bounds a private, fixed-output Responses request"
   assert.deepEqual(finishes[0], {...reservations[0], p_claim: claim, p_countries: countries});
   const [request] = providers;
   assert.equal(request.model, "gpt-6-luna");
+  assert.equal(request.service_tier, "default");
   assert.equal(request.store, false);
   assert.equal(request.reasoning.effort, "none");
   assert.equal(request.max_output_tokens, 96);
@@ -111,6 +112,57 @@ test("reordering middle ranks changes the provider input, reservation and return
     assert.ok(!("favorites" in input || "bottom" in input));
   }
   assert.notEqual(reservations[0].p_hash, reservations[1].p_hash);
+  assert.match(reservations[0].p_rank_hash, /^[a-f0-9]{64}$/);
+  assert.notEqual(reservations[0].p_rank_hash, reservations[1].p_rank_hash);
+});
+
+test("only bounded provider counters can reduce a hold, never client fields or raw usage", async () => {
+  const counters = {input_tokens: 1100, output_tokens: 28};
+  const {send, providers, finishes} = fixture({result: {
+    ...complete({countries}), usage: {...counters, other: "private"}, id: "sensitive",
+  }});
+  for (const key of ["usage", "p_usage", "p_rank_hash", "service_tier"]) {
+    assert.equal((await send({...refresh, [key]: counters})).status, 400);
+  }
+  const response = await send();
+  assert.equal(providers.length, 1);
+  assert.deepEqual(finishes[0].p_usage, counters);
+  assert.equal(JSON.stringify(finishes).includes("sensitive"), false);
+  assert.deepEqual(await response.json(), {owner, enabled: true, version, countries, expiresAt: ready.expiresAt});
+  for (const changes of [{input_tokens: -1}, {input_tokens: "1"}, {input_tokens: 10001},
+    {output_tokens: 0}, {output_tokens: 4.5}, {output_tokens: 97}, {output_tokens: null}]) {
+    const invalid = fixture({result: {...complete({countries}), usage: {...counters, ...changes}}});
+    assert.equal((await invalid.send()).status, 200);
+    assert.equal(invalid.finishes[0].p_usage, undefined);
+  }
+});
+
+test("warnings are bounded, do not echo private data and share no quota details with clients", async () => {
+  const events = [];
+  const settings = {report: event => events.push(event)};
+  const {send, providers} = fixture({settings, reserve: {status: "deferred", reason: "budget", retryAfter: 301}});
+  for (let i = 0; i < 3; i++) {
+    const response = await send();
+    assert.equal(response.status, 429);
+    assert.equal(response.headers.get("Retry-After"), "301");
+    assert.deepEqual(await response.json(), {error: "try_later"});
+  }
+  assert.equal(providers.length, 0);
+  const unknown = fixture({settings, reserve: {status: "deferred", reason: owner, retryAfter: "unsafe"}});
+  assert.equal((await unknown.send()).headers.get("Retry-After"), "60");
+  await fixture({settings, fail: true}).send();
+  assert.deepEqual(events, [{event: "where_next", reason: "budget"}, {event: "where_next", reason: "request_failure"}]);
+});
+
+test("a full ranking and maximum visit detail fit the provider request cap", async () => {
+  const visited = catalog.filter(id => !countries.includes(id));
+  const interests = ["Food", "Music", "History", "Art", "Nature", "Beach", "Cities", "Adventure"];
+  const visits = visited.slice(0, 12).map(country => ({country, styles: interests, repeated: false, rating: 5}));
+  const {send, providers} = fixture();
+  const response = await send({...refresh, profile: {answers: profile.answers, interests, budget: 3,
+    ranking: visited, visited, visits, likes: [], passes: []}});
+  assert.equal(response.status, 200);
+  assert.ok(Buffer.byteLength(JSON.stringify(providers[0])) <= 8192);
 });
 
 test("travel style and rankings include all visited countries even beyond the 12 detailed summaries", async () => {
