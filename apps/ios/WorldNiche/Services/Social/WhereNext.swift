@@ -122,7 +122,7 @@ extension SocialStore {
     /// something to personalize. A ranking is always a subset of visits.
     var shouldOfferPersonalPicks: Bool {
         guard whereNextOwner != nil, travel.canAddSelectedCountries, !whereNextAIEnabled,
-              travel.whereNextAccount == nil, !travel.answeredWhereNextPrompt else { return false }
+              travel.whereNextAccount == nil, !travel.skipsWhereNextPrompt else { return false }
         if !travel.visits.isEmpty { return true }
         guard let style = SuggestionPreferences.read(travel.suggestionSettings) else { return false }
         return style.answers != nil || !style.interests.isEmpty || style.budget != nil || !style.feedback.isEmpty
@@ -130,8 +130,8 @@ extension SocialStore {
 
     func declinePersonalPicks(workspace: UUID) {
         guard whereNextOwner != nil, workspace == travel.workspaceID, !whereNextAIEnabled,
-              travel.whereNextAccount == nil, !travel.answeredWhereNextPrompt else { return }
-        travel.setSuggestionSettings(travel.suggestionSettings, answeredPrompt: true)
+              travel.whereNextAccount == nil, !travel.skipsWhereNextPrompt else { return }
+        travel.setSuggestionSettings(travel.suggestionSettings, skipPrompt: true)
     }
 
     var whereNextAIIDs: [String] {
@@ -182,7 +182,10 @@ extension SocialStore {
         if preferences == nil && whereNextAIEnabled { return queueWhereNextRevocation(settings: nil) }
         guard preferences == nil || grantAI || whereNextAIEnabled else { return false }
         let previous = whereNextRefreshID
-        guard travel.setSuggestionSettings(data, account: travel.whereNextAccount, answeredPrompt: grantAI) else { return false }
+        // A failed initial grant must be retryable on a later explicit spin.
+        // The server receipt or an actual decline suppresses future prompts.
+        guard travel.setSuggestionSettings(data, account: travel.whereNextAccount,
+                                          skipPrompt: grantAI ? false : nil) else { return false }
         if preferences == nil { whereNextSession.notice = nil }
         if grantAI && preferences != nil && !whereNextAIEnabled {
             startWhereNext(.enable(workspace))

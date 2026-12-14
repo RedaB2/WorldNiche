@@ -1254,6 +1254,7 @@ private final class CheckSuite {
         check(!store.isGeneratingWhereNext && !store.whereNextAIEnabled && store.whereNextAIIDs.isEmpty && requests("refresh").isEmpty,
               "Older backends fail closed without uploading a profile")
         check(store.whereNextAIStatus != nil, "Explain an unavailable personal service")
+        check(store.shouldOfferPersonalPicks, "A failed grant can be retried explicitly on the next spin")
         check(!store.saveWhereNext(prefs, workspace: workspace), "Personalizing requires permission")
         store.scheduleWhereNextRefresh()
         check(requests("enable").isEmpty, "Saving a stale form cannot enable disclosure")
@@ -1405,7 +1406,7 @@ private final class CheckSuite {
         await resumed.deleteAccountAndData()
         let erased = TravelStore(defaults: defaults)
         erased.activate(userA)
-        check(erased.whereNextAccount == nil && !erased.answeredWhereNextPrompt && erased.suggestionSettings == nil,
+        check(erased.whereNextAccount == nil && !erased.skipsWhereNextPrompt && erased.suggestionSettings == nil,
               "Confirmed account deletion removes local consent, cache and choices")
     }
 
