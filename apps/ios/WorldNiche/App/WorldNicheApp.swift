@@ -41,37 +41,36 @@ struct WorldNicheApp: App {
         !social.resolvingSession && social.activeOwner == nil && !(social.isSignedIn && social.deletionPending)
     }
 
+    @ViewBuilder private var sessionContent: some View {
+        if !social.resolvingSession, let owner = social.activeOwner {
+            if social.guestImport.shouldOffer(to: owner) {
+                GuestImportView().id(owner)
+            } else {
+                signedIn(owner: owner).id(owner)
+            }
+        } else if !social.resolvingSession && social.isSignedIn && social.deletionPending {
+            ProfileSettingsView()
+        }
+    }
+
     var body: some Scene {
         WindowGroup {
             ZStack {
-                if social.resolvingSession {
-                    Palette.paper.ignoresSafeArea()
-                } else if let owner = social.activeOwner {
-                    if social.guestImport.shouldOffer(to: owner) {
-                        GuestImportView().id(owner)
-                    } else {
-                        signedIn(owner: owner).id(owner)
+                Palette.paper.ignoresSafeArea()
+                // Only the restored workspace waits for the globe. Welcome
+                // needs its own interactive root while its controls appear.
+                sessionContent
+                    .disabled(launching)
+                    .allowsHitTesting(!launching)
+                    .accessibilityHidden(launching)
+                if launching || showWelcome {
+                    WorldOpening(launching: launching, showWelcome: showWelcome) {
+                        let fade = Animation.easeOut(duration: reduceMotion ? 0.15 : 0.28)
+                        withAnimation(showWelcome ? nil : fade) { launching = false }
                     }
-                } else if social.isSignedIn && social.deletionPending {
-                    ProfileSettingsView()
-                } else {
-                    Palette.paper.ignoresSafeArea()
+                    .transition(.opacity)
                 }
             }
-                // Let restoration and sync run underneath the globe. Routes
-                // that present sheets or timed feedback wait for this scene.
-                .disabled(launching)
-                .allowsHitTesting(!launching)
-                .accessibilityHidden(launching)
-                .overlay {
-                    if launching || showWelcome {
-                        WorldOpening(launching: launching, showWelcome: showWelcome) {
-                            let fade = Animation.easeOut(duration: reduceMotion ? 0.15 : 0.28)
-                            withAnimation(showWelcome ? nil : fade) { launching = false }
-                        }
-                        .transition(.opacity)
-                    }
-                }
                 .environment(journal)
                 .environment(social)
                 .environmentObject(factCatalog)

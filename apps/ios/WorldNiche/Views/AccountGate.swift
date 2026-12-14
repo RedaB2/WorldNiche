@@ -29,7 +29,6 @@ struct AccountGate: View {
                 .frame(maxWidth: .infinity, minHeight: geometry.size.height)
             }
             .scrollBounceBehavior(.basedOnSize)
-            .scrollDisabled(step < .place)
         }
         .coordinateSpace(name: "welcomeStage")
         .multilineTextAlignment(.center)
