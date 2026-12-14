@@ -4,7 +4,7 @@
 
 ## World Niche 2.0
 
-**2.0 (21)** is the next internal TestFlight candidate. The immutable `v2.0.0` tag identifies build 20. The [App Store](https://apps.apple.com/app/id6824807927) remains on [1.1.1 (19)](https://github.com/RedaB2/WorldNiche/releases/tag/v1.1.1). There is no 2.0 App Store submission.
+**2.0 (22)** is the next internal TestFlight build after build 21. The immutable `v2.0.0` tag identifies build 20. The [App Store](https://apps.apple.com/app/id6824807927) remains on [1.1.1 (19)](https://github.com/RedaB2/WorldNiche/releases/tag/v1.1.1). There is no 2.0 App Store submission.
 
 Sign in with Apple, then log two countries in Passport and rank them in Journal. Use test entries only. Pending edits stay on the device and can sync later. Analytics collection stays off.
 
