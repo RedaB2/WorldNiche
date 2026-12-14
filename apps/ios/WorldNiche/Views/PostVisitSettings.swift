@@ -390,13 +390,6 @@ struct PostVisitOffer: View {
         .frame(minHeight: 44)
         .accessibilityHint("Wait two days before asking again.")
         .accessibilityIdentifier(background ? "postVisitBackgroundLater" : "postVisitLater")
-        Button.haptic("No thanks") {
-            kind.policy.decline()
-            showing = nil
-        }
-        .frame(minHeight: 44)
-        .accessibilityHint(background ? "Stop offering background checks." : "Stop offering post-visit reminders.")
-        .accessibilityIdentifier(background ? "postVisitBackgroundDecline" : "postVisitDecline")
     }
 
     private var guidance: String? {

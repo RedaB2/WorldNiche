@@ -3,7 +3,7 @@ import XCTest
 final class PostVisitUITests: XCTestCase {
     override func setUpWithError() throws { continueAfterFailure = false }
 
-    private enum Entry { case settings, cancelOffer, explore }
+    private enum Entry { case settings, cancelOffer, snoozeOffer, explore }
 
     @MainActor private func launch(_ mode: String, account: Bool = false, entry: Entry = .settings) -> XCUIApplication {
         let app = XCUIApplication()
@@ -30,13 +30,20 @@ final class PostVisitUITests: XCTestCase {
             let offer = app.buttons["postVisitOffer"].firstMatch
             XCTAssertTrue(offer.waitForExistence(timeout: 8))
             XCTAssertFalse(app.buttons["postVisitBackgroundOffer"].exists)
-            if !offer.isHittable { app.swipeUp() }
-            offer.tap()
+            let later = app.buttons["postVisitLater"].firstMatch
+            XCTAssertEqual(later.label, "Not now")
+            XCTAssertFalse(app.buttons["No thanks"].exists)
+            let action = entry == .snoozeOffer ? later : offer
+            if !action.isHittable { app.swipeUp() }
+            action.tap()
             if entry == .explore { return app }
-            let cancel = app.buttons["postVisitCancel"]
-            XCTAssertTrue(cancel.waitForExistence(timeout: 6))
-            XCTAssertFalse(app.buttons["postVisitEnable"].isEnabled)
-            cancel.tap()
+            if entry == .cancelOffer {
+                let cancel = app.buttons["postVisitCancel"]
+                XCTAssertTrue(cancel.waitForExistence(timeout: 6))
+                XCTAssertFalse(app.buttons["postVisitEnable"].isEnabled)
+                cancel.tap()
+            }
+            XCTAssertTrue(offer.waitForNonExistence(timeout: 5))
             XCTAssertTrue(passport.wait(for: \.isHittable, toEqual: true, timeout: 5))
             passport.tap()
             XCTAssertFalse(offer.waitForExistence(timeout: 1))
@@ -135,8 +142,10 @@ final class PostVisitUITests: XCTestCase {
         let offer = app.buttons["postVisitBackgroundOffer"].firstMatch
         XCTAssertTrue(offer.waitForExistence(timeout: 8))
         let request = run == "nudge" || run == "nudge-keep"
-        let dismiss = run == "nudge-later" ? "postVisitBackgroundLater" : "postVisitBackgroundDecline"
-        let action = request ? offer : app.buttons[dismiss].firstMatch
+        let later = app.buttons["postVisitBackgroundLater"].firstMatch
+        XCTAssertEqual(later.label, "Not now")
+        XCTAssertFalse(app.buttons["No thanks"].exists)
+        let action = request ? offer : later
         if !action.isHittable { app.swipeUp() }
         XCTAssertTrue(action.wait(for: \.isHittable, toEqual: true, timeout: 5))
         XCTAssertFalse(system.exists)
@@ -171,12 +180,13 @@ final class PostVisitUITests: XCTestCase {
         let environment = ProcessInfo.processInfo.environment
         let run = environment["WORLDNICHE_POST_VISIT_TEST"] ?? ""
         let usesLocation = run == "live"
-        let nudge = ["nudge", "nudge-keep", "nudge-later", "nudge-decline"].contains(run)
+        let nudge = ["nudge", "nudge-keep", "nudge-later"].contains(run)
         try XCTSkipUnless(nudge || ["background", "cold", "deny", "deny-notifications", "cancel", "off", "live"].contains(run),
                           "Select an isolated post-visit scenario.")
         try XCTSkipUnless(environment["SIMULATOR_UDID"] != nil, "Use a fresh disposable simulator with a simulated location.")
         let entry: Entry = switch run {
         case "cold", "cancel": .cancelOffer
+        case "nudge-later": .snoozeOffer
         case "nudge", "nudge-keep": .explore
         default: .settings
         }

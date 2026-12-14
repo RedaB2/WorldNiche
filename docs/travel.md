@@ -93,7 +93,7 @@ Simulator fixtures use intercepted responses. They do not exercise hosted Auth, 
 
 ## Reminder choices
 
-The daily quiz and post-visit reminders have separate controls in **Profile → Settings**. Both start with the person’s existing choice. The daily quiz card appears after answering a quiz or opening a completed streak. Leaving that card or choosing **Not now** pauses the quiz offer for 14 days. **No thanks** and explicitly turning a reminder off stop future offers. Only a deliberate action starts a permission request. A system notification denial affects both types of alerts.
+The daily quiz and post-visit reminders have separate controls in **Profile → Settings**. Both start with the person’s existing choice. The daily quiz card appears after answering a quiz or opening a completed streak. Leaving that card or choosing **Not now** pauses the quiz offer for 14 days. Choosing **No thanks** on the quiz card or turning off quiz reminders stops future quiz offers. Only a deliberate action starts a permission request. A system notification denial affects both types of alerts.
 
 ### Post-visit reminders
 
@@ -101,7 +101,7 @@ Select **Post-visit reminders**, choose your home country and tap **Turn on remi
 
 After onboarding, Explore and Passport share an in-app offer to set up post-visit reminders. When foreground reminders are on, the card offers **Check in background** on supported devices. The tour and recent stops take priority. Only tapping the button requests **Always**. If access stays at **While Using**, the card explains how to change it in Settings.
 
-Seeing a card or choosing **Not now** pauses that offer across both tabs for 48 hours. Setup and background checks have separate timers, so finishing setup can reveal the background option right away. **No thanks** or switching the feature off stops future offers. The switches remain available in **Profile → Settings**. No notification is sent to promote the feature.
+Seeing a card or choosing **Not now** pauses that offer across both tabs for 48 hours. Setup and background checks have separate timers, so finishing setup can reveal the background option right away. Turning off reminders or background checks in **Profile → Settings** stops future offers for that feature. No notification is sent to promote the feature.
 
 The first reliable country sets a baseline. After at least three hours in a country other than home, a reliable reading in a different country schedules a local notification about the country just left. iOS runs the 20-minute delay independently of the app. With a US home and qualifying stops in the UK and France, entering France prompts for the UK. Returning to the US prompts for France. Home never prompts. A quick return during the delay cancels that departure when the device detects it.
 
@@ -119,4 +119,4 @@ For `PostVisitUITests/testSystemPostVisit`, set `TEST_RUNNER_WORLDNICHE_POST_VIS
 
 The `background`, `cold`, `cancel` and `off` modes supply synthetic UK and France samples to the same handler. All use real local notifications with an accelerated clock. Cold launch allows 15 seconds for delivery. The `deny` and `deny-notifications` modes decline location and notification permission respectively. No remote push credentials are required.
 
-Use `nudge` and `nudge-keep` to set up reminders from Explore after onboarding and choose **Always** or **While Using**. Use `nudge-later` and `nudge-decline` to start from Settings and dismiss the Passport offer. Each mode needs a fresh simulator.
+Use `nudge` and `nudge-keep` to set up reminders from Explore after onboarding and choose **Always** or **While Using**. Use `nudge-later` to choose **Not now** in Explore, enable reminders in Settings, then choose **Not now** for background checks in Passport. Each mode needs a fresh simulator.
