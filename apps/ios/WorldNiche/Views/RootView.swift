@@ -177,6 +177,9 @@ struct ExploreView: View {
     private var usesColumns: Bool { (verticalSizeClass == .compact || horizontalSizeClass == .regular) && !dynamicTypeSize.isAccessibilitySize }
 
     var body: some View {
+        let canOffer = detail == nil && !showQuiz && !showStreak && !showAbout && !suggestions && library == nil
+        let quizOffer = canOffer && completedQuizDay == social.quiz.day && QuizNotifications.shared.canSuggest(social)
+        let visitOffer = canOffer && !quizOffer && personalRequest == nil && !isSpinning && match == nil
         NavigationStack {
             GeometryReader { geometry in
                 ScrollViewReader { scroll in
@@ -186,9 +189,10 @@ struct ExploreView: View {
                             heading.padding(.top, 12)
                             searchControls.id(TourStop.search).tourTarget(.search).padding(.top, 16)
                             quickActions.padding(.top, 6)
-                            if completedQuizDay == social.quiz.day, detail == nil, !showQuiz, !showStreak,
-                               !showAbout, !suggestions, library == nil, QuizNotifications.shared.canSuggest(social) {
+                            if quizOffer {
                                 QuizReminderOffer()
+                            } else if visitOffer && !dynamicTypeSize.isAccessibilitySize {
+                                PostVisitOffer(inExplore: true)
                             }
 
                             HStack(spacing: 6) {
@@ -208,6 +212,7 @@ struct ExploreView: View {
                                 .padding(.top, 2)
 
                             spinControls.id(TourStop.spin).padding(.bottom, usesColumns ? 8 : 24)
+                            if visitOffer && dynamicTypeSize.isAccessibilitySize { PostVisitOffer(inExplore: true) }
                         }
                         .frame(idealHeight: dynamicTypeSize.isAccessibilitySize ? nil : geometry.size.height)
                         .padding(.horizontal, 26)

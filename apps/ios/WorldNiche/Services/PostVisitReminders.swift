@@ -22,7 +22,17 @@ final class PostVisitReminders: NSObject, @preconcurrency CLLocationManagerDeleg
         var queue: PostVisitQueue
     }
 
-    private let offer = ReminderOfferPolicy(key: "niche.reminders.postVisitOffer")
+    enum Offer {
+        case setup, background
+
+        var policy: ReminderOfferPolicy {
+            switch self {
+            case .setup: .postVisit()
+            case .background: .postVisitBackground()
+            }
+        }
+    }
+
     private var requestedHome: String?
     var home: String? { ready ? preference?.queue.home : nil }
     var suggestions: [Stop] {
@@ -47,6 +57,9 @@ final class PostVisitReminders: NSObject, @preconcurrency CLLocationManagerDeleg
     var backgroundRequested: Bool { enabled && preference?.background != .off }
     var backgroundEnabled: Bool {
         backgroundRequested && locationAccess == .always && supportsBackground
+    }
+    var waitingForAlways: Bool {
+        backgroundRequested && locationAccess == .whileUsing && supportsBackground
     }
 
     private let center = UNUserNotificationCenter.current()
@@ -183,20 +196,26 @@ final class PostVisitReminders: NSObject, @preconcurrency CLLocationManagerDeleg
 
     // MARK: Explicit permission actions
 
-    func canOffer() async -> Bool {
-        guard ready, !enabled, !busy, offer.canOffer(), !notificationsDenied,
-              locationAccess != .denied, locationAccess != .restricted else { return false }
-        let run = epoch
-        let settings = await center.notificationSettings()
-        guard run == epoch, ready, !enabled, !busy, !Task.isCancelled, offer.canOffer(),
-              locationAccess != .denied, locationAccess != .restricted else { return false }
-        notificationsDenied = settings.authorizationStatus == .denied
-        guard !notificationsDenied else { return false }
-        offer.snooze()
-        return true
+    var eligibleOffer: Offer? {
+        guard ready, !busy, !notificationsDenied,
+              locationAccess != .denied, locationAccess != .restricted else { return nil }
+        if !enabled { return .setup }
+        guard locationAccess == .whileUsing, supportsBackground,
+              !backgroundRequested, suggestions.isEmpty else { return nil }
+        return .background
     }
 
-    func declineOffer() { offer.decline() }
+    func canOffer(_ offer: Offer) async -> Bool {
+        guard eligibleOffer == offer, offer.policy.canOffer() else { return false }
+        let run = epoch
+        let settings = await center.notificationSettings()
+        guard run == epoch, !Task.isCancelled, eligibleOffer == offer, offer.policy.canOffer() else { return false }
+        notificationsDenied = settings.authorizationStatus == .denied
+        if offer == .background {
+            return [.authorized, .provisional, .ephemeral].contains(settings.authorizationStatus)
+        }
+        return !notificationsDenied
+    }
 
     func setHome(_ country: String) {
         guard ready, active, !busy, CountryRepository.country(id: country) != nil else { return }
@@ -212,7 +231,7 @@ final class PostVisitReminders: NSObject, @preconcurrency CLLocationManagerDeleg
             if save() { refresh() }
             return
         }
-        offer.decline()
+        Offer.setup.policy.decline()
         requestedHome = country
         epoch = UUID()
         errorMessage = nil
@@ -272,9 +291,11 @@ final class PostVisitReminders: NSObject, @preconcurrency CLLocationManagerDeleg
 
     func requestBackground() {
         readAccess()
-        guard enabled, ready, active, supportsBackground, locationAccess.allowed else { return }
+        guard enabled, ready, active, !busy, !notificationsDenied, supportsBackground,
+              locationAccess.allowed, !backgroundRequested else { return }
         preference?.background = locationAccess == .always ? .granted : .requested
         guard save() else { return }
+        Offer.background.policy.decline()
         if locationAccess == .whileUsing {
             // An upgrade may be deferred or ignored by iOS. Never wait for a callback.
             locator.requestAlwaysAuthorization()
@@ -284,6 +305,7 @@ final class PostVisitReminders: NSObject, @preconcurrency CLLocationManagerDeleg
 
     func disableBackground() {
         guard enabled else { return }
+        Offer.background.policy.decline()
         preference?.background = .off
         clearSuggestions()
         updateMonitoring()
@@ -291,7 +313,8 @@ final class PostVisitReminders: NSObject, @preconcurrency CLLocationManagerDeleg
     }
 
     func turnOff() {
-        offer.decline()
+        Offer.setup.policy.decline()
+        Offer.background.policy.decline()
         disable()
     }
 
@@ -394,6 +417,7 @@ final class PostVisitReminders: NSObject, @preconcurrency CLLocationManagerDeleg
             preference?.background = .granted
             save()
         } else if preference?.background == .granted && locationAccess != .always {
+            Offer.background.policy.decline()
             preference?.background = .off
             clearSuggestions()
             save()

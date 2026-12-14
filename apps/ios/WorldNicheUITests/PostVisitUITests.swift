@@ -3,43 +3,56 @@ import XCTest
 final class PostVisitUITests: XCTestCase {
     override func setUpWithError() throws { continueAfterFailure = false }
 
-    @MainActor private func settings(_ mode: String, account: Bool = false, checkOffer: Bool = false) -> XCUIApplication {
+    private enum Entry { case settings, cancelOffer, explore }
+
+    @MainActor private func launch(_ mode: String, account: Bool = false, entry: Entry = .settings) -> XCUIApplication {
         let app = XCUIApplication()
         app.launchArguments = ["-worldniche-skip-intro", "-worldniche-reading-fixture", "ready",
                                "-worldniche-post-visits", mode] +
             (account ? ["-worldniche-social-fixture", "quiz"] : ["-worldniche-journal-fixture", "reading-reset"])
+        if entry == .explore {
+            app.launchArguments.removeAll { $0 == "-worldniche-skip-intro" }
+            app.launchArguments += ["-worldniche-intro-fixture", "fresh"]
+        }
         app.launch()
+        if entry == .explore {
+            XCTAssertTrue(app.buttons["introSkip"].waitForExistence(timeout: 15))
+            XCTAssertFalse(app.buttons["postVisitOffer"].exists)
+            app.buttons["introSkip"].tap()
+        }
         let profile = app.buttons["Profile"].firstMatch
         XCTAssertTrue(profile.waitForExistence(timeout: 15))
         if ProcessInfo.processInfo.environment["WORLDNICHE_UI_TEST_DISPLAY_ID"] == "3" {
             XCTAssertGreaterThan(min(app.frame.width, app.frame.height), 600)
         }
-        if checkOffer {
+        if entry != .settings {
             let passport = app.buttons["Passport"].firstMatch
             let offer = app.buttons["postVisitOffer"].firstMatch
-            XCTAssertFalse(offer.exists)
-            passport.tap()
             XCTAssertTrue(offer.waitForExistence(timeout: 8))
+            XCTAssertFalse(app.buttons["postVisitBackgroundOffer"].exists)
             if !offer.isHittable { app.swipeUp() }
             offer.tap()
+            if entry == .explore { return app }
             let cancel = app.buttons["postVisitCancel"]
             XCTAssertTrue(cancel.waitForExistence(timeout: 6))
             XCTAssertFalse(app.buttons["postVisitEnable"].isEnabled)
             cancel.tap()
-            // Scrolling to the offer can minimize the iPhone tab bar.
             XCTAssertTrue(passport.wait(for: \.isHittable, toEqual: true, timeout: 5))
-            let explore = app.buttons["Explore"].firstMatch
-            if !explore.exists { passport.tap() }
-            XCTAssertTrue(explore.wait(for: \.isHittable, toEqual: true, timeout: 5))
-            explore.tap()
             passport.tap()
             XCTAssertFalse(offer.waitForExistence(timeout: 1))
             XCTAssertFalse(XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.firstMatch.exists)
         }
+        openSettings(app)
+        return app
+    }
+
+    @MainActor private func openSettings(_ app: XCUIApplication) {
+        let profile = app.buttons["Profile"].firstMatch
+        if !profile.exists { app.buttons["Passport"].firstMatch.tap() }
+        XCTAssertTrue(profile.wait(for: \.isHittable, toEqual: true, timeout: 5))
         profile.tap()
         app.buttons["profileSettings"].tap()
         XCTAssertTrue(app.switches["postVisitReminders"].firstMatch.waitForExistence(timeout: 10))
-        return app
     }
 
     @MainActor private func backgroundApp(_ app: XCUIApplication) {
@@ -84,7 +97,7 @@ final class PostVisitUITests: XCTestCase {
     }
 
     @MainActor func testDeniedKeepsQuizIndependent() {
-        let app = settings("denied", account: true)
+        let app = launch("denied", account: true)
         // The simulated denial is discovered only after the person opts in.
         // Visiting Settings for the quiz must leave the location service idle.
         let postVisit = app.switches["postVisitReminders"].firstMatch
@@ -102,7 +115,7 @@ final class PostVisitUITests: XCTestCase {
     }
 
     @MainActor func testCancelBeforePermissions() {
-        let app = settings("unsupported")
+        let app = launch("unsupported")
         let postVisit = app.switches["postVisitReminders"].firstMatch
         // The sheet can expose this switch while it's still sliding into place.
         XCTAssertTrue(postVisit.wait(for: \.isHittable, toEqual: true, timeout: 5))
@@ -118,24 +131,65 @@ final class PostVisitUITests: XCTestCase {
         XCTAssertFalse(XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.firstMatch.exists)
     }
 
+    @MainActor private func checkBackgroundOffer(_ app: XCUIApplication, run: String, system: XCUIElement) {
+        let offer = app.buttons["postVisitBackgroundOffer"].firstMatch
+        XCTAssertTrue(offer.waitForExistence(timeout: 8))
+        let request = run == "nudge" || run == "nudge-keep"
+        let dismiss = run == "nudge-later" ? "postVisitBackgroundLater" : "postVisitBackgroundDecline"
+        let action = request ? offer : app.buttons[dismiss].firstMatch
+        if !action.isHittable { app.swipeUp() }
+        XCTAssertTrue(action.wait(for: \.isHittable, toEqual: true, timeout: 5))
+        XCTAssertFalse(system.exists)
+        capture("Optional background checks", app)
+        action.tap()
+        if request {
+            let choice = run == "nudge" ? "Always" : "Using"
+            let answer = system.buttons.matching(NSPredicate(format: "label CONTAINS[c] %@", choice)).firstMatch
+            XCTAssertTrue(answer.waitForExistence(timeout: 8))
+            answer.tap()
+            XCTAssertTrue(system.waitForNonExistence(timeout: 5))
+            if run == "nudge-keep" {
+                XCTAssertTrue(app.buttons["postVisitLocationSettings"].waitForExistence(timeout: 5))
+            }
+        }
+        XCTAssertTrue(offer.waitForNonExistence(timeout: 5))
+        XCTAssertFalse(system.exists)
+        openSettings(app)
+        XCTAssertEqual(app.switches["postVisitReminders"].firstMatch.value as? String, "1")
+        XCTAssertEqual(app.switches["postVisitBackground"].firstMatch.value as? String, request ? "1" : "0")
+        XCTAssertEqual(app.buttons["postVisitLocationSettings"].exists, run == "nudge-keep")
+        app.buttons["Done"].firstMatch.tap()
+        app.buttons["Passport"].firstMatch.tap()
+        XCTAssertEqual(app.staticTexts["passportVisits"].label, "0")
+        XCTAssertFalse(offer.waitForExistence(timeout: 1))
+        XCTAssertFalse(system.exists)
+    }
+
     // Dedicated synthetic simulators only. This test intentionally responds to
     // system permission dialogs and must never run on the developer's library.
     @MainActor func testSystemPostVisit() throws {
         let environment = ProcessInfo.processInfo.environment
         let run = environment["WORLDNICHE_POST_VISIT_TEST"] ?? ""
         let usesLocation = run == "live"
-        try XCTSkipUnless(["background", "cold", "deny", "deny-notifications", "cancel", "off"].contains(run) || usesLocation,
+        let nudge = ["nudge", "nudge-keep", "nudge-later", "nudge-decline"].contains(run)
+        try XCTSkipUnless(nudge || ["background", "cold", "deny", "deny-notifications", "cancel", "off", "live"].contains(run),
                           "Select an isolated post-visit scenario.")
         try XCTSkipUnless(environment["SIMULATOR_UDID"] != nil, "Use a fresh disposable simulator with a simulated location.")
-        let app = settings(usesLocation ? run : (run == "cold" ? "simulated-cold" : "simulated"),
-                           checkOffer: run == "cold" || run == "cancel")
+        let entry: Entry = switch run {
+        case "cold", "cancel": .cancelOffer
+        case "nudge", "nudge-keep": .explore
+        default: .settings
+        }
+        let app = launch(usesLocation ? run : (run == "cold" ? "simulated-cold" : "simulated"), entry: entry)
         let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
         let system = springboard.alerts.firstMatch
         let postVisit = app.switches["postVisitReminders"].firstMatch
-        XCTAssertEqual(postVisit.value as? String, "0")
         NSLog("DEMO_BEGIN")
-        Thread.sleep(forTimeInterval: 1.3)
-        toggle(postVisit)
+        if entry != .explore {
+            XCTAssertEqual(postVisit.value as? String, "0")
+            Thread.sleep(forTimeInterval: 1.3)
+            toggle(postVisit)
+        }
         selectHome(app)
         XCTAssertTrue(system.waitForExistence(timeout: 10))
         let deny = system.buttons.matching(NSPredicate(format: "label BEGINSWITH[c] 'Don'")).firstMatch
@@ -160,10 +214,21 @@ final class PostVisitUITests: XCTestCase {
             return
         }
         if notifications.waitForExistence(timeout: 6) { notifications.tap() }
-        let enabled = expectation(for: NSPredicate(format: "value == '1'"), evaluatedWith: postVisit)
-        wait(for: [enabled], timeout: 7)
-        XCTAssertEqual(app.switches["quizReminderToggle"].firstMatch.value as? String, "0")
         let background = app.switches["postVisitBackground"].firstMatch
+        if entry != .explore {
+            let enabled = expectation(for: NSPredicate(format: "value == '1'"), evaluatedWith: postVisit)
+            wait(for: [enabled], timeout: 7)
+            XCTAssertEqual(app.switches["quizReminderToggle"].firstMatch.value as? String, "0")
+            if nudge {
+                XCTAssertEqual(background.value as? String, "0")
+                app.buttons["Done"].firstMatch.tap()
+                app.buttons["Passport"].firstMatch.tap()
+            }
+        }
+        if nudge {
+            checkBackgroundOffer(app, run: run, system: system)
+            return
+        }
         if background.waitForExistence(timeout: 3) {
             toggle(background)
             app.alerts.firstMatch.buttons["Continue"].firstMatch.tap()
