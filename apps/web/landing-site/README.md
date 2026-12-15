@@ -4,7 +4,7 @@ Serve `index.html` at `/` and the static site at `/landing/`. The invitation rou
 
 ## Passport preview
 
-While the App Store serves 1.1.1, the homepage and social card present the travel features as a preview. The hero links to a recording and the in-place [update guide](https://worldniche.app/support#update). The current app has a separate [App Store link](https://apps.apple.com/app/id6824807927) below the quiz. Preserve the original [Apple badge](https://developer.apple.com/app-store/marketing/guidelines/) with its 48px height and 12px clear space. The page uses no analytics or cookies.
+While the App Store serves 1.1.1, the homepage and social card present the travel features as a preview. The hero pairs Watch preview with the [App Store badge](https://apps.apple.com/app/id6824807927). Download buttons in the header and below the quiz open the same listing. The [update guide](https://worldniche.app/support#update) stays in Support. Preserve the original [Apple badge](https://developer.apple.com/app-store/marketing/guidelines/) with its 48px height and 12px clear space. The page uses no analytics or cookies.
 
 ## Media inventory
 
