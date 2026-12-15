@@ -9,9 +9,9 @@
   <a href="https://github.com/RedaB2/WorldNiche/releases">Releases</a>
 </p>
 
-**WorldNiche** lets you explore 195 countries through stories, music and a daily capitals quiz on iPhone and iPhone Duo (iOS 26+).
+**WorldNiche** is a travel journal and globe for iPhone and iPhone Duo. Explore 195 countries through stories, music and a daily quiz.
 
-**World Niche 2.0** is on `main` for private testing through TestFlight. It requires Sign in with Apple and adds a private travel journal, Passport stamps and photo postcards. The App Store still offers the earlier release.
+**[Preview WorldNiche 2.0](https://worldniche.app)** to see Passport stamps, trip rankings and postcards. The update requires Sign in with Apple. [Moving from 1.x?](https://worldniche.app/support#update) Keep the app installed on the device with your journal.
 
 ## A postcard from Essaouira
 
@@ -25,7 +25,7 @@ Exploring Morocco leaves your Passport unchanged. To add a stamp, choose **Log v
 
 Your [journal](docs/images/worldniche/duo-journal.webp), attached photos and [country ranking](docs/images/worldniche/ranking.webp) sync privately with your account. Choose a photo and a greeting to make a [postcard](docs/images/worldniche/postcard.webp).
 
-A friend profile is optional. Exploration sharing starts off for new accounts. Friends never see your bookmarks or notes.
+A friend profile is optional. Opening a new Passport invitation can connect both profiles and share country stamps and an exploration count. Your reading history, bookmarks and notes stay private.
 
 <details>
 <summary>Why WorldNiche?</summary>
@@ -40,7 +40,7 @@ Open [WorldNiche.xcodeproj](apps/ios/WorldNiche.xcodeproj) in Xcode 27 and selec
 
 - [iOS](apps/ios) uses Swift 6, SwiftUI and SceneKit. [Country readings](apps/ios/WorldNiche/Resources) ship with the app. Ask Niche runs locally on devices that support Apple Intelligence.
 - [Web](apps/web) serves the site, invitations and fact updates. Merges to `main` publish through Vercel.
-- [Backend](backend) uses Supabase Auth, PostgreSQL row-level security and private Storage. OpenAI supports [profile moderation](docs/moderation.md). The [travel and account migrations](docs/travel.md#local-setup) and iOS release are separate deployment steps.
+- [Backend](backend) uses Supabase Auth, PostgreSQL row-level security and private Storage. OpenAI supports optional [profile moderation](docs/moderation.md) and [personal travel picks](docs/where-next.md). The [travel and account migrations](docs/travel.md#local-setup) and iOS release are separate deployment steps.
 
 Install Python 3 and Gitleaks, then enable the commit guard and run the local checks.
 
