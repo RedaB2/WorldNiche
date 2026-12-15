@@ -1,24 +1,34 @@
 import SwiftUI
 
 struct RootView: View {
+    let owner: UUID
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.isEnabled) private var canPresent
     @Environment(SocialStore.self) private var social
     @Environment(DiscoveryJournal.self) private var journal
     @State private var selectedTab = RootTab.discover
     @State private var tour = WelcomeTour()
-    @State private var introResolved = false
-    @State private var presentsIntro = false
+    @State private var intro: IntroProgress.Presentation?
     @State private var notificationQuiz = false
     @State private var notificationNavigationID = 0
-    private let introProgress = IntroProgress.appProgress()
     private let notifications = QuizNotifications.shared
 
     var body: some View {
         ZStack {
-            if !introResolved {
-                Palette.paper.ignoresSafeArea()
-            } else if presentsIntro {
+            switch intro {
+            case nil:
+                ProgressView().accessibilityLabel("Loading your profile")
+            case .upgrade:
+                UpgradeWelcome(skip: { finishIntro() }, guide: {
+                    dismissWelcome()
+                    tour.start(upgrade: true)
+                }, viewPassport: {
+                    selectedTab = .passport
+                    finishIntro()
+                })
+                .transition(.opacity)
+            case .introduction:
                 IntroView(explore: { finishIntro() }, guide: { finishIntro(); tour.start() }, viewPassport: {
                     selectedTab = .passport
                     finishIntro()
@@ -26,7 +36,7 @@ struct RootView: View {
                     finishIntro()
                     selectedTab = .profile
                 })
-            } else {
+            case .finished:
                 TabView(selection: $selectedTab) {
                     Tab("Explore", systemImage: "globe.europe.africa", value: RootTab.discover) { ExploreView(showQuiz: $notificationQuiz) }
                     Tab("Journal", systemImage: "book.closed", value: RootTab.journal) { privateJournal { TravelJournalView() } }
@@ -57,7 +67,10 @@ struct RootView: View {
         .environment(tour)
         .onChange(of: tour.stop) { previous, stop in
             if let stop { selectedTab = stop.tab }
-            else if previous != nil { selectedTab = .discover }
+            else if previous != nil {
+                selectedTab = tour.destination
+                if tour.isUpgrade, social.activeOwner == owner { social.introProgress.complete(for: owner) }
+            }
         }
         .task(id: social.whereNextRefreshID) { social.scheduleWhereNextRefresh() }
         .task(id: scenePhase) {
@@ -67,7 +80,7 @@ struct RootView: View {
         }
         .onChange(of: canPresent ? notifications.openQuiz : nil, initial: true) { _, request in
             if request != nil, social.activeOwner != nil {
-                finishIntro()
+                interruptIntro()
                 notificationNavigationID += 1
                 selectedTab = .discover
                 notificationQuiz = true
@@ -75,20 +88,24 @@ struct RootView: View {
                 notifications.openQuiz = nil
             }
         }
-        .onAppear {
-            guard !introResolved else { return }
-            introProgress.prepareFirstAppearance()
-            presentsIntro = introProgress.shouldPresent(hasProfile: social.profile != nil || !social.startedWithApple,
-                                                       hasJournal: !journal.visitedIDs.isEmpty || !journal.savedIDs.isEmpty || !social.travel.visits.isEmpty,
-                                                       hasInvitation: social.presentsInvitation)
-            if !presentsIntro, !introProgress.skipsPresentation { introProgress.complete() }
-            introResolved = true
+        .onChange(of: waitingForProfile, initial: true) { _, waiting in
+            guard !waiting, social.activeOwner == owner else { return }
+            let welcome = social.introProgress.begin(
+                for: owner, restoredSession: !social.startedWithApple, hasProfile: social.profile != nil,
+                hasJournal: !journal.snapshot.entries.isEmpty || journal.snapshot.localImport != nil || !social.travel.visits.isEmpty,
+                interrupted: social.presentsInvitation || notifications.openQuiz != nil || notificationQuiz
+            )
+            if intro == nil { intro = welcome }
         }
         .onChange(of: social.presentsInvitation) { _, presenting in
-            if presenting {
-                finishIntro()
-            }
+            if presenting { interruptIntro() }
         }
+    }
+
+    // Interactive Apple sign-in publishes the workspace before its profile.
+    // A restored session can open immediately, even when offline.
+    private var waitingForProfile: Bool {
+        social.startedWithApple && social.isBusy && !social.hasLoadedProfile && social.profile == nil
     }
 
     @ViewBuilder
@@ -114,9 +131,20 @@ struct RootView: View {
     }
 
     private func finishIntro() {
-        tour.stop = nil
-        introProgress.complete()
-        presentsIntro = false
+        guard social.activeOwner == owner else { return }
+        social.introProgress.complete(for: owner)
+        dismissWelcome()
+    }
+
+    private func dismissWelcome() {
+        withAnimation(intro == .upgrade && !reduceMotion ? .easeOut(duration: 0.28) : nil) {
+            intro = .finished
+        }
+    }
+
+    private func interruptIntro() {
+        tour.interrupt()
+        intro = .finished
     }
 
 }

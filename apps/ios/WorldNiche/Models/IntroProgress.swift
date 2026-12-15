@@ -1,41 +1,56 @@
 import Foundation
 
 struct IntroProgress {
-    static let completionKey = "niche.introCompleted.v1"
+    enum Presentation: String { case introduction, upgrade, finished }
+
     private let defaults: UserDefaults
-    var skipsPresentation = false
-    var ignoresExistingActivity = false
-    private var resetsCompletionOnFirstAppearance = false
+    private var skipsPresentation = false
+    private var ignoresExistingActivity = false
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
     }
 
-    var isCompleted: Bool { defaults.bool(forKey: Self.completionKey) }
+    // The old intro flag was device-wide. Only the validated account can
+    // decide which welcome to show, including on a shared device.
+    private func key(_ owner: UUID) -> String { "niche.intro.v2.\(owner.uuidString)" }
 
-    func shouldPresent(hasProfile: Bool, hasJournal: Bool, hasInvitation: Bool) -> Bool {
-        guard !skipsPresentation, !isCompleted, !hasInvitation else { return false }
-        return ignoresExistingActivity || (!hasProfile && !hasJournal)
+    func begin(for owner: UUID, restoredSession: Bool, hasProfile: Bool, hasJournal: Bool,
+               interrupted: Bool) -> Presentation {
+        guard !skipsPresentation else { return .finished }
+        let welcome: Presentation
+        if let saved = defaults.string(forKey: key(owner)), let previous = Presentation(rawValue: saved) {
+            welcome = previous
+        } else {
+            let returning = restoredSession || hasProfile || hasJournal
+            welcome = returning && !ignoresExistingActivity ? .upgrade : .introduction
+            // An interrupted first sign-in becomes a restored session on relaunch.
+            // Remember the route without counting an interruption as completion.
+            defaults.set(welcome.rawValue, forKey: key(owner))
+        }
+        return interrupted ? .finished : welcome
     }
 
-    func complete() {
-        defaults.set(true, forKey: Self.completionKey)
+    func complete(for owner: UUID) {
+        defaults.set(Presentation.finished.rawValue, forKey: key(owner))
     }
 
-    func prepareFirstAppearance() {
-        if resetsCompletionOnFirstAppearance { defaults.removeObject(forKey: Self.completionKey) }
+    func erase(for owner: UUID) {
+        defaults.removeObject(forKey: key(owner))
     }
 
-    static func appProgress(arguments: [String] = ProcessInfo.processInfo.arguments) -> IntroProgress {
-        var progress = IntroProgress()
+    static func appProgress(defaults: UserDefaults, arguments: [String] = ProcessInfo.processInfo.arguments) -> IntroProgress {
+        var progress = IntroProgress(defaults: defaults)
         #if DEBUG && targetEnvironment(simulator)
-        if let index = arguments.firstIndex(of: "-worldniche-intro-fixture"), arguments.indices.contains(index + 1),
-           ["fresh", "resume"].contains(arguments[index + 1]),
-           let defaults = UserDefaults(suiteName: "io.worldniche.app.intro-ui-fixture") {
+        if let index = arguments.firstIndex(of: "-worldniche-intro-fixture"), arguments.indices.contains(index + 1) {
             let mode = arguments[index + 1]
-            progress = IntroProgress(defaults: defaults)
-            progress.ignoresExistingActivity = true
-            progress.resetsCompletionOnFirstAppearance = mode != "resume"
+            let suite = "io.worldniche.app.intro-ui-fixture"
+            if let fixture = UserDefaults(suiteName: suite) {
+                if mode == "fresh" || mode == "upgrade" { fixture.removePersistentDomain(forName: suite) }
+                if mode == "upgrade" { fixture.set(true, forKey: "niche.introCompleted.v1") }
+                progress = IntroProgress(defaults: fixture)
+                progress.ignoresExistingActivity = mode == "fresh" || mode == "resume"
+            }
         }
         progress.skipsPresentation = arguments.contains("-worldniche-skip-intro")
         #endif

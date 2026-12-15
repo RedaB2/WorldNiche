@@ -12,6 +12,14 @@ The production ledger has all 18 migrations through `20261213000100`. The existi
 
 After logging a trip, try **Explore → Where next? → Allow**. Picks automatically combine saved travel style, visits and Journal rankings. With an empty Passport, try **Travel style → Personalize → Allow** instead. The globe spins automatically after permission. Changing a ranking updates the next spin quietly. Deploy the [compatible Where next Edge update](where-next.md#before-any-authorized-activation) before distributing a build that sends the full ranking. Until then the shared collection remains available.
 
+### Updating from 1.x
+
+Install over the existing app. If asked, use the same Apple Account. A validated session opens its own workspace. An earlier guest journal requires confirmation on the original device. The bookmark in Explore opens Saved, Notes and Explored. A reading is never counted as a visit.
+
+The 2.0 welcome runs once per account on each device after any guest import decision. It recognizes restored sessions, existing profiles and journal activity, including earlier 2.0 testers. New sign-ins without prior activity get the original intro. A quiz or invitation can interrupt either flow. Finishing or skipping saves the choice. Profile → Settings → Take the tour replays the standard guide.
+
+For an in-place simulator check, start the tagged 1.1.1 Debug build with `-worldniche-social-fixture marketing` on a fresh simulator. Open Journal and check the Brazil note. Install 2.0 over it and launch with `-worldniche-social-fixture resume`, without intro flags. Both builds simulate the same account. Check the welcome shows ten saved countries, review reminders, take the tour and check Passport starts empty. Relaunch with the same arguments and open Explore’s bookmark to verify the note. Real Apple restoration still needs a consenting test account.
+
 ## Earlier releases
 
 **1.1 (16) is submitted for automatic release after approval.** Apple returned **Waiting for Review** on November 24 at 8:08 p.m. Pacific. The daily quiz, reminder worker and scheduler are live on the production backend. [Submission record](app-store-readiness.md#november-24-2026-submission) · [Release source](https://github.com/RedaB2/WorldNiche/releases/tag/v1.1.0)

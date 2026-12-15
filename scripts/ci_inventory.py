@@ -139,9 +139,13 @@ def inventory(root: Path) -> dict[str, set[str]]:
             "testAccountControlsAvailableBeforeProfileSetup")
         add("IntroUITests", "onboarding",
             "testSkipIntroAfterSignInStaysDismissed",
-            "testIntroExplainsDiscoveryWithoutRequiringAProfile")
+            "testIntroExplainsDiscoveryWithoutRequiringAProfile",
+            "testUpgradeTourReviewsRemindersAndEndsInPassportOnce",
+            "testQuizNotificationDefersUpgradeAndPassportShortcut")
         add("IntroUITests", "local",
             "testWelcomeAndGuidedTour",
+            "testUpgradeLargeTextSkipStaysDismissed",
+            "testReturningAppleProfileResumesInterruptedTour",
             "testIntroOpensOptionalProfileWithoutReauthentication",
             "testIntroLargeTextKeepsSkipAndExploreReachable")
         add("IntroInteractionUITests", "local",
