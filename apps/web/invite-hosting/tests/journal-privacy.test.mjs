@@ -23,7 +23,8 @@ test('2.0 separates account sync, photo confirmation and each sharing choice', (
   assert.match(privacy, /Repeat visits, dates, cities, ratings, photos, notes, bookmarks and reading history stay private/);
   assert.match(privacy, /Removing or blocking a friend ends access for both/);
   assert.match(privacy, /Older connections<\/strong> keep their existing choices/);
-  assert.match(privacy, /Older invitations and older app versions keep individual stamp sharing/);
+  assert.match(privacy, /older invitation or accepting in 1\.1\.1 doesn’t turn on automatic Passport sharing/);
+  assert.match(privacy, /Public Passport links are disabled/);
   assert.match(privacy, /Anyone with a Passport link.*up to seven days/);
   assert.match(privacy, /Manage Passport links.*revoke a link/);
   assert.match(privacy, /may keep copies or cached previews/);
@@ -47,4 +48,30 @@ test('general OpenAI discovery and consent for personal picks are distinct', () 
   assert.match(section, /Turn off personal picks for my account/);
   assert.match(section, /Online picks clear when the change syncs/);
   assert.doesNotMatch(privacy, /is used only to moderate/);
+});
+
+test('the two OpenAI choices and on-device suggestions have distinct controls', () => {
+  assert.match(privacy, /Automatic profile checks.*Check my profile before sharing.*1\.1\.1/);
+  assert.match(privacy, /AI partner &amp; data.*Not now/);
+  assert.match(privacy, /Changes can trigger a refresh without another spin/);
+  assert.match(privacy, /Check in background.*Always access/);
+  assert.match(privacy, /never saves or sends coordinates.*Lock Screen/);
+  assert.match(privacy, /six suggestions expire seven days.*switching accounts clears/);
+  assert.match(privacy, /Saving a card.*permission to add the finished image/);
+  assert.match(privacy, /PostHog.*usage and crash reporting disabled/);
+});
+
+test('older and new clients distinguish reading privacy, quiz sharing and Passport access', async () => {
+  const support = await readFile(new URL('../../landing-site/support.html', import.meta.url), 'utf8');
+  for (const page of [privacy, support]) {
+    assert.match(page, /guest in 1\.1\.1/);
+    assert.match(page, /Share explored countries with friends.*service no longer/);
+    assert.match(page, /even with quiz sharing off/);
+  }
+  const community = await readFile(new URL('../../landing-site/community.html', import.meta.url), 'utf8');
+  assert.match(community, /Report review.*Block traveler.*removes any friendship/);
+  const deletion = await readFile(new URL('../../landing-site/delete-account.html', import.meta.url), 'utf8');
+  assert.match(deletion, /Finish deleting account and data/);
+  assert.match(deletion, /unsynced edits.*imported journal backup/);
+  assert.match(deletion, /export includes travel entries.*leaves out the images/);
 });
