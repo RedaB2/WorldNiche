@@ -1,5 +1,9 @@
 # App Store media
 
+## Version 2.0
+
+The [English (U.S.) screenshot collection](2.0/README.md) opens with Passport on iPhone, unfolded iPhone Duo and iPad. The [2.0 manifest](2.0/manifest.json) records each device’s display order and file checksums.
+
 ## Version 1.1
 
 The regular iPhone and unfolded Duo listings open with Discover, the daily capitals quiz and the friends leaderboard. These six posters use fresh English (U.S.) captures from 1.1 (16) with the app’s synthetic quiz fixture. The Duo captures show its active inner display at 2853 × 2007.
