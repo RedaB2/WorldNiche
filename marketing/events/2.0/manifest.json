@@ -1,0 +1,18 @@
+{
+  "assets": [
+    {
+      "placement": "Event Card",
+      "file": "card.png",
+      "width": 2560,
+      "height": 1440,
+      "sha256": "2099a7dae84801ec8d16af73cd408de3d2d7ba12dc6f733d3ece41541fbfc3fe"
+    },
+    {
+      "placement": "Event Details Page",
+      "file": "detail.png",
+      "width": 1440,
+      "height": 2560,
+      "sha256": "9a25355e3d3a232dffae240923c106c426dd92b4166e3a8d8f6774cecc97be6d"
+    }
+  ]
+}
