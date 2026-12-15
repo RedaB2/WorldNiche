@@ -58,7 +58,7 @@ final class TravelUITests: XCTestCase {
 
     @MainActor func testPassportEventPreservesVisitDraft() {
         let app = launch()
-        let event = URL(string: "worldniche://event/passport")!
+        let event = URL(string: "worldniche-event://passport")!
         tap(app.buttons["Journal"].firstMatch)
         tap(app.buttons["editVisit_JP"])
         let place = app.textFields["visitCity"]

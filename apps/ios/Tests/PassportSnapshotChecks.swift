@@ -5,17 +5,16 @@ import Foundation
         let token = String(repeating: "9a", count: 32)
         let base = "https://worldniche.app/p/"
         let url = base + token
-        let event = "worldniche://event/passport"
+        let event = "worldniche-event://passport"
         guard case .passportEvent = AppLink(URL(string: event)!),
               case .sharedPassport(let shared) = AppLink(URL(string: url)!), shared.token == token,
               case .invitation = AppLink(URL(string: "worldniche://invite/" + token)!),
               case .invitation = AppLink(URL(string: "https://worldniche.app/invite/" + token)!)
         else { preconditionFailure("Passport event, shared Passport and invitation routes must stay distinct") }
         for bad in [event + "/", event + "?", event + "#", event + "?invite=" + token, event + "#details",
-                    event + "/" + token, event + ";x", "worldniche://event", "worldniche://event/Passport",
-                    "worldniche://Event/passport", "WORLDNICHE://event/passport", "worldniche://event//passport",
-                    "worldniche://event/%70assport", "worldniche://%65vent/passport", "worldniche://event:80/passport",
-                    "worldniche://user@event/passport", "worldniche://event/../passport", "worldniche:///event/passport",
+                    event + "/" + token, event + ";x", "worldniche-event://Passport", "WORLDNICHE-EVENT://passport",
+                    "worldniche-event://%70assport", "worldniche-event://passport:80", "worldniche-event://user@passport",
+                    "worldniche-event:///passport", "worldniche-event://passport/../passport", "worldniche://event/passport",
                     "https://worldniche.app/event/passport", "https://event/passport", "worldniche://passport"] {
             precondition(AppLink(URL(string: bad)!) == nil, "Unexpected route for \(bad)")
         }

@@ -1,7 +1,7 @@
 import XCTest
 
 final class IntroUITests: XCTestCase {
-    private let passportEvent = URL(string: "worldniche://event/passport")!
+    private let passportEvent = URL(string: "worldniche-event://passport")!
 
     override func setUpWithError() throws { continueAfterFailure = false }
 
@@ -152,7 +152,7 @@ final class IntroUITests: XCTestCase {
         // XCUIApplication.open relaunches the app. Use system delivery to exercise the running tour.
         let warm = launchUpgrade(resume: true)
         XCTAssertTrue(warm.buttons["upgradeTour"].wait(for: \.isHittable, toEqual: true, timeout: 12))
-        XCUIDevice.shared.system.open(URL(string: "worldniche://event/passport?invite=invalid")!)
+        XCUIDevice.shared.system.open(URL(string: "worldniche-event://passport?invite=invalid")!)
         XCTAssertTrue(warm.buttons["upgradeTour"].isHittable)
         XCTAssertFalse(warm.navigationBars["Friend invitation"].exists)
         warm.buttons["upgradeTour"].tap()

@@ -143,7 +143,7 @@ final class AccountGateUITests: XCTestCase {
     @MainActor func testPassportEventWaitsForSignInAndGuestDecision() {
         let app = launch("gate-guest", extra: ["-worldniche-intro-fixture", "upgrade"])
         assertLocked(app)
-        XCUIDevice.shared.system.open(URL(string: "worldniche://event/passport")!)
+        XCUIDevice.shared.system.open(URL(string: "worldniche-event://passport")!)
         assertLocked(app)
         signIn(app)
         XCTAssertTrue(app.buttons["guestImport"].waitForExistence(timeout: 10))

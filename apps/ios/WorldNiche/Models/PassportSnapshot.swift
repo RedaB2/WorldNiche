@@ -51,7 +51,7 @@ enum AppLink {
     case passportEvent, sharedPassport(PassportRoute), invitation
 
     init?(_ url: URL) {
-        if url.absoluteString == "worldniche://event/passport" {
+        if url.absoluteString == "worldniche-event://passport" {
             self = .passportEvent
         } else if let route = PassportRoute(url) {
             self = .sharedPassport(route)
