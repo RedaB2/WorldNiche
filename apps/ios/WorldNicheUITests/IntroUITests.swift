@@ -1,6 +1,8 @@
 import XCTest
 
 final class IntroUITests: XCTestCase {
+    private let passportEvent = URL(string: "worldniche://event/passport")!
+
     override func setUpWithError() throws { continueAfterFailure = false }
 
     @MainActor
@@ -141,6 +143,52 @@ final class IntroUITests: XCTestCase {
     }
 
     @MainActor
+    func testColdPassportEventDefersUpgradeAndWarmLinkInterruptsTour() {
+        let cold = launchUpgrade(url: passportEvent)
+        XCTAssertTrue(cold.buttons["passportLogVisit"].waitForExistence(timeout: 15))
+        XCTAssertEqual(cold.staticTexts["passportVisits"].label, "0")
+        cold.terminate()
+
+        // XCUIApplication.open relaunches the app. Use system delivery to exercise the running tour.
+        let warm = launchUpgrade(resume: true)
+        XCTAssertTrue(warm.buttons["upgradeTour"].wait(for: \.isHittable, toEqual: true, timeout: 12))
+        XCUIDevice.shared.system.open(URL(string: "worldniche://event/passport?invite=invalid")!)
+        XCTAssertTrue(warm.buttons["upgradeTour"].isHittable)
+        XCTAssertFalse(warm.navigationBars["Friend invitation"].exists)
+        warm.buttons["upgradeTour"].tap()
+        XCTAssertTrue(warm.buttons["tourSkip"].waitForExistence(timeout: 8))
+        XCUIDevice.shared.system.open(passportEvent)
+        XCTAssertTrue(warm.buttons["passportLogVisit"].wait(for: \.isHittable, toEqual: true, timeout: 8))
+        XCTAssertFalse(warm.buttons["tourSkip"].exists)
+        warm.terminate()
+
+        let next = launchUpgrade(resume: true)
+        XCTAssertTrue(next.buttons["upgradeSkip"].wait(for: \.isHittable, toEqual: true, timeout: 12))
+        next.buttons["upgradeSkip"].tap()
+        assertDiscovery(next)
+        XCUIDevice.shared.system.open(passportEvent)
+        XCTAssertTrue(next.buttons["passportLogVisit"].waitForExistence(timeout: 8))
+        next.terminate()
+        assertDiscovery(launchUpgrade(resume: true))
+    }
+
+    @MainActor
+    func testPassportEventYieldsToQuizAndInvitation() {
+        let quiz = launchUpgrade(account: "quiz", extra: ["-worldniche-test-notification"], url: passportEvent)
+        XCTAssertTrue(quiz.staticTexts["quizQuestion"].waitForExistence(timeout: 15))
+        XCUIDevice.shared.system.open(passportEvent)
+        quiz.navigationBars["Daily country quiz"].buttons["Close"].tap()
+        assertDiscovery(quiz)
+        quiz.terminate()
+
+        let invite = launchUpgrade(account: "signup", extra: ["-worldniche-test-invite"], url: passportEvent)
+        XCTAssertTrue(invite.buttons["finishProfileForInvitation"].waitForExistence(timeout: 15))
+        XCUIDevice.shared.system.open(passportEvent)
+        invite.navigationBars["Friend invitation"].buttons["Close"].tap()
+        assertDiscovery(invite)
+    }
+
+    @MainActor
     func testWelcomeAndGuidedTour() {
         let app = XCUIApplication()
         app.launchArguments = ["-worldniche-social-fixture", "gate", "-worldniche-intro-fixture", "fresh",
@@ -204,11 +252,17 @@ final class IntroUITests: XCTestCase {
     }
 
     @MainActor
-    private func launchUpgrade(account: String = "existing-private", resume: Bool = false, extra: [String] = []) -> XCUIApplication {
+    private func launchUpgrade(account: String = "existing-private", resume: Bool = false,
+                               extra: [String] = [], url: URL? = nil) -> XCUIApplication {
         let app = XCUIApplication()
         app.launchArguments = ["-worldniche-social-fixture", account, "-worldniche-reading-fixture", "ready",
                                "-worldniche-intro-fixture", resume ? "upgrade-resume" : "upgrade"] + extra
-        app.launch()
+        if let url {
+            app.terminate()
+            app.open(url)
+        } else {
+            app.launch()
+        }
         if ProcessInfo.processInfo.environment["WORLDNICHE_UI_TEST_DISPLAY_ID"] == "3" {
             XCTAssertGreaterThan(min(app.frame.width, app.frame.height), 600, "Use the unfolded Duo")
         }

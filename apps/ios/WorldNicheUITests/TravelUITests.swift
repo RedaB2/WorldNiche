@@ -56,6 +56,23 @@ final class TravelUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Your changes are saved on this device. Try syncing again when connected."].waitForExistence(timeout: 6))
     }
 
+    @MainActor func testPassportEventPreservesVisitDraft() {
+        let app = launch()
+        let event = URL(string: "worldniche://event/passport")!
+        tap(app.buttons["Journal"].firstMatch)
+        tap(app.buttons["editVisit_JP"])
+        let place = app.textFields["visitCity"]
+        tap(place)
+        place.typeText(" Station")
+        XCUIDevice.shared.system.open(event)
+        XCTAssertEqual(place.value as? String, "Kyoto Station")
+        tap(app.buttons["cancelVisit"])
+        XCTAssertTrue(visit("JP", containing: "Kyoto", in: app).wait(for: \.isHittable, toEqual: true, timeout: 8))
+        XCUIDevice.shared.system.open(event)
+        XCTAssertTrue(app.staticTexts["passportVisits"].wait(for: \.label, toEqual: "7", timeout: 8))
+        XCTAssertEqual(app.staticTexts["passportCountries"].label, "6")
+    }
+
     @MainActor func testPassportCountsRepeatVisitsAndUnknownDates() {
         let app = launch()
         tap(app.buttons["Passport"].firstMatch)

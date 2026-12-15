@@ -65,9 +65,10 @@ final class WelcomeTour {
         stop = nil
     }
 
-    func interrupt() {
+    func interrupt(destination: RootTab = .discover) {
         isUpgrade = false
-        skip()
+        self.destination = destination
+        stop = nil
     }
 
     func advance() {
