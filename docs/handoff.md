@@ -4,7 +4,7 @@
 
 ## World Niche 2.0
 
-**2.0 (24)** is the release candidate after internal TestFlight build 23. It includes the [upgrade welcome](https://github.com/RedaB2/WorldNiche/pull/52). The immutable `v2.0.0` tag identifies build 20. The [App Store](https://apps.apple.com/app/id6824807927) still offers [1.1.1 (19)](https://github.com/RedaB2/WorldNiche/releases/tag/v1.1.1). A 2.0 draft is set to manual release.
+**2.0 (24)** is in [internal TestFlight](testflight.md) for Release Checks. It includes the [upgrade welcome](https://github.com/RedaB2/WorldNiche/pull/52). The immutable `v2.0.0` tag identifies build 20. The [App Store](https://apps.apple.com/app/id6824807927) still offers [1.1.1 (19)](https://github.com/RedaB2/WorldNiche/releases/tag/v1.1.1). The [2.0 draft](app-store-readiness.md) has build 24 attached for manual release.
 
 Sign in with Apple, then log two countries in Passport and rank them in Journal. Use test entries only. Pending edits stay on the device and can sync later. Analytics collection stays off.
 
@@ -40,7 +40,7 @@ Production includes the invitation metadata RPC. The website uses Vercel runtime
 | Landing page, demos, friends animation, public policies | `apps/web/landing-site/` |
 | Friend link fallback and Universal Link routing | `apps/web/invite-site/`, `apps/web/invite-hosting/` |
 | Accounts, friendship access, journal sync, moderation | `backend/supabase/` |
-| App Store screenshots and preview | `marketing/app-store/1.1/manifest.json` |
+| App Store screenshots and preview | `marketing/app-store/2.0/manifest.json` |
 | App Store title, description, keywords and URLs | `metadata/app-info/`, `metadata/version/` |
 | Logo and onboarding portraits | `apps/ios/WorldNiche/Assets.xcassets/`; website copies in `apps/web/landing-site/assets/` |
 | Deployments, service IDs and current release | `docs/deployment.md`, `ops/` |
@@ -66,7 +66,7 @@ Production includes the invitation metadata RPC. The website uses Vercel runtime
 
 The owner verified the private reviewer invite, five countries and duplicate prevention on TestFlight build 7, then completed Apple account deletion. Backend erasure and removal from Apple settings were confirmed. Build 8 changes the shared account-entry button, with 14 focused scenarios passing on each phone and Duo. Daily retention is installed and verified. Details are in [App Store readiness](app-store-readiness.md).
 
-The private reviewer invitation for 1.1 expires **December 25, 2026 at 04:05 UTC**. Its token and reviewer contact information belong in App Store Connect and private release evidence.
+The private friendship invitation carried over for 2.0 expires **December 25, 2026 at 04:05 UTC**. Its token and reviewer contact information belong in App Store Connect and private release evidence.
 
 The owner monitors `boutayeb.reda@icloud.com` and the private moderation queue. Keep the backend and public support/privacy pages available during review.
 

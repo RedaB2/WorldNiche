@@ -1,0 +1,231 @@
+{
+  "version": "2.0",
+  "capturedOn": "2026-12-15",
+  "locale": "en-US",
+  "assets": [
+    {
+      "file": "2.0/en-US/iphone/screenshots/01-passport.png",
+      "displayType": "APP_IPHONE_67",
+      "order": 1,
+      "width": 1320,
+      "height": 2868,
+      "sha256": "f800c5323420269ca6784dc7e14445083e0cae7a2c105f31d63c0f42a589887a",
+      "sourceSha256": "1fa103829075f9c1305e385be2a7395aae6c050df7dd63621eeb02947426c732"
+    },
+    {
+      "file": "2.0/en-US/iphone/screenshots/02-journal.png",
+      "displayType": "APP_IPHONE_67",
+      "order": 2,
+      "width": 1320,
+      "height": 2868,
+      "sha256": "82acd5dce39fc835fd4c15d2450edc4686116542443f46723acebdce46797ba8",
+      "sourceSha256": "55fe480489eaf64490f33d9213c2c61a92b8a78bae7741bc9dd0744230a432fc"
+    },
+    {
+      "file": "2.0/en-US/iphone/screenshots/03-explore.png",
+      "displayType": "APP_IPHONE_67",
+      "order": 3,
+      "width": 1320,
+      "height": 2868,
+      "sha256": "a03dfd622af21d8d32c4a01417899f392575956e981d2da1689365375e17119f",
+      "sourceSha256": "ecaf914fcc3b952dfb3e61b33a154b076dd02b38518c4c22e04d09696237d06d"
+    },
+    {
+      "file": "2.0/en-US/iphone/screenshots/04-rank.png",
+      "displayType": "APP_IPHONE_67",
+      "order": 4,
+      "width": 1320,
+      "height": 2868,
+      "sha256": "ff57795e4417295f087cb91267551045ad99e02ca754a98f163d19717913b96a",
+      "sourceSha256": "df9df8c3a797b303c7e72ac1438fb9a205f712ba58abd831e69e7ab7851b5ea2"
+    },
+    {
+      "file": "2.0/en-US/iphone/screenshots/05-picks.png",
+      "displayType": "APP_IPHONE_67",
+      "order": 5,
+      "width": 1320,
+      "height": 2868,
+      "sha256": "4c92918246762fdf30b2b7405bc00e0a695e98fd313201424d3792a95dc781a1",
+      "sourceSha256": "f528a286a61d07c83dd421056b56eca18622beb2648ab3ee8a42147d896bb4b3"
+    },
+    {
+      "file": "2.0/en-US/iphone/screenshots/06-postcard.png",
+      "displayType": "APP_IPHONE_67",
+      "order": 6,
+      "width": 1320,
+      "height": 2868,
+      "sha256": "7e4f363da4d472daeb9675e01160cbb8cfab3ecdb9a98d43723c4a191c86229c",
+      "sourceSha256": "0e00a0ac891d4d6a74e2590bdca3043794f153f9cb6d0475a213eed3c530a30c"
+    },
+    {
+      "file": "2.0/en-US/iphone/screenshots/07-friends.png",
+      "displayType": "APP_IPHONE_67",
+      "order": 7,
+      "width": 1320,
+      "height": 2868,
+      "sha256": "0e798c95f5592273dc8082eb496068b7068dc4678ebe1e3154c21b180c75f21b",
+      "sourceSha256": "a5c4cb28edfe29d0cea866957c11ab7356a7f39214d8beda931596af95582cf2"
+    },
+    {
+      "file": "2.0/en-US/iphone/screenshots/08-quiz.png",
+      "displayType": "APP_IPHONE_67",
+      "order": 8,
+      "width": 1320,
+      "height": 2868,
+      "sha256": "410140012bfa93b20ae68d672abd6aae175c532faaf0faa3d15828e18e75714e",
+      "sourceSha256": "822a1fe0127b1e4ed0710e4e6ed312c6da0942e66fc4274cd7ac780687e33daa"
+    },
+    {
+      "file": "2.0/en-US/duo/screenshots/01-passport.png",
+      "displayType": "APP_IPHONE_DUO",
+      "order": 1,
+      "width": 2034,
+      "height": 1398,
+      "sha256": "01b2635fc83f5c0ee0ea796c124790f439263dc4a8d4b23ca40567a5806bd7d3",
+      "sourceSha256": "81381c0cb5bd692e9663a2dc9aa8eba3356995924dfd9d9106f3e78a804437fb"
+    },
+    {
+      "file": "2.0/en-US/duo/screenshots/02-journal.png",
+      "displayType": "APP_IPHONE_DUO",
+      "order": 2,
+      "width": 2034,
+      "height": 1398,
+      "sha256": "91484ecdd36aafffc1954da6de59942c1c259650a75a6beb9732684c77c9b3b2",
+      "sourceSha256": "3f55bdf5ec909d92fbc31ad2117ea8d5c3dcd788920561d86c508c0eced1d1a5"
+    },
+    {
+      "file": "2.0/en-US/duo/screenshots/03-explore.png",
+      "displayType": "APP_IPHONE_DUO",
+      "order": 3,
+      "width": 2034,
+      "height": 1398,
+      "sha256": "310d19fa5f7fa4b717fad9a2f7d8bf73a8357cfeef135710bfd298cd06e59ed5",
+      "sourceSha256": "dfe1b750545edd893335eef7783660a1773108d4c5299b4ead52243aa2db28be"
+    },
+    {
+      "file": "2.0/en-US/duo/screenshots/04-rank.png",
+      "displayType": "APP_IPHONE_DUO",
+      "order": 4,
+      "width": 2034,
+      "height": 1398,
+      "sha256": "1d6a102bda5e22763fcf8523a983a12f65e8c43fe6ccde56d7d25d1b2e4001dc",
+      "sourceSha256": "d41274a167751ed63b73d38e2e3912890dac114f995b517dc53547583a1ef15d"
+    },
+    {
+      "file": "2.0/en-US/duo/screenshots/05-picks.png",
+      "displayType": "APP_IPHONE_DUO",
+      "order": 5,
+      "width": 2034,
+      "height": 1398,
+      "sha256": "ea0a5d8cc58902ee9da01f85d77cb4fc4d8e9b2a5a0f0885ba495495043a70ec",
+      "sourceSha256": "45ff0e0b701e85eb3b35f47238e1354a0f9e5bb9cfb98407bcd0f2af6233abab"
+    },
+    {
+      "file": "2.0/en-US/duo/screenshots/06-postcard.png",
+      "displayType": "APP_IPHONE_DUO",
+      "order": 6,
+      "width": 2034,
+      "height": 1398,
+      "sha256": "a2685ed1b94dc6cb7796f4f14136eb306584615b1b5dd4fd2c6120ddc615feb5",
+      "sourceSha256": "412bf5cede4576bf5bc3a88defbd3666999b4ca62f39cf96d95e25ecd7569136"
+    },
+    {
+      "file": "2.0/en-US/duo/screenshots/07-friends.png",
+      "displayType": "APP_IPHONE_DUO",
+      "order": 7,
+      "width": 2034,
+      "height": 1398,
+      "sha256": "845671682fd6174584bd37fef9b6eb53421b4dc6b5164ba7ec9c7f967c13b3f0",
+      "sourceSha256": "b18224faec8dde0a3c12ab7838e201fca4933291e0a4db8720b9db6710586bd7"
+    },
+    {
+      "file": "2.0/en-US/duo/screenshots/08-quiz.png",
+      "displayType": "APP_IPHONE_DUO",
+      "order": 8,
+      "width": 2034,
+      "height": 1398,
+      "sha256": "fd70fc773d6c859de9c4bd42307ab224b129847796baccaca68f293a0da0527c",
+      "sourceSha256": "5c1d35bbfbfbedbe0f0e94b321147ecdccea056c9b49bdcfdebf1a1ea78f8e46"
+    },
+    {
+      "file": "2.0/en-US/ipad/screenshots/01-passport.png",
+      "displayType": "APP_IPAD_PRO_3GEN_129",
+      "order": 1,
+      "width": 2064,
+      "height": 2752,
+      "sha256": "f68e79abac9140fe727b47f90f07870fb6e61b1d82cd90f45220ebfefd06294e",
+      "sourceSha256": "1eece1551300e6a2186e928dca9e6ac92998d43e0536b02934e3a6787435e6f9"
+    },
+    {
+      "file": "2.0/en-US/ipad/screenshots/02-journal.png",
+      "displayType": "APP_IPAD_PRO_3GEN_129",
+      "order": 2,
+      "width": 2064,
+      "height": 2752,
+      "sha256": "acbb72e0dffe4f6fea7ddc6c230d3cd9c6013a71a1606a7a0df73fbfd578b268",
+      "sourceSha256": "9d0a8b03dba17ad88b5e19d3bedd1bdd914f0087cae88ec47255c126984e74cb"
+    },
+    {
+      "file": "2.0/en-US/ipad/screenshots/03-explore.png",
+      "displayType": "APP_IPAD_PRO_3GEN_129",
+      "order": 3,
+      "width": 2064,
+      "height": 2752,
+      "sha256": "00d60c04b90eeb19bff7e6a16cc2b4dc364ad8a4486bdb187bfe7f0b1a5a472a",
+      "sourceSha256": "a934836ba63f7ba68df7dfc0266abb626329ad4c763f4f2701717a55d3ce981a"
+    },
+    {
+      "file": "2.0/en-US/ipad/screenshots/04-rank.png",
+      "displayType": "APP_IPAD_PRO_3GEN_129",
+      "order": 4,
+      "width": 2064,
+      "height": 2752,
+      "sha256": "fd5ac51220a550e60de013b01c13593ee8ad317e927d5c95b56bc7128fa102ce",
+      "sourceSha256": "58d43ecf381f3921e4d4716c9f00a76a8c08b70efc20437d537bf06bb2a4985d"
+    },
+    {
+      "file": "2.0/en-US/ipad/screenshots/05-picks.png",
+      "displayType": "APP_IPAD_PRO_3GEN_129",
+      "order": 5,
+      "width": 2064,
+      "height": 2752,
+      "sha256": "8359a702ad605dd14b73263250106818aca3562b9171d5c399b2a94f8b68c220",
+      "sourceSha256": "b5308f8b4bbcfa61cd66121d74511e38bfaf863ab5f928ce02d489ccdcac6c62"
+    },
+    {
+      "file": "2.0/en-US/ipad/screenshots/06-postcard.png",
+      "displayType": "APP_IPAD_PRO_3GEN_129",
+      "order": 6,
+      "width": 2064,
+      "height": 2752,
+      "sha256": "745466b00cd516f6726c2a69f223a97c1faaeeee32ab75a22ff9238c0b2e74bd",
+      "sourceSha256": "e798828105feb6e583dbb194959a4fad84863553540c70728805c0c7bb512485"
+    },
+    {
+      "file": "2.0/en-US/ipad/screenshots/07-friends.png",
+      "displayType": "APP_IPAD_PRO_3GEN_129",
+      "order": 7,
+      "width": 2064,
+      "height": 2752,
+      "sha256": "0e1740a04c02b03504e32c98eeddb6d07c0fbf86e5fc4bb0f65ccfa909d4b2d7",
+      "sourceSha256": "f512628785c7064ac777356159c7c149aadcf107e9f1769fc9063646876d0865"
+    },
+    {
+      "file": "2.0/en-US/ipad/screenshots/08-quiz.png",
+      "displayType": "APP_IPAD_PRO_3GEN_129",
+      "order": 8,
+      "width": 2064,
+      "height": 2752,
+      "sha256": "9613c5d229f7b75464d8ff050a1e150d3656d3c484eb800a49dd5b22cb62484e",
+      "sourceSha256": "96b0e4e7f3c0962406684f060b68abb5ba66da598de8b883a9ce733a49c75e3d"
+    },
+    {
+      "file": "2.0/preview/01-passport-journal.mp4",
+      "width": 886,
+      "height": 1920,
+      "durationSeconds": 24,
+      "sha256": "1704136dc72284f619cb129d8be76969e3dc284551eaa74d882db1d9598805ca",
+      "posterTime": "00:00:01:00"
+    }
+  ]
+}
