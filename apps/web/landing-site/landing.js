@@ -6,7 +6,7 @@
   const fallback = document.getElementById('video-fallback');
   const download = document.getElementById('video-download');
   const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
-  const hand = document.getElementById('handheld');
+  const film = document.getElementById('film');
   const stage = document.getElementById('preview');
   const devices = [
     { key: 'iphone', name: 'iPhone', video: document.getElementById('app-video') },
@@ -28,7 +28,7 @@
   document.getElementById('year').textContent = String(new Date().getFullYear());
 
   function isVisible(device) {
-    return device === active && inView && !document.hidden;
+    return device === active && film.open && inView && !document.hidden;
   }
 
   function mayPlay(device) {
@@ -38,9 +38,8 @@
 
   function updateControl() {
     const playing = !active.video.paused || active.pendingPlay;
-    label.textContent = `${playing ? 'Pause' : 'Play'} the preview`;
+    label.textContent = `${playing ? 'Pause' : 'Play'} the ${active.name} preview`;
     icon.textContent = playing ? 'Ⅱ' : '▶';
-    control.setAttribute('aria-label', `${playing ? 'Pause' : 'Play'} the ${active.name} preview`);
     control.setAttribute('aria-controls', active.video.id);
     control.hidden = active.failed;
     fallback.hidden = !active.failed;
@@ -134,6 +133,23 @@
   });
 
   document.getElementById('device-selector').hidden = false;
+  if (typeof film.showModal === 'function') {
+    for (const link of document.querySelectorAll('.watch')) {
+      const device = devices.find(item => item.key === link.dataset.device);
+      link.setAttribute('aria-haspopup', 'dialog');
+      link.addEventListener('click', event => {
+        if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+        event.preventDefault();
+        film.showModal();
+        if (device === active) reconcilePlayback();
+        else select(device);
+      });
+    }
+  }
+  film.addEventListener('close', () => {
+    for (const device of devices) device.motionPermission = false;
+    reconcilePlayback();
+  });
   if (typeof IntersectionObserver === 'function') {
     const observer = new IntersectionObserver(([entry]) => {
       inView = entry.isIntersecting && entry.intersectionRatio >= 0.25;
@@ -141,40 +157,12 @@
     }, { threshold: [0, 0.25] });
     observer.observe(stage);
   } else {
-    // Older browsers still have an explicit playback control.
     inView = true;
   }
   document.addEventListener('visibilitychange', reconcilePlayback);
   reducedMotion.addEventListener('change', () => {
-    // A newly enabled preference needs a new explicit playback choice.
     for (const device of devices) device.motionPermission = false;
     reconcilePlayback();
-    queuePosition();
   });
   updateControl();
-
-  // Keep the whole hand and real screen together during the perspective turn.
-  let queuedFrame = false;
-  function positionHand() {
-    queuedFrame = false;
-    if (reducedMotion.matches) {
-      hand.style.transform = 'none';
-      return;
-    }
-    const bounds = stage.getBoundingClientRect();
-    const progress = Math.max(0, Math.min(1, (window.innerHeight - bounds.top) / (window.innerHeight + bounds.height * 0.35)));
-    const rise = 110 * (1 - progress) - 25 * progress;
-    const turn = -10 + progress * 16;
-    const lean = -3 + progress * 5;
-    hand.style.transform = `translate3d(0, ${rise.toFixed(2)}px, 0) rotateY(${turn.toFixed(2)}deg) rotateZ(${lean.toFixed(2)}deg)`;
-  }
-  function queuePosition() {
-    if (!queuedFrame) {
-      queuedFrame = true;
-      window.requestAnimationFrame(positionHand);
-    }
-  }
-  window.addEventListener('scroll', queuePosition, { passive: true });
-  window.addEventListener('resize', queuePosition, { passive: true });
-  positionHand();
 })();

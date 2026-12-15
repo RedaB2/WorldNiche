@@ -1,31 +1,28 @@
 # WorldNiche landing page
 
-Buildless HTML, CSS, and JavaScript. Serve `index.html` at `/` and this directory's static contents at `/landing/`. Invite routes keep their existing HTML and assets.
+Serve `index.html` at `/` and the static site at `/landing/`. The invitation router and Apple association document have separate routes. See [deployment](../../../docs/deployment.md) for the package and checks.
 
-## App media contract
+## Passport preview
 
-- `/landing/assets/app-demo.mp4`: real, silent, portrait app recording (recommended H.264, fast-start MP4, 1206:2622 aspect ratio).
-- `/landing/assets/app-poster.jpg`: matching actual screenshot, same aspect ratio, no account details.
-- `/landing/assets/duo-demo.mp4`: a real, silent recording of WorldNiche on the horizontally unfolded iPhone Duo inner display, using its 2853:2007 landscape aspect ratio. Never substitute a stretched conventional iPhone recording.
-- `/landing/assets/duo-poster.jpg`: matching Duo screenshot, without account details.
-- `/landing/assets/logo.png` and `logo-dark.png`: transparent masks tinted by CSS. The opaque `app-icon.png`, `apple-touch-icon.png`, and `favicon.png` are used for sharing and browser icons.
-- `/landing/assets/hand-phone.png`: original generated transparent hand/phone cutout, 1024×1536. The real video is registered to the blank screen using percentages in CSS. The entire composition rises and turns slightly with scroll; Reduce Motion removes the transform.
-- `/landing/assets/hand-duo.png`: a separate original generated transparent hand holding a horizontally unfolded Duo, on a 1024×1536 portrait canvas. CSS narrows this decorative frame by 5.65% to match the real inner display, with an independently aligned screen mask. The mask matches the recording's 960:676 ratio, so `object-fit: cover` fills it without black side bars, stretching the app or cropping its controls and source credits. The wider device scales to fit mobile screens. Keep the original iPhone mask and its two-pixel bleed unchanged when adjusting the Duo composite.
+While the App Store serves 1.1.1, the homepage and social card present the travel features as a preview. The hero links to a recording and the in-place [update guide](https://worldniche.app/support#update). The current app has a separate [App Store link](https://apps.apple.com/app/id6824807927) below the quiz. Preserve the original [Apple badge](https://developer.apple.com/app-store/marketing/guidelines/) with its 48px height and 12px clear space. The page uses no analytics or cookies.
 
-The preview starts on iPhone. An accessible button group switches to iPhone Duo and fetches that recording on its first selection. Each device remembers its own manual pause across scrolling, switching, and background tabs. Only the visible preview can play. Reduce Motion removes the scroll transform and requires an explicit play choice; turning it on live pauses autoplay. Failed media exposes native controls and a download link for the selected device. Without JavaScript, the iPhone keeps native controls and the Duo recording has a direct link.
+## Media inventory
 
-The page links to [WorldNiche on the App Store](https://apps.apple.com/app/id6824807927). The locally served `assets/download-on-the-app-store.svg` is Apple's unmodified [official download badge](https://developer.apple.com/assets/elements/badges/download-on-the-app-store.svg), displayed at 48px tall with 12px of clear space. Follow Apple's [badge guidelines](https://developer.apple.com/app-store/marketing/guidelines/) when changing its presentation. No signup, analytics, or cookies. Publish the Duo compatibility wording and preview only after the actual Duo recording is present and the app passes its Duo simulator checks.
+The screens and recordings come from the simulator build of `f4fe5aa` (PR #52). The capture used the Debug social fixtures and the ready reading fixture. The only fixture adjustments were synthetic visit dates, notes, rankings and the two credited CC0 photos already in the website media. Keep real accounts, invitations and local configuration out of captures. Keep originals and review evidence in ignored `outputs/`.
 
-The included 15-second 660×1434 H.264 video is an actual app screen recording. It moves from Morocco to the Medfouna local reading and then the Atlas. The expandable **Preview credits** footer links the Wikipedia text source and license. Preserve those credits when reusing this recording.
+| Assets under `assets/` | Source and use |
+| --- | --- |
+| `passport.webp`, `worldniche.jpg` | Passport replaces the Explore and quiz cover. The 1200 × 630 social card uses the same screen and coastal artwork. |
+| `log.webp`, `journal.webp`, `ranking.webp`, `postcard.webp` | Log visit, timeline, private ranking and photo postcard in the travel fixture. |
+| `discover.webp`, `country.webp` | Explore with Where next? and Morocco’s country guide. Source links are in the story and credits. |
+| `friends.webp` | Jun’s country stamps and totals from the passports fixture. No invitation is redeemed. |
+| `duo-passport.webp`, `duo-journal.webp`, `duo.webp` | Separate captures of the unfolded 2853 × 2007 inner display. |
+| `app-demo.mp4`, `duo-demo.mp4` | Separate, silent, fast-start H.264 simulator recordings at 660 × 1434 and 960 × 676. Log a visit, see the new stamp count, open Journal, rank countries and return to Explore. |
+| `app-poster.jpg`, `duo-poster.jpg` | First frames of the matching recordings. Both replace the earlier globe and culture demos. |
+| `friend-ari.webp`, `friend-sam.webp` | 256px copies of the original iOS onboarding portraits. The 12% downward placement fills the circles. |
+| `hand-phone.png`, `hand-duo.png` | Original illustrated 1024 × 1536 frames. Preserve the phone bleed and separate Duo screen mask. CSS scales only the decorative Duo frame horizontally to match the recording. |
+| `essaouira*.webp`, icons, logos, store badge | Existing coastal illustrations and brand assets. Invitation links still use the opaque app icon. |
 
-The Duo preview is a separate 29.53-second, 960×676 H.264 recording of the simulator's inner display in landscape. It shows the globe, Morocco's Mawazine reading, and the Atlas. The matching poster is an actual screenshot. Its source and license are included in **Preview credits** too.
+The invitation illustration plays once when visible, then offers replay. Reduce Motion keeps it connected. The movie dialog opens on the chosen device and loads the Duo recording only after selection. Closing it stops both players. Each device remembers manual pause. Reduce Motion requires an explicit play choice and enabling it during playback pauses both previews. On failure the selected video has native controls and a direct link. Without JavaScript, the movie links open the recordings directly and every travel chapter and Duo screen remains visible.
 
-The main page uses `/landing/` asset URLs to avoid colliding with invite styles and scripts. The existing invite worker/router is responsible for serving the landing page and these static assets. Do not replace invitation routing or the Apple association document.
-
-Run the playback and hosting tests with `npm --prefix apps/web test` from the repository root. Before publishing, check both video masks at 200% zoom, desktop and narrow mobile layouts, keyboard selection, playback failure, and Reduce Motion in the browser with the final recordings.
-
-The hosting build rejects a Duo preview until its frame, video, and poster are all imported and nonempty. Artifact validation also verifies the exact bytes, content types, and range responses of those three assets. Pages without a Duo reference keep the original media contract.
-
-## Friends illustration
-
-The friends section reuses the original `IntroAvatarA` and `IntroAvatarB` portraits from iOS onboarding. Keep their 12% downward placement inside each circle so the shoulders fill the lower edge. `friends.js` plays the invitation once when visible, then offers replay. Reduce Motion shows the completed connection. The animation and the existing phone previews have separate controllers.
+Run `bash scripts/check.sh web` and `npm --prefix apps/web run build:vercel`. Check phone and desktop sizes, landscape, keyboard and swipe navigation, 200% zoom, both appearances, playback failure and live motion changes. Verify controls stay visible in both video masks. The package checks exact asset bytes and video range requests.

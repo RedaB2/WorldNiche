@@ -80,8 +80,29 @@ body:not(.care-page) > .site-header { position: absolute; inset: 0 0 auto; paddi
 .intro { padding-bottom: clamp(62px, 8vw, 128px) }
 .intro h1 { font-size: clamp(5rem, 8.3vw, 9rem); line-height: .98; margin-left: -.035em }
 .intro h1 em { letter-spacing: -.063em }
-.intro > p { max-width: 21em; margin-top: clamp(20px, 2vw, 32px); font-size: clamp(1.125rem, 1.46vw, 1.5rem); letter-spacing: -.018em; line-height: 1.47 }
-.intro .store { display: flex; width: fit-content; margin: 20px 0 0 -12px }
+.intro > p:not(.eyebrow) { max-width: 21em; margin-top: clamp(20px, 2vw, 32px); font-size: clamp(1.125rem, 1.46vw, 1.5rem); letter-spacing: -.018em; line-height: 1.47 }
+.app-links { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 24px; margin-top: 28px }
+.watch {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: .75em;
+  min-height: 52px;
+  padding: 0 1.5em;
+  border-radius: 40px;
+  color: #fffdf6;
+  background: #183f34;
+  text-decoration: none;
+  font-size: 1rem;
+  font-weight: 600;
+}
+.watch span { font-size: .8em }
+.watch:hover { background: #275d4d }
+.duo .watch { margin-top: 48px; background: var(--ink); color: var(--paper) }
+.duo .watch:hover { text-decoration: underline }
+.update-guide { display: grid; align-content: center; min-height: 48px; font-size: .875rem; line-height: 1.5; text-decoration: none }
+.update-guide > span { font-weight: 600; text-decoration: underline; text-decoration-color: var(--accent) }
+.update-guide:hover > span { color: var(--accent) }
 .store { display: inline-flex; padding: 12px }
 .store img { height: 48px; width: auto }
 .device {
@@ -98,9 +119,10 @@ body:not(.care-page) > .site-header { position: absolute; inset: 0 0 auto; paddi
 .device::after { content: ""; position: absolute; width: 27%; height: 3.2%; left: 36.5%; top: calc(8px + 1.1%); border-radius: 99px; background: #080908 }
 @media (max-width: 1050px) {
   .section-width { width: 89% }
+  body:not(.care-page) > .site-header { padding-right: 12% }
   .intro h1 { font-size: 9vw }
   .cover { grid-template-columns: 51% 31% }
-  .intro > p { max-width: 19em }
+  .intro > p:not(.eyebrow) { max-width: 19em }
   .site-footer { flex-wrap: wrap; gap: 12px }
 }
 @media (max-width: 780px) {
@@ -110,39 +132,43 @@ body:not(.care-page) > .site-header { position: absolute; inset: 0 0 auto; paddi
   .brand { font-size: 1.25rem; gap: 8px }
   .brand img { width: 35px }
   body:not(.care-page) > .site-header { padding: 0 }
-  .site-header a[href="#discover"], .site-header a[href="#duo"] { display: none }
+  .site-header a[href="#friends"], .site-header a[href="#duo"] { display: none }
   .site-footer { flex-direction: column; text-align: center }
   .site-footer nav { justify-content: center }
   .cover { display: flex; flex-direction: column; min-height: 0; padding: 100px 0 44px }
   .intro { text-align: center; padding: 0 0 24px }
   .intro h1 { font-size: clamp(3.75rem, 15vw, 5.25rem) }
-  .intro > p { margin: 18px auto 0; font-size: 1.0625rem; max-width: 21em }
-  .intro .store { margin: 10px auto 0 }
+  .intro > p:not(.eyebrow) { margin: 18px auto 0; font-size: 1.0625rem; max-width: 21em }
+  .app-links { margin-top: 20px; justify-content: center; gap: 12px 18px }
+  .watch { padding-inline: 1.25em; font-size: .9375rem; min-height: 48px }
   .coast { top: auto; height: auto; max-height: 710px; object-fit: cover; object-position: center bottom; mask-image: linear-gradient(transparent, #000 21%) }
   .cover .device { width: clamp(205px, 50vw, 250px) }
   .device { padding: 6px }
   .device::after { top: calc(7px + 1.1%) }
 }
 @media (max-width: 480px) {
+  .site-header a[href="#travel"] { display: none }
   .site-header nav { font-size: .8125rem; gap: 14px }
   .cover { padding: 88px 0 35px }
-  .intro { padding-bottom: 12px }
   .intro h1 { font-size: 16vw }
-  .intro > p { font-size: 1rem; margin-top: 14px }
+  .intro > p:not(.eyebrow) { font-size: 1rem; margin-top: 14px }
 }
 @media (max-width: 365px) {
   .site-header nav { gap: 10px; font-size: .75rem }
+  .app-links { gap: 8px 12px }
+  .watch { font-size: .8125rem }
+  .update-guide { font-size: .75rem }
   .brand { font-size: 1.0625rem; gap: 6px }
   .brand img { width: 29px }
   .cover { padding-top: 76px }
   .cover .device { width: 55vw }
-  .intro > p { font-size: .9375rem }
+  .intro > p:not(.eyebrow) { font-size: .9375rem }
   .section-width { width: calc(100% - 28px) }
 }
 @media (prefers-reduced-motion: no-preference) {
   html { scroll-behavior: smooth }
-  .store { transition: transform .22s ease }
-  .store:hover { transform: translateY(-3px) }
+  .store, .watch { transition: transform .22s ease }
+  .store:hover, .watch:hover { transform: translateY(-2px) }
 }
 @media (min-width: 781px) and (max-width: 1150px) {
   .coast { top: auto; height: auto; mask-image: linear-gradient(transparent, #000 9%) }
@@ -151,6 +177,60 @@ body:not(.care-page) > .site-header { position: absolute; inset: 0 0 auto; paddi
   .coast { object-fit: cover; object-position: 29% center }
 }
 
+
+.friends {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  align-items: center;
+  padding-block: clamp(72px, 8vw, 128px);
+}
+.friends .deck { margin-inline: 0; max-width: 25em; text-wrap: pretty }
+.optional { margin-top: 12px; font-size: .9375rem; color: var(--muted) }
+#friend-invite { width: min(100%, 360px); margin-top: clamp(26px, 4vw, 60px) }
+.connection { display: flex; align-items: center; justify-content: space-between }
+.portrait {
+  width: 26%;
+  background: #eedcbb;
+  border-radius: 50%;
+  overflow: hidden;
+  box-shadow: 0 0 0 3px var(--paper), 0 0 0 4px var(--line);
+}
+.portrait:last-child { background: #c5d8c4 }
+.portrait img { transform: translateY(12%) }
+.route { position: relative; width: 40%; border-top: 2px dashed var(--line) }
+.connection-envelope, .seal { position: absolute; top: 0; left: 50%; transform: translate(-50%, -50%); color: var(--accent) }
+.seal {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  font-weight: 650;
+  color: var(--paper);
+  background: var(--ink);
+}
+#friend-invite figcaption { display: flex; justify-content: center; align-items: center; gap: 16px; min-height: 44px; margin-top: 10px; font-size: .875rem; color: var(--muted) }
+.connection-replay { min-height: 44px; padding: 0; border: none; background: none; color: var(--accent); text-decoration: underline; text-underline-offset: .22em }
+[data-state="connected"] .connection-envelope, [data-state]:not([data-state="connected"]) .seal { visibility: hidden }
+@media (prefers-reduced-motion: no-preference) {
+  [data-state="sending"] .connection-envelope { animation: deliver-invite 1.7s ease-in-out both }
+  [data-state="connected"] .seal { animation: stamp .3s ease-out }
+  @keyframes deliver-invite {
+    0% { transform: translate(-50%, -50%) }
+    22% { left: 10%; transform: translate(-50%, -50%) rotate(-10deg) }
+    55% { transform: translate(-50%, -140%) rotate(5deg) }
+    90%, 100% { left: 90%; transform: translate(-50%, -50%) rotate(8deg) }
+    100% { opacity: 0 }
+  }
+  @keyframes stamp { from { transform: translate(-50%, -50%) scale(1.3); opacity: 0 } }
+}
+@media (max-width: 780px) {
+  .friends { grid-template-columns: 1fr; text-align: center; gap: 18px; padding-block: 56px }
+  .friends .deck, #friend-invite { margin-inline: auto }
+  #friend-invite { width: min(82%, 310px) }
+  .friends .device { width: min(65%, 255px) }
+}
+.duo { border-block: 1px solid var(--line) }
 
 /* A practice clue from the native quiz. */
 .quiz {
@@ -260,7 +340,8 @@ html:has(dialog[open]) { overflow: hidden }
 }
 .tabs {
   display: flex;
-  gap: clamp(20px, 2.25vw, 40px);
+  justify-content: space-between;
+  gap: 6px;
   margin-block: clamp(24px, 3.6vw, 56px) 32px;
   border-bottom: 1px solid #f6f4ec47;
 }
@@ -343,22 +424,46 @@ html:has(dialog[open]) { overflow: hidden }
   @keyframes page { from { opacity: .5; transform: translateY(6px) } }
 }
 
-/* The original recordings and their registered hand illustrations. */
+/* On-demand simulator recordings. */
 .archive { font-size: .875rem; padding-block: 16px; color: var(--muted) }
 .archive summary { cursor: pointer; width: fit-content; min-height: 44px; padding: 12px 0; font-weight: 550 }
 .archive > p { max-width: 54em; margin-block: 1em }
+#film { width: min(94vw, 820px); background: var(--paper); max-height: 96svh }
+#film .dismiss { position: absolute; top: 10px; right: 10px; margin: 0; font-size: 1.5rem }
+#film .device-selector { position: relative; z-index: 1; margin-top: 16px }
 .reel { overflow: clip }
-.app-stage { position: relative; display: flex; flex-direction: column; align-items: center; perspective: 1400px; padding-top: 95px; text-align: center }
-.app-stage figcaption { position: absolute; top: 10px }
-.handheld { width: min(510px, 123vw); aspect-ratio: 2/3; transform-origin: 50% 48% }
+.app-stage { display: flex; flex-direction: column; align-items: center; text-align: center }
+.app-stage figcaption { order: -2; margin: 14px 16px 0; color: var(--muted); font-size: .9375rem }
+.handheld {
+  --width: min(570px, 145vw, max(270px, 85svh - 156px));
+  width: var(--width);
+  aspect-ratio: 2/3;
+  margin-bottom: calc(var(--width) * -.38);
+  pointer-events: none;
+}
 .hand-frame, .device-preview { width: 100%; height: 100%; position: relative }
-.app-video { display: block; width: 100%; height: 100%; border-radius: inherit; object-fit:cover }
+.hand-frame { max-width: none }
+.app-video { display: block; width: 100%; height: 100%; border-radius: inherit; object-fit:cover; pointer-events: auto }
 .phone{position:absolute;left:27.76%;top:3%;width:43.85%;height:61.44%;border-radius:13.5% / 6.4%;overflow:hidden;transform:translateZ(.1px)}
 .device-preview-duo .hand-frame{transform:scaleX(.943474);transform-origin:50% 50%}
 .device-preview-duo .phone{left:10.5628%;top:15.23%;width:78.4970%;height:36.85%;border-radius:5.7% / 8.6%}
 .device-preview-duo .app-video{object-fit:cover}
-.app-stage:has(.device-preview-duo:not([hidden])) .handheld{width:min(660px,calc(100vw - 24px))}
+.app-stage:has(.device-preview-duo:not([hidden])) .handheld {
+  --width: min(850px, 104vw, max(310px, 122svh - 205px));
+  margin-top: calc(var(--width) * -.18);
+  margin-bottom: calc(var(--width) * -.56);
+}
 .device-selector button{min-height:44px;padding-inline:18px}
-.playback-control, .video-fallback { position: absolute; top: 36px; min-height: 44px; padding: 10px 12px; background: none; border: 0 }
+.playback-control, .video-fallback { order: -1; position: relative; z-index: 1; min-height: 44px; padding: 10px 12px; background: none; border: 0 }
 .playback-control:hover { color: var(--accent) }
 .playback-icon { margin-right: 8px; font-size: .8em }
+
+@media (max-width: 480px) {
+  #film .device-selector { margin: 10px auto 0 10px }
+  #film .device-selector button { padding-inline: 13px; font-size: .875rem }
+  #film .dismiss { top: 14px }
+}
+@media (prefers-reduced-motion: no-preference) {
+  #film[open] .device-preview { animation: lift .4s ease-out }
+  @keyframes lift { from { opacity: .6; transform: translateY(12px) } }
+}

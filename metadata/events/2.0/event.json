@@ -1,0 +1,10 @@
+{
+  "referenceName": "WorldNiche 2.0 Passport Launch Week",
+  "primaryLocale": "en-US",
+  "badge": "MAJOR_UPDATE",
+  "priority": "HIGH",
+  "purpose": "KEEP_ACTIVE_USERS_INFORMED",
+  "purchaseRequirement": "NO_COST_ASSOCIATED",
+  "deepLink": "worldniche-event://passport",
+  "territorySchedules": []
+}

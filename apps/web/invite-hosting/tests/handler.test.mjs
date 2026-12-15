@@ -80,7 +80,7 @@ test("loading the invitation only prepares an explicit open action", async () =>
   const script = await readFile(new URL("../../invite-site/invite.js", import.meta.url), "utf8");
   const location = { pathname: `/invite/${token}` };
   const window = { location };
-  const elements = { "open-app": { hidden: true }, "connection-note": { hidden: true }, eyebrow: {} };
+  const elements = { "open-app": { hidden: true }, "connection-note": { hidden: true }, eyebrow: {}, message: {} };
   const document = { getElementById: id => elements[id] };
   runInNewContext(script, { window, document });
   assert.equal(window.location, location);
@@ -88,6 +88,7 @@ test("loading the invitation only prepares an explicit open action", async () =>
   assert.equal(elements["open-app"].href, `worldniche://invite/${token}`);
   assert.equal(elements["open-app"].hidden, false);
   assert.equal(elements["connection-note"].hidden, false);
+  assert.match(elements.message.textContent, /friend profile.*both use 2\.0.*past and future synced trips.*quiz sharing off/);
 });
 
 test("AASA is anonymous JSON without a redirect at both Apple paths", async () => {
