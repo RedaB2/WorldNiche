@@ -95,10 +95,19 @@ function setup({ reduced = false, hidden = false, observer = true, initialDuoErr
   add('year');
   add('handheld');
   add('preview');
+  const film = add('film');
+  film.open = true;
+  film.showModal = () => { film.open = true; };
+  const links = ['iphone', 'duo'].map(key => {
+    const link = add('watch-' + key);
+    link.dataset.device = key;
+    return link;
+  });
   const media = new Element('motion');
   media.matches = reduced;
   const document = new Element('document');
   document.hidden = hidden;
+  document.querySelectorAll = selector => selector === '.watch' ? links : [];
   document.getElementById = id => ids.get(id);
   const window = new Element('window');
   window.innerHeight = 900;
@@ -123,18 +132,43 @@ function setup({ reduced = false, hidden = false, observer = true, initialDuoErr
 
 const settle = async () => { await Promise.resolve(); await Promise.resolve(); await Promise.resolve(); };
 
-test('the default stays iPhone, with a native no-JavaScript fallback and lazy Duo source', () => {
+test('the default stays iPhone, with direct links without JavaScript and a lazy Duo source', () => {
   assert.match(html, /id="app-video"[^>]*controls/);
   assert.match(html, /id="device-selector"[^>]*hidden/);
   assert.match(html, /id="preview-duo"[^>]*hidden/);
   assert.match(html, /data-src="\/landing\/assets\/duo-demo\.mp4/);
-  assert.match(html, /<noscript>[\s\S]*duo-demo\.mp4/);
+  for (const [device, video] of [['iphone', 'app'], ['duo', 'duo']]) {
+    assert.ok(html.includes(`data-device="${device}" href="/landing/assets/${video}-demo.mp4`));
+  }
   assert.match(html, /https:\/\/apps\.apple\.com\/app\/id6824807927/);
   const s = setup();
   assert.equal(s.duoSource.getAttribute('src'), null);
   assert.equal(s.duo.loadCalls, 0);
   assert.equal(s.ids.get('device-selector').hidden, false);
   assert.equal(s.phone.controls, false);
+});
+
+test('each link opens the matching preview and closing the dialog stops it immediately', async () => {
+  const s = setup({ observer: false });
+  const film = s.ids.get('film');
+  film.open = false;
+  s.hidden(false);
+  assert.equal(s.phone.playCalls, 0);
+  for (const key of ['duo', 'iphone']) {
+    assert.ok(html.includes(`data-device="${key}"`));
+    const link = s.ids.get('watch-' + key);
+    link.emit('click', { metaKey: true });
+    assert.equal(film.open, false);
+    let prevented = false;
+    link.emit('click', { preventDefault() { prevented = true; } });
+    await settle();
+    assert.ok(prevented && film.open);
+    assert.equal(s.phone.paused, key !== 'iphone');
+    assert.equal(s.duo.paused, key !== 'duo');
+    film.open = false;
+    film.emit('close');
+    assert.ok(s.phone.paused && s.duo.paused);
+  }
 });
 
 test('switching loads Duo once, pauses iPhone, and updates accessible controls', async () => {
@@ -232,7 +266,6 @@ test('Reduce Motion prevents autoplay but permits an explicit play for only that
   const s = setup({ reduced: true });
   s.visible(true);
   assert.equal(s.phone.playCalls, 0);
-  assert.equal(s.ids.get('handheld').style.transform, 'none');
   s.click('playback-control');
   await settle();
   assert.equal(s.phone.paused, false);
@@ -250,7 +283,6 @@ test('turning Reduce Motion on live pauses previous autoplay and requires a fres
   await settle();
   s.motion(true);
   assert.equal(s.phone.paused, true);
-  assert.equal(s.ids.get('handheld').style.transform, 'none');
   s.visible(false);
   s.visible(true);
   await settle();
@@ -259,7 +291,7 @@ test('turning Reduce Motion on live pauses previous autoplay and requires a fres
   await settle();
   assert.equal(s.phone.paused, false);
   s.motion(false);
-  assert.match(s.ids.get('handheld').style.transform, /translate3d/);
+  assert.match(css, /@media \(prefers-reduced-motion: no-preference\) {\s*#film\[open\] .device-preview { animation: lift/);
 });
 
 test('hidden documents and offscreen previews never autoplay or switch-play', async () => {
@@ -291,7 +323,7 @@ test('a late play resolution cannot restart a device after switching away', asyn
   await settle();
   assert.equal(s.phone.paused, true);
   assert.equal(s.duo.paused, false);
-  assert.match(s.control.getAttribute('aria-label'), /iPhone Duo/);
+  assert.match(s.control.querySelector('.playback-label').textContent, /iPhone Duo/);
 });
 
 test('a late play resolution cannot override manual pause or document hiding', async () => {
@@ -314,7 +346,7 @@ test('autoplay rejection leaves a working manual play control', async () => {
   s.phone.rejectPlay = true;
   s.visible(true);
   await settle();
-  assert.match(s.control.getAttribute('aria-label'), /^Play/);
+  assert.match(s.control.querySelector('.playback-label').textContent, /^Play/);
   assert.equal(s.fallback.hidden, true);
   s.phone.rejectPlay = false;
   s.click('playback-control');
@@ -352,7 +384,8 @@ test('without IntersectionObserver the native preview remains operable', async (
 
 test('phone registration remains unchanged and Duo uses a separate mask and touch targets', () => {
   assert.match(css, /left:27\.76%;top:3%;width:43\.85%;height:61\.44%/);
-  assert.match(css, /\.app-stage:has\(\.device-preview-duo:not\(\[hidden\]\)\) \.handheld\{width:min\(660px,calc\(100vw - 24px\)\)/);
+  assert.match(css, /\.handheld \{[^}]*pointer-events: none/);
+  assert.match(css, /\.app-video \{[^}]*pointer-events: auto/);
   const duoMask = css.match(/\.device-preview-duo \.phone\{[^}]*width:([\d.]+)%;height:([\d.]+)%/);
   assert.ok(duoMask);
   assert.ok(Number(duoMask[1]) * 1024 > Number(duoMask[2]) * 1536, 'The unfolded Duo screen must be landscape');

@@ -58,6 +58,7 @@
   chapters.addEventListener('touchstart', event => {
     start = event.touches.length === 1 ? event.touches[0] : null;
   }, { passive: true });
+  chapters.addEventListener('touchcancel', () => { start = null; });
   chapters.addEventListener('touchend', event => {
     if (!start) return;
     const end = event.changedTouches[0];
