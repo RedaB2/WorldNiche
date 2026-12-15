@@ -261,7 +261,7 @@ struct PersonalPicksPermission: View {
                 Text("Picks just for you")
                     .scaledFont(size: 27, design: .serif)
                     .accessibilityAddTraits(.isHeader)
-                Text("Let our AI partner use your trips, rankings and tastes to suggest places?")
+                Text("Share your trips, rankings and tastes with OpenAI for personal picks?")
                     .font(.body)
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("aiDisclosure")

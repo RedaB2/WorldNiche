@@ -343,8 +343,8 @@ final class TravelUITests: XCTestCase {
         tap(spin)
         let disclosure = app.staticTexts["aiDisclosure"]
         XCTAssertTrue(disclosure.waitForExistence(timeout: 6))
-        XCTAssertTrue(disclosure.label.contains("AI partner"))
-        XCTAssertFalse(disclosure.label.contains("OpenAI"))
+        XCTAssertTrue(disclosure.label.contains("OpenAI"))
+        XCTAssertTrue(disclosure.label.contains("rankings"))
         let details = app.staticTexts["picksDataDetails"]
         XCTAssertFalse(details.exists)
         capture("Personal picks permission", app)
