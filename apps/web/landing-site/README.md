@@ -2,9 +2,9 @@
 
 Serve `index.html` at `/` and the static site at `/landing/`. The invitation router and Apple association document have separate routes. See [deployment](../../../docs/deployment.md) for the package and checks.
 
-## Passport preview
+## Passport
 
-While the App Store serves 1.1.1, the homepage and social card present the travel features as a preview. The hero pairs Watch preview with the [App Store badge](https://apps.apple.com/app/id6824807927). Download buttons in the header and below the quiz open the same listing. The [update guide](https://worldniche.app/support#update) stays in Support. Preserve the original [Apple badge](https://developer.apple.com/app-store/marketing/guidelines/) with its 48px height and 12px clear space. The page uses no analytics or cookies.
+The homepage and social card lead with Passport and omit release numbers and pricing. The hero pairs Watch preview with the [App Store badge](https://apps.apple.com/app/id6824807927). Download buttons in the header and below the quiz open the same listing. The [update guide](https://worldniche.app/support#update) stays in Support. Preserve the original [Apple badge](https://developer.apple.com/app-store/marketing/guidelines/) with its 48px height and 12px clear space. The page uses no analytics or cookies.
 
 ## Media inventory
 

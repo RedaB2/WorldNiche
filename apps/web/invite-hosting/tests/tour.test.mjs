@@ -8,39 +8,43 @@ const html = await readFile(new URL('index.html', landing), 'utf8');
 const script = await readFile(new URL('tour.js', landing), 'utf8');
 const { apple, website } = JSON.parse(await readFile(new URL('../../../../ops/production.json', import.meta.url)));
 
-test('Passport leads the preview with one official badge and direct Download links', () => {
+test('Passport leads with Watch preview, one official badge and direct Download links', () => {
   const store = `https://apps.apple.com/app/id${apple.appID}`;
   assert.match(html, /<script\b[^>]*src="\/landing\/tour\.js[?"]/);
-  const [preview, closing] = html.split('id="together"');
+  const closing = html.split('id="together"')[1].split('</section>')[0];
   const header = html.split('</header>')[0];
   const hero = html.split('class="hero"')[1].split('</section>')[0];
   assert.doesNotMatch(html, /Current app|Already have the app|How to update/i);
-  assert.match(closing, /Passport is coming in a future update/);
+  assert.match(closing, /Explore 195 countries/);
   for (const section of [header, closing]) {
     assert.ok(section.includes(`<a class="download" href="${store}">Download</a>`));
   }
   assert.equal(html.match(/download-on-the-app-store\.svg/g)?.length, 1);
   assert.ok(hero.includes(`<a class="store" href="${store}"><img src="/landing/assets/download-on-the-app-store.svg"`));
   assert.match(hero, /alt="Download on the App Store"/);
-  assert.match(hero, /Watch preview/);
-  assert.match(hero, /Passport · Preview/);
+  assert.match(hero, /Passport for iPhone/);
+  assert.match(hero, /Collect a stamp for every country you visit/);
   assert.match(hero, /passport\.webp[^>]*fetchpriority="high"/);
   assert.doesNotMatch(hero, /discover\.webp|quiz/i);
-  assert.match(hero, /href="\/landing\/assets\/app-demo\.mp4/);
-  assert.match(preview, /Sign in with Apple is required/);
-  for (const id of ['travel', 'friends', 'duo']) {
-    const heading = preview.split(`id="${id}"`)[1].split('</h2>')[0];
-    assert.match(heading.replace(/<[^>]*>/g, ' '), /\bpreview\b/i);
-  }
+  assert.match(hero, /data-device="iphone" href="\/landing\/assets\/app-demo\.mp4[^"]*">.*Watch preview<\/a>\s*<a class="store"/);
+  assert.match(html, /WorldNiche requires Sign in with Apple/);
+});
+
+test('homepage and metadata describe available features without prelaunch language', () => {
+  assert.doesNotMatch(html, /\bcoming\b|future update|next WorldNiche update|in development|will require|when available/i);
+  const features = html.replace(/<dialog id="film"[\s\S]*?<\/dialog>/, '')
+    .replace('Watch preview', '').replace('preview the postcard', '');
+  assert.doesNotMatch(features, /\bpreview\b/i);
 });
 
 test('Support keeps the in-place update guide and earlier journal instructions', async () => {
   assert.match(html, /href="\/support">Support/);
-  assert.doesNotMatch(html, /in development|will require Sign in with Apple/i);
   const support = await readFile(new URL('support.html', landing), 'utf8');
   const guide = support.match(/<section id="update"[^>]*>([\s\S]*?)<\/section>/)?.[1];
   assert.ok(guide?.includes(`href="https://apps.apple.com/app/id${apple.appID}"`));
   assert.match(guide, /Keep the app installed/);
+  assert.match(guide, /tap <strong>Update<\/strong>\./);
+  assert.doesNotMatch(guide, /when available|coming soon|future update/i);
   assert.match(guide, /same Apple Account/);
   assert.match(guide, /Explore[\s\S]*bookmark[\s\S]*Saved[\s\S]*Notes[\s\S]*Explored/);
   assert.match(guide, /Later in Settings[\s\S]*Import earlier journal/);
@@ -54,7 +58,7 @@ test('Support keeps the in-place update guide and earlier journal instructions',
 });
 
 test('download copy and social previews omit release numbers and pricing', () => {
-  const copy = html.split('</main>')[0].replace(/<[^>]*>/g, ' ');
+  const copy = html.replace(/<[^>]*>/g, ' ');
   const labels = Array.from(html.matchAll(/\b(?:alt|aria-label|content)="([^"]*)"/g), match => match[1]);
   for (const text of [copy, ...labels]) {
     assert.doesNotMatch(text, /\bv?\d+\.\d+\b|\b(?:free|gratis|no cost)\b|\$\d/i);
@@ -65,8 +69,9 @@ test('download copy and social previews omit release numbers and pricing', () =>
 test('the social image and every responsive image source resolve to local assets', async () => {
   const social = new URL(html.match(/property="og:image"[^>]*content="([^"]+)"/)[1]);
   assert.equal(social.origin, website.url);
-  assert.match(html, /property="og:description" content="[^"]*preview of Passport/i);
-  assert.match(html, /name="description" content="Preview Passport/);
+  assert.match(html, /property="og:description" content="[^"]*Passport stamps/);
+  assert.match(html, /property="og:image:alt" content="WorldNiche Passport on iPhone/);
+  assert.match(html, /name="description" content="[^"]*Passport[^"]*travel journal/);
   assert.equal(html.match(/name="twitter:image" content="([^"]+)"/)[1], social.href);
   const paths = new Set([social.pathname]);
   for (const [tag] of html.matchAll(/<(?:img|source)\b[^>]*>/g)) {
