@@ -9,6 +9,9 @@ const metadata = "../../../metadata/events/2.0/";
 const event = await json(metadata + "event.json");
 const copy = await json(metadata + event.primaryLocale + ".json");
 
+assert.equal(event.badge, "MAJOR_UPDATE");
+assert.equal(event.deepLink, "worldniche-event://passport");
+
 for (const [field, text, max] of [
   ["referenceName", event.referenceName, 64],
   ["name", copy.name, 30],

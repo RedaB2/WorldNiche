@@ -5,6 +5,6 @@
   "priority": "HIGH",
   "purpose": "KEEP_ACTIVE_USERS_INFORMED",
   "purchaseRequirement": "NO_COST_ASSOCIATED",
-  "deepLink": null,
+  "deepLink": "worldniche-event://passport",
   "territorySchedules": []
 }
