@@ -4,13 +4,13 @@
 
 ## World Niche 2.0
 
-**2.0 (23)** is the next internal TestFlight build after build 22. The immutable `v2.0.0` tag identifies build 20. The [App Store](https://apps.apple.com/app/id6824807927) remains on [1.1.1 (19)](https://github.com/RedaB2/WorldNiche/releases/tag/v1.1.1). There is no 2.0 App Store submission.
+**2.0 (24)** is the release candidate after internal TestFlight build 23. It includes the [upgrade welcome](https://github.com/RedaB2/WorldNiche/pull/52). The immutable `v2.0.0` tag identifies build 20. The [App Store](https://apps.apple.com/app/id6824807927) still offers [1.1.1 (19)](https://github.com/RedaB2/WorldNiche/releases/tag/v1.1.1). A 2.0 draft is set to manual release.
 
 Sign in with Apple, then log two countries in Passport and rank them in Journal. Use test entries only. Pending edits stay on the device and can sync later. Analytics collection stays off.
 
-The production ledger has all 18 migrations through `20261213000100`. The existing daily retention job covers [Where next?](where-next.md) cache expiry and Passport link expiry. [Friend Passports](travel.md#friend-passports) keep reading history private on all clients. The next migration enables country stamps and an exploration total for newly accepted Passport invitations. Existing friends keep their selected stamps. [Public links](passport-sharing.md#separate-rollout) remain disabled pending log redaction and authorization.
+The production ledger has all 20 migrations through `20261214032533`. The existing daily retention job covers [Where next?](where-next.md) cache expiry and Passport link expiry. [Friend Passports](travel.md#friend-passports) keep reading history private on all clients. Connected Passports enables country stamps and an exploration total for newly accepted Passport invitations. Existing friends keep their selected stamps. [Public links](passport-sharing.md#separate-rollout) remain disabled pending log redaction and authorization.
 
-After logging a trip, try **Explore → Where next? → Allow**. Picks automatically combine saved travel style, visits and Journal rankings. With an empty Passport, try **Travel style → Personalize → Allow** instead. The globe spins automatically after permission. Changing a ranking updates the next spin quietly. Deploy the [compatible Where next Edge update](where-next.md#before-any-authorized-activation) before distributing a build that sends the full ranking. Until then the shared collection remains available.
+After logging a trip, try **Explore → Where next? → Allow**. Picks automatically combine saved travel style, visits and Journal rankings. With an empty Passport, try **Travel style → Personalize → Allow** instead. The globe spins automatically after permission. Changing a ranking updates the next spin quietly. The live [Where next function](where-next.md#before-any-authorized-activation) matches the ranking-aware source. Shared suggestions remain available when personalized picks are unavailable.
 
 ### Updating from 1.x
 
