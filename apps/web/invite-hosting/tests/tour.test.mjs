@@ -24,6 +24,27 @@ test('the released app has its own store links, separate from the travel and Duo
   }
 });
 
+test('the landing page leads returning users to an in-place update and their earlier journal', async () => {
+  const hero = html.split('class="hero"')[1].split('</section>')[0];
+  const link = hero.match(/<a [^>]*href="\/support#update"[^>]*>(.*?)<\/a>/s);
+  assert.match(link?.[1] ?? '', /How to update/);
+  assert.doesNotMatch(html, /in development|will require Sign in with Apple/i);
+  const support = await readFile(new URL('support.html', landing), 'utf8');
+  const guide = support.match(/<section id="update"[^>]*>([\s\S]*?)<\/section>/)?.[1];
+  assert.ok(guide?.includes(`href="https://apps.apple.com/app/id${apple.appID}"`));
+  assert.match(guide, /Keep the app installed/);
+  assert.match(guide, /same Apple Account/);
+  assert.match(guide, /Explore[\s\S]*bookmark[\s\S]*Saved[\s\S]*Notes[\s\S]*Explored/);
+  assert.match(guide, /Later in Settings[\s\S]*Import earlier journal/);
+  assert.match(guide, /Imported notes, bookmarks and reading history stay on this device/);
+  assert.match(guide, /Passport → Log visit/);
+  assert.match(guide, /Profile → Settings → Take the tour/);
+  assert.match(support, /requires Sign in with Apple/);
+  assert.doesNotMatch(support, /local journal work without one/);
+  assert.match(support, /href="\/support#contact"/);
+  assert.match(support, /<section id="contact"/);
+});
+
 test('download copy and social previews omit release numbers and pricing', () => {
   const copy = html.split('</main>')[0].replace(/<[^>]*>/g, ' ');
   const labels = Array.from(html.matchAll(/\b(?:alt|aria-label|content)="([^"]*)"/g), match => match[1]);

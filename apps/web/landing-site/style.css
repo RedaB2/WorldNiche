@@ -81,7 +81,11 @@ body:not(.care-page) > .site-header { position: absolute; inset: 0 0 auto; paddi
 .intro h1 { font-size: clamp(5rem, 8.3vw, 9rem); line-height: .98; margin-left: -.035em }
 .intro h1 em { letter-spacing: -.063em }
 .intro > p { max-width: 21em; margin-top: clamp(20px, 2vw, 32px); font-size: clamp(1.125rem, 1.46vw, 1.5rem); letter-spacing: -.018em; line-height: 1.47 }
-.intro .store { display: flex; width: fit-content; margin: 20px 0 0 -12px }
+.app-links { display: flex; flex-wrap: wrap; align-items: center; gap: 0 12px; margin-top: 20px }
+.app-links .store { margin-left: -12px }
+.update-guide { display: grid; align-content: center; min-height: 48px; font-size: .875rem; line-height: 1.5; text-decoration: none }
+.update-guide > span { font-weight: 600; text-decoration: underline; text-decoration-color: var(--accent) }
+.update-guide:hover > span { color: var(--accent) }
 .store { display: inline-flex; padding: 12px }
 .store img { height: 48px; width: auto }
 .device {
@@ -117,7 +121,8 @@ body:not(.care-page) > .site-header { position: absolute; inset: 0 0 auto; paddi
   .intro { text-align: center; padding: 0 0 24px }
   .intro h1 { font-size: clamp(3.75rem, 15vw, 5.25rem) }
   .intro > p { margin: 18px auto 0; font-size: 1.0625rem; max-width: 21em }
-  .intro .store { margin: 10px auto 0 }
+  .app-links { margin-top: 10px; justify-content: center }
+  .app-links .store { margin-left: 0 }
   .coast { top: auto; height: auto; max-height: 710px; object-fit: cover; object-position: center bottom; mask-image: linear-gradient(transparent, #000 21%) }
   .cover .device { width: clamp(205px, 50vw, 250px) }
   .device { padding: 6px }
@@ -132,6 +137,7 @@ body:not(.care-page) > .site-header { position: absolute; inset: 0 0 auto; paddi
 }
 @media (max-width: 365px) {
   .site-header nav { gap: 10px; font-size: .75rem }
+  .app-links { flex-direction: column }
   .brand { font-size: 1.0625rem; gap: 6px }
   .brand img { width: 29px }
   .cover { padding-top: 76px }
