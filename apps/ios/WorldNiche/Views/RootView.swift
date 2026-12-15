@@ -2,6 +2,7 @@ import SwiftUI
 
 struct RootView: View {
     let owner: UUID
+    @Binding var passportEventPending: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.isEnabled) private var canPresent
@@ -80,6 +81,7 @@ struct RootView: View {
         }
         .onChange(of: canPresent ? notifications.openQuiz : nil, initial: true) { _, request in
             if request != nil, social.activeOwner != nil {
+                passportEventPending = false
                 interruptIntro()
                 notificationNavigationID += 1
                 selectedTab = .discover
@@ -98,7 +100,29 @@ struct RootView: View {
             if intro == nil { intro = welcome }
         }
         .onChange(of: social.presentsInvitation) { _, presenting in
-            if presenting { interruptIntro() }
+            if presenting {
+                passportEventPending = false
+                interruptIntro()
+            }
+        }
+        .onChange(of: passportEventPending && canPresent && scenePhase == .active && !waitingForProfile,
+                  initial: true) { _, ready in
+            guard ready else { return }
+            // Consume once. Never dismiss an editor or switch tabs later behind the user's back.
+            passportEventPending = false
+            guard social.activeOwner == owner, !social.presentsInvitation,
+                  notifications.openQuiz == nil, !notificationQuiz, !hasOpenEditor else { return }
+            tour.interrupt(destination: .passport)
+            intro = .finished
+            selectedTab = .passport
+        }
+    }
+
+    private var hasOpenEditor: Bool {
+        // Profile setup is inline. Other editors use sheets or full-screen covers.
+        if selectedTab == .profile && social.needsProfileSetup && tour.stop == nil { return true }
+        return UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.contains {
+            $0.keyWindow?.rootViewController?.presentedViewController != nil
         }
     }
 

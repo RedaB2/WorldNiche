@@ -7,6 +7,9 @@
     <key>CFBundleURLTypes</key><array><dict>
         <key>CFBundleURLName</key><string>io.worldniche.app.invitation</string>
         <key>CFBundleURLSchemes</key><array><string>worldniche</string></array>
+    </dict><dict>
+        <key>CFBundleURLName</key><string>io.worldniche.app.event</string>
+        <key>CFBundleURLSchemes</key><array><string>worldniche-event</string></array>
     </dict></array>
     <key>UILaunchScreen</key>
     <dict>

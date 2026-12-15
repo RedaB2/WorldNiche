@@ -47,6 +47,24 @@ struct PassportSnapshot: Decodable, Sendable, Equatable {
     }
 }
 
+enum AppLink {
+    case passportEvent, sharedPassport(PassportRoute), invitation
+
+    init?(_ url: URL) {
+        if url.absoluteString == "worldniche-event://passport" {
+            self = .passportEvent
+        } else if let route = PassportRoute(url) {
+            self = .sharedPassport(route)
+        } else if (url.scheme == "worldniche" && url.host == "invite") ||
+                    (url.scheme == "https" && url.pathComponents.dropFirst().first == "invite") {
+            // The invitation handler validates the host and token and reports invalid invitations.
+            self = .invitation
+        } else {
+            return nil
+        }
+    }
+}
+
 struct PassportRoute: Identifiable {
     let id = UUID()
     let token: String?
