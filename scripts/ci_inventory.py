@@ -94,6 +94,7 @@ def inventory(root: Path) -> dict[str, set[str]]:
         add("LocalShareUITests", "reading", "testCountryCardKeepsSourceAndCanHideReading")
         add("LocalShareUITests", "quiz", "testQuizChallengeKeepsStreakOptionalAndAnswerPrivate")
         add("TravelUITests", "full travel",
+            "testPassportEventPreservesVisitDraft",
             "testEmptyJournalAllowsManualVisitWhenTravelSyncIsUnavailable",
             "testPassportCountsRepeatVisitsAndUnknownDates",
             "testReadingIsSeparateFromVisitsAndLogEditDelete",
@@ -122,6 +123,7 @@ def inventory(root: Path) -> dict[str, set[str]]:
             "testSystemPostVisit")
     if accounts:
         add("AccountGateUITests", "full account",
+            "testPassportEventWaitsForSignInAndGuestDecision",
             "testAppleOnlyColdStartAndLegalLinks",
             "testCancellationAndFailureStayLocked",
             "testDeniedSessionsAndNotificationCannotRestorePrivateScreens",
@@ -138,6 +140,8 @@ def inventory(root: Path) -> dict[str, set[str]]:
             "testSyntheticDeletionRequiresConfirmationThenLocks",
             "testAccountControlsAvailableBeforeProfileSetup")
         add("IntroUITests", "onboarding",
+            "testColdPassportEventDefersUpgradeAndWarmLinkInterruptsTour",
+            "testPassportEventYieldsToQuizAndInvitation",
             "testSkipIntroAfterSignInStaysDismissed",
             "testIntroExplainsDiscoveryWithoutRequiringAProfile",
             "testUpgradeTourReviewsRemindersAndEndsInPassportOnce",

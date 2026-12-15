@@ -10,6 +10,7 @@ struct WorldNicheApp: App {
     @State private var catalogRefreshID = 0
     @State private var sharedPassport: PassportRoute?
     @State private var pendingPassport: PassportRoute?
+    @State private var passportEventPending = false
     @State private var launching = true
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var scenePhase
@@ -95,6 +96,7 @@ struct WorldNicheApp: App {
                     if previous != nil && previous != current {
                         sharedPassport = nil
                         pendingPassport = nil
+                        passportEventPending = false
                         QuizNotifications.shared.endSession()
                         PostVisitReminders.shared.reset()
                     }
@@ -141,15 +143,24 @@ struct WorldNicheApp: App {
     }
 
     private func open(_ url: URL) {
-        if let route = PassportRoute(url) {
+        switch AppLink(url) {
+        case .passportEvent:
+            guard !social.deletionPending, !social.presentsInvitation, QuizNotifications.shared.openQuiz == nil,
+                  sharedPassport == nil, pendingPassport == nil else { return }
+            passportEventPending = true
+        case .sharedPassport(let route):
+            passportEventPending = false
             pendingPassport = route
-        } else {
+        case .invitation:
+            passportEventPending = false
             Task { await social.openInvitation(url) }
+        case nil:
+            break
         }
     }
 
     private func signedIn(owner: UUID) -> some View {
-        RootView(owner: owner)
+        RootView(owner: owner, passportEventPending: $passportEventPending)
             .modifier(PostVisitLifecycle(social: social))
             .modifier(FriendInvitationPresentation(owner: owner))
             .task(id: catalogRefreshID) {
