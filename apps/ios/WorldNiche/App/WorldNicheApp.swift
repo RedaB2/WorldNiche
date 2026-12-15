@@ -149,7 +149,7 @@ struct WorldNicheApp: App {
     }
 
     private func signedIn(owner: UUID) -> some View {
-        RootView()
+        RootView(owner: owner)
             .modifier(PostVisitLifecycle(social: social))
             .modifier(FriendInvitationPresentation(owner: owner))
             .task(id: catalogRefreshID) {

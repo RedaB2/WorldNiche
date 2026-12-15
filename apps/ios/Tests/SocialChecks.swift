@@ -1672,13 +1672,20 @@ private final class CheckSuite {
         let defaults = isolatedDefaults()
         defaults.set(["Azonto"], forKey: "worldniche.culture.history.GH")
         defaults.set(userA.uuidString, forKey: "niche.localOwnerID")
+        defaults.set(true, forKey: "niche.introCompleted.v1")
+        seedLegacyJournal(defaults, saved: "CA", note: "Remember the market")
         let journal = DiscoveryJournal(defaults: defaults)
-        journal.visit(CountryRepository.country(id: "FR")!)
-        journal.toggleSaved(CountryRepository.country(id: "CA")!)
         let vault = MemoryVault(savedSession())
         let service = api(vault: vault)
         let store = SocialStore(journal: journal, defaults: defaults, photoDirectory: photoDirectory, configuration: configuration, api: service)
         await store.refresh()
+        let welcome = store.introProgress.begin(for: userA, restoredSession: !store.startedWithApple,
+                                                hasProfile: store.profile != nil, hasJournal: !journal.savedIDs.isEmpty,
+                                                interrupted: false)
+        check(store.activeOwner == userA && welcome == .upgrade, "The restored 1.x owner gets the 2.0 welcome")
+        store.introProgress.complete(for: userA)
+        check(journal.savedIDs.contains("CA") && journal.note(for: "FR") == "Remember the market" && store.travel.visits.isEmpty,
+              "The welcome preserves the earlier library without fabricating visits")
         await store.synchronizeExploration()
         check(fixture.observed("/rest/v1/rpc/sync_explorations").isEmpty, "Private journal sync must not call the legacy sharing endpoint")
         let friends = try! JSONEncoder().encode(store.friends)
@@ -1715,6 +1722,8 @@ private final class CheckSuite {
         await relaunched.refresh()
         check(relaunched.deletionPending && fixture.observed().isEmpty, "Deletion safety state must survive store reconstruction without resync")
         await relaunched.deleteAccountAndData()
+        check(!defaults.dictionaryRepresentation().keys.contains { $0.hasPrefix("niche.intro.v2.") },
+              "Confirmed deletion removes the welcome receipt")
         check(!relaunched.deletionPending && !relaunched.isSignedIn && relaunched.profile == nil, "Confirmed remote deletion clears local account and pending state")
         check(journal.visitedIDs.isEmpty && journal.savedIDs.isEmpty && (try? vault.load()) == nil, "Confirmed deletion clears journal, saved countries and secure session")
         check(defaults.object(forKey: "worldniche.culture.history.GH") == nil, "Confirmed account deletion must erase local cultural reading history")

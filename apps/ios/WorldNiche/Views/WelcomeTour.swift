@@ -24,6 +24,16 @@ enum TourStop: Int, CaseIterable {
         }
     }
 
+    var upgradeDetail: String {
+        switch self {
+        case .search: "Discover and Atlas now live in Explore. Tap the bookmark for your saved countries, private notes and reading history."
+        case .spin: "Try Where next? for a trip idea. In Travel style, choose Personalize to use your visits and rankings."
+        case .passport: "Log a country you’ve visited or find trips in Photos. Reading about a country doesn’t give it a stamp."
+        case .journal: "Journal now shows your trips. Add a memory to a visit or open Rank countries to put your favorites first."
+        case .profile: "Compare Passports with friends. Open Settings to change reminders or replay the tour."
+        }
+    }
+
     var detail: String {
         switch self {
         case .search: "Look up a country or capital to hear local music and explore its history."
@@ -40,7 +50,26 @@ final class WelcomeTour {
     var stop: TourStop?
     var frames: [TourStop: CGRect] = [:]
 
-    func start() { frames.removeAll(); stop = .search }
+    private(set) var isUpgrade = false
+    private(set) var destination = RootTab.discover
+
+    func start(upgrade: Bool = false) {
+        frames.removeAll()
+        isUpgrade = upgrade
+        destination = upgrade ? .passport : .discover
+        stop = .search
+    }
+
+    func skip() {
+        destination = .discover
+        stop = nil
+    }
+
+    func interrupt() {
+        isUpgrade = false
+        skip()
+    }
+
     func advance() {
         if let stop { self.stop = TourStop(rawValue: stop.rawValue + 1) }
     }
@@ -114,8 +143,13 @@ struct TourOverlay: View {
             }
             .animation(reduceMotion ? nil : .snappy(duration: 0.28), value: stop)
         }
-        .accessibilityAction(.escape) { tour.stop = nil }
+        .accessibilityAction(.escape) { tour.skip() }
         .task(id: stop) { focused = true }
+    }
+
+    private var nextLabel: String {
+        if stop != .profile { return "Next" }
+        return tour.isUpgrade ? "Open Passport" : "Done"
     }
 
     private var card: some View {
@@ -125,11 +159,11 @@ struct TourOverlay: View {
                 ScrollView { copy }
             }
             HStack {
-                Button("Skip") { tour.stop = nil }
+                Button("Skip") { tour.skip() }
                     .frame(minWidth: 44, minHeight: 44).accessibilityIdentifier("tourSkip")
                 Spacer()
                 Button { tour.advance() } label: {
-                    Text(stop == .profile ? "Done" : "Next")
+                    Text(nextLabel)
                         .font(.headline).foregroundStyle(Palette.forest)
                         .padding(.horizontal, 22).frame(minHeight: 46)
                         .background(PassportMap.gold, in: Capsule())
@@ -153,7 +187,7 @@ struct TourOverlay: View {
                 .font(.subheadline.monospacedDigit()).foregroundStyle(PassportMap.gold)
             Text(stop.title).font(.title2.bold()).accessibilityAddTraits(.isHeader)
                 .accessibilityIdentifier("tourTitle").accessibilityFocused($focused)
-            Text(stop.detail).font(.body).fixedSize(horizontal: false, vertical: true)
+            Text(tour.isUpgrade ? stop.upgradeDetail : stop.detail).font(.body).fixedSize(horizontal: false, vertical: true)
         }.frame(maxWidth: .infinity, alignment: .leading)
     }
 }

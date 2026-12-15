@@ -69,6 +69,78 @@ final class IntroUITests: XCTestCase {
     }
 
     @MainActor
+    func testUpgradeTourReviewsRemindersAndEndsInPassportOnce() {
+        let app = launchUpgrade()
+        XCTAssertTrue(app.staticTexts["upgradeTitle"].waitForExistence(timeout: 12))
+        XCTAssertFalse(app.buttons["introSkip"].exists)
+        app.buttons["upgradeReminders"].tap()
+        for id in ["postVisitReminders", "quizReminderToggle"] {
+            let toggle = app.switches[id].firstMatch
+            XCTAssertTrue(toggle.waitForExistence(timeout: 6))
+            XCTAssertEqual(toggle.value as? String, "0")
+        }
+        XCTAssertFalse(XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.firstMatch.exists)
+        app.buttons["upgradeRemindersDone"].tap()
+        let tour = app.buttons["upgradeTour"]
+        XCTAssertTrue(tour.wait(for: \.isHittable, toEqual: true, timeout: 6))
+        tour.tap()
+        finishGuidedTour(app)
+        XCTAssertTrue(app.buttons["passportLogVisit"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.buttons["passportFindVisits"].exists)
+        XCTAssertEqual(app.staticTexts["passportVisits"].label, "0")
+        app.terminate()
+        assertDiscovery(launchUpgrade(resume: true))
+    }
+
+    @MainActor
+    func testReturningAppleProfileResumesInterruptedTour() {
+        let app = launchUpgrade(account: "gate")
+        let apple = app.buttons.matching(NSPredicate(format: "identifier == 'accountApple' AND value == 'simulated'")).firstMatch
+        XCTAssertTrue(apple.wait(for: \.isHittable, toEqual: true, timeout: 12))
+        apple.tap()
+        XCTAssertTrue(app.staticTexts["upgradeTitle"].wait(for: \.label, toEqual: "Welcome back, Mira.", timeout: 10))
+        app.buttons["upgradeTour"].tap()
+        XCTAssertTrue(app.buttons["tourSkip"].waitForExistence(timeout: 8))
+        app.terminate()
+
+        let resumed = launchUpgrade(account: "gate-resume", resume: true)
+        XCTAssertTrue(resumed.buttons["upgradeTour"].wait(for: \.isHittable, toEqual: true, timeout: 10))
+        resumed.buttons["upgradeTour"].tap()
+        XCTAssertTrue(resumed.buttons["tourSkip"].waitForExistence(timeout: 8))
+        resumed.buttons["tourSkip"].tap()
+        assertDiscovery(resumed)
+        resumed.terminate()
+        assertDiscovery(launchUpgrade(account: "gate-resume", resume: true))
+    }
+
+    @MainActor
+    func testUpgradeLargeTextSkipStaysDismissed() {
+        let app = launchUpgrade(extra: ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXL"])
+        let skip = app.buttons["upgradeSkip"]
+        XCTAssertTrue(skip.wait(for: \.isHittable, toEqual: true, timeout: 12))
+        skip.tap()
+        assertDiscovery(app)
+        app.terminate()
+        assertDiscovery(launchUpgrade(resume: true))
+    }
+
+    @MainActor
+    func testQuizNotificationDefersUpgradeAndPassportShortcut() {
+        let app = launchUpgrade(account: "quiz", extra: ["-worldniche-test-notification"])
+        XCTAssertTrue(app.staticTexts["quizQuestion"].waitForExistence(timeout: 12))
+        app.navigationBars["Daily country quiz"].buttons["Close"].tap()
+        assertDiscovery(app)
+        app.terminate()
+
+        let next = launchUpgrade(account: "quiz", resume: true)
+        let passport = next.buttons["upgradePassport"]
+        XCTAssertTrue(passport.wait(for: \.isHittable, toEqual: true, timeout: 12))
+        passport.tap()
+        XCTAssertTrue(next.buttons["passportLogVisit"].waitForExistence(timeout: 8))
+        XCTAssertFalse(next.buttons["tourNext"].exists)
+    }
+
+    @MainActor
     func testWelcomeAndGuidedTour() {
         let app = XCUIApplication()
         app.launchArguments = ["-worldniche-social-fixture", "gate", "-worldniche-intro-fixture", "fresh",
@@ -95,13 +167,7 @@ final class IntroUITests: XCTestCase {
         app.buttons["introContinue"].tap()
         app.buttons["introContinue"].tap()
         app.buttons["introContinueExploring"].tap()
-        for title in ["Start anywhere", "Let the globe choose", "Collect your stamps", "Rank your trips", "Find your people"] {
-            let heading = app.staticTexts["tourTitle"]
-            XCTAssertTrue(heading.waitForExistence(timeout: 8))
-            XCTAssertTrue(heading.wait(for: \.label, toEqual: title, timeout: 6))
-            app.buttons["tourNext"].tap()
-        }
-        XCTAssertTrue(app.buttons["tourNext"].waitForNonExistence(timeout: 5))
+        finishGuidedTour(app)
         assertDiscovery(app)
         app.buttons["Profile"].firstMatch.tap()
         let setup = app.buttons["setupSettings"]
@@ -127,6 +193,29 @@ final class IntroUITests: XCTestCase {
     }
 
     @MainActor
+    private func finishGuidedTour(_ app: XCUIApplication) {
+        for title in ["Start anywhere", "Let the globe choose", "Collect your stamps", "Rank your trips", "Find your people"] {
+            let heading = app.staticTexts["tourTitle"]
+            XCTAssertTrue(heading.waitForExistence(timeout: 8))
+            XCTAssertTrue(heading.wait(for: \.label, toEqual: title, timeout: 6))
+            app.buttons["tourNext"].tap()
+        }
+        XCTAssertTrue(app.buttons["tourNext"].waitForNonExistence(timeout: 5))
+    }
+
+    @MainActor
+    private func launchUpgrade(account: String = "existing-private", resume: Bool = false, extra: [String] = []) -> XCUIApplication {
+        let app = XCUIApplication()
+        app.launchArguments = ["-worldniche-social-fixture", account, "-worldniche-reading-fixture", "ready",
+                               "-worldniche-intro-fixture", resume ? "upgrade-resume" : "upgrade"] + extra
+        app.launch()
+        if ProcessInfo.processInfo.environment["WORLDNICHE_UI_TEST_DISPLAY_ID"] == "3" {
+            XCTAssertGreaterThan(min(app.frame.width, app.frame.height), 600, "Use the unfolded Duo")
+        }
+        return app
+    }
+
+    @MainActor
     private func launchIntro(extra: [String] = []) -> XCUIApplication {
         let app = XCUIApplication()
         app.launchArguments = ["-worldniche-social-fixture", "signup", "-worldniche-intro-fixture", "fresh",
@@ -140,6 +229,7 @@ final class IntroUITests: XCTestCase {
         XCTAssertTrue(discoveryDestination(app).waitForExistence(timeout: 8))
         XCTAssertTrue(app.staticTexts["discoverHeadline"].exists)
         XCTAssertFalse(app.buttons["accountApple"].exists)
+        XCTAssertFalse(app.buttons["upgradeSkip"].exists)
     }
 
     @MainActor

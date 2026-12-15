@@ -14,6 +14,7 @@ final class SocialStore {
               quiz.owner == localOwnerID else { return nil }
         return localOwnerID
     }
+    let introProgress: IntroProgress
     let guestImport: GuestImport
     private(set) var hasLoadedProfile = false
     private(set) var isBusy = false
@@ -122,6 +123,7 @@ final class SocialStore {
          quizClock: @escaping () -> Date = Date.init, onLocalErase: @escaping () -> Void = {},
          appleCredentialIsAuthorized: @escaping @Sendable (String) async -> Bool? = { _ in nil }) {
         self.guestImport = GuestImport(defaults: defaults)
+        self.introProgress = IntroProgress.appProgress(defaults: defaults)
         self.onLocalErase = onLocalErase
         self.travel = TravelStore(defaults: defaults, startSuspended: true)
         self.quiz = DailyQuizStore(defaults: defaults, clock: quizClock)
@@ -1276,6 +1278,7 @@ final class SocialStore {
                     profileSharingKey(erased), profileSetupKey(erased)] {
             defaults.removeObject(forKey: key)
         }
+        introProgress.erase(for: erased)
         journal.erase(erased)
         for key in defaults.dictionaryRepresentation().keys where key.hasPrefix("worldniche.culture.history.")
             || key.hasPrefix("worldniche.culture.reading.") || key.hasPrefix("niche.pendingAppleAuthorizationName.") {

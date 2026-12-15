@@ -27,7 +27,7 @@ def swift_suites(root):
 # A production logic edit also needs an app compile. Standalone test edits do not.
 LOGIC_INPUTS = {
     "Models/CountryFeed.swift": "feeds",
-    "Models/IntroProgress.swift": "intro",
+    "Models/IntroProgress.swift": "intro social",
     "Models/GlobeInteraction.swift": "globe",
     "Models/PhotoCountryIndex.swift": "photo_countries photo_scan",
     "Models/PhotoCountryScan.swift": "photo_scan",
