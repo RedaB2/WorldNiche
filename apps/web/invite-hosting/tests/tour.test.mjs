@@ -8,21 +8,25 @@ const html = await readFile(new URL('index.html', landing), 'utf8');
 const script = await readFile(new URL('tour.js', landing), 'utf8');
 const { apple, website } = JSON.parse(await readFile(new URL('../../../../ops/production.json', import.meta.url)));
 
-test('Passport leads the preview and only the current app has a download badge', () => {
+test('Passport leads the preview with one official badge and direct Download links', () => {
   const store = `https://apps.apple.com/app/id${apple.appID}`;
   assert.match(html, /<script\b[^>]*src="\/landing\/tour\.js[?"]/);
   const [preview, closing] = html.split('id="together"');
-  assert.doesNotMatch(preview, /apps\.apple\.com|Download on the App Store/);
-  assert.match(closing, /Current app · On the App Store/);
-  assert.match(closing, /Passport is coming in a future update/);
-  assert.ok(closing.includes(`href="${store}"`));
-  assert.match(closing, /alt="Download on the App Store"/);
+  const header = html.split('</header>')[0];
   const hero = html.split('class="hero"')[1].split('</section>')[0];
+  assert.doesNotMatch(html, /Current app|Already have the app|How to update/i);
+  assert.match(closing, /Passport is coming in a future update/);
+  for (const section of [header, closing]) {
+    assert.ok(section.includes(`<a class="download" href="${store}">Download</a>`));
+  }
+  assert.equal(html.match(/download-on-the-app-store\.svg/g)?.length, 1);
+  assert.ok(hero.includes(`<a class="store" href="${store}"><img src="/landing/assets/download-on-the-app-store.svg"`));
+  assert.match(hero, /alt="Download on the App Store"/);
+  assert.match(hero, /Watch preview/);
   assert.match(hero, /Passport · Preview/);
   assert.match(hero, /passport\.webp[^>]*fetchpriority="high"/);
   assert.doesNotMatch(hero, /discover\.webp|quiz/i);
   assert.match(hero, /href="\/landing\/assets\/app-demo\.mp4/);
-  assert.match(preview, /href="#together">Current app/);
   assert.match(preview, /Sign in with Apple is required/);
   for (const id of ['travel', 'friends', 'duo']) {
     const heading = preview.split(`id="${id}"`)[1].split('</h2>')[0];
@@ -30,10 +34,8 @@ test('Passport leads the preview and only the current app has a download badge',
   }
 });
 
-test('the landing page leads returning users to an in-place update and their earlier journal', async () => {
-  const hero = html.split('class="hero"')[1].split('</section>')[0];
-  const link = hero.match(/<a [^>]*href="\/support#update"[^>]*>(.*?)<\/a>/s);
-  assert.match(link?.[1] ?? '', /How to update/);
+test('Support keeps the in-place update guide and earlier journal instructions', async () => {
+  assert.match(html, /href="\/support">Support/);
   assert.doesNotMatch(html, /in development|will require Sign in with Apple/i);
   const support = await readFile(new URL('support.html', landing), 'utf8');
   const guide = support.match(/<section id="update"[^>]*>([\s\S]*?)<\/section>/)?.[1];

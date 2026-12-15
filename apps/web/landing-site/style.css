@@ -50,7 +50,7 @@ p { line-height: 1.55; text-wrap: pretty }
 }
 .brand { display: inline-flex; align-items: center; gap: .5em; font: 600 1.55rem/1 var(--serif); letter-spacing: -.05em; text-decoration: none }
 .brand img { border-radius: 23%; box-shadow: 0 1px 2px #173d331a }
-.site-header nav { display: flex; gap: clamp(22px, 3vw, 54px); font-size: .9375rem; font-weight: 500 }
+.site-header nav { display: flex; align-items: center; gap: clamp(22px, 3vw, 54px); font-size: .9375rem; font-weight: 500 }
 .site-header nav a, .site-footer nav a { display: inline-flex; align-items: center; min-height: 44px; text-decoration: none }
 .site-header nav a:hover, .site-footer a:hover { text-decoration: underline; text-underline-offset: .35em }
 .site-footer { display: flex; align-items: center; justify-content: space-between; border-top: 1px solid var(--line); padding-block: 24px; font-size: .875rem; color: var(--muted) }
@@ -81,13 +81,13 @@ body:not(.care-page) > .site-header { position: absolute; inset: 0 0 auto; paddi
 .intro h1 { font-size: clamp(5rem, 8.3vw, 9rem); line-height: .98; margin-left: -.035em }
 .intro h1 em { letter-spacing: -.063em }
 .intro > p:not(.eyebrow) { max-width: 21em; margin-top: clamp(20px, 2vw, 32px); font-size: clamp(1.125rem, 1.46vw, 1.5rem); letter-spacing: -.018em; line-height: 1.47 }
-.app-links { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 24px; margin-top: 28px }
-.watch {
+.app-links { display: flex; flex-wrap: wrap; align-items: center; gap: 16px 20px; margin-top: 28px }
+.watch, .download {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: .75em;
-  min-height: 52px;
+  min-height: 48px;
   padding: 0 1.5em;
   border-radius: 40px;
   color: #fffdf6;
@@ -97,13 +97,12 @@ body:not(.care-page) > .site-header { position: absolute; inset: 0 0 auto; paddi
   font-weight: 600;
 }
 .watch span { font-size: .8em }
-.watch:hover { background: #275d4d }
+.watch:hover, .download:hover { background: #275d4d }
+.site-header nav .download { padding-inline: 1.25em; font-size: inherit }
+.site-header nav .download:hover { text-decoration: none }
 .duo .watch { margin-top: 48px; background: var(--ink); color: var(--paper) }
 .duo .watch:hover { text-decoration: underline }
-.update-guide { display: grid; align-content: center; min-height: 48px; font-size: .875rem; line-height: 1.5; text-decoration: none }
-.update-guide > span { font-weight: 600; text-decoration: underline; text-decoration-color: var(--accent) }
-.update-guide:hover > span { color: var(--accent) }
-.store { display: inline-flex; padding: 12px }
+.store { display: inline-flex }
 .store img { height: 48px; width: auto }
 .device {
   position: relative;
@@ -119,7 +118,7 @@ body:not(.care-page) > .site-header { position: absolute; inset: 0 0 auto; paddi
 .device::after { content: ""; position: absolute; width: 27%; height: 3.2%; left: 36.5%; top: calc(8px + 1.1%); border-radius: 99px; background: #080908 }
 @media (max-width: 1050px) {
   .section-width { width: 89% }
-  body:not(.care-page) > .site-header { padding-right: 12% }
+  body:not(.care-page) > .site-header { padding-right: 7% }
   .intro h1 { font-size: 9vw }
   .cover { grid-template-columns: 51% 31% }
   .intro > p:not(.eyebrow) { max-width: 19em }
@@ -155,9 +154,8 @@ body:not(.care-page) > .site-header { position: absolute; inset: 0 0 auto; paddi
 }
 @media (max-width: 365px) {
   .site-header nav { gap: 10px; font-size: .75rem }
-  .app-links { gap: 8px 12px }
-  .watch { font-size: .8125rem }
-  .update-guide { font-size: .75rem }
+  .app-links { gap: 12px }
+  .watch { font-size: .8125rem; padding-inline: .875em }
   .brand { font-size: 1.0625rem; gap: 6px }
   .brand img { width: 29px }
   .cover { padding-top: 76px }
@@ -167,10 +165,12 @@ body:not(.care-page) > .site-header { position: absolute; inset: 0 0 auto; paddi
 }
 @media (prefers-reduced-motion: no-preference) {
   html { scroll-behavior: smooth }
-  .store, .watch { transition: transform .22s ease }
-  .store:hover, .watch:hover { transform: translateY(-2px) }
+  .watch { transition: transform .22s ease }
+  .watch:hover { transform: translateY(-2px) }
 }
 @media (min-width: 781px) and (max-width: 1150px) {
+  .hero .watch { padding-inline: 1em }
+  .site-header nav { font-size: .875rem; gap: clamp(14px, 1.9vw, 22px) }
   .coast { top: auto; height: auto; mask-image: linear-gradient(transparent, #000 9%) }
 }
 @media (min-width: 1151px) {
@@ -382,11 +382,11 @@ html:has(dialog[open]) { overflow: hidden }
 .wide::after { content: none }
 .closing { background: var(--card) }
 .closing .section-width > img { border-radius: 23%; margin: 0 auto 30px }
-.closing .store { margin-top: 22px }
+.closing .download { margin-top: 32px; background: var(--ink); color: var(--paper) }
+.closing .download:hover { text-decoration: underline }
 
 @media (max-width: 1050px) {
   .quiz { gap: 5% }
-  .site-header nav { font-size: .875rem; gap: 18px }
   .tabs { justify-content: space-between; gap: 0 }
   .spread:has(.tabs:not([hidden])) { padding-left: 42vw }
   .tabs:not([hidden]) + .chapters { min-height: 15rem }
