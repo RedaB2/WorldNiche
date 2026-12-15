@@ -2,7 +2,7 @@
 
 ## Version 2.0
 
-The [English (U.S.) screenshot collection](2.0/README.md) opens with Passport on iPhone, unfolded iPhone Duo and iPad. The [2.0 manifest](2.0/manifest.json) records each device’s display order and file checksums.
+The [English (U.S.) screenshot collection](2.0/README.md) opens with Passport on iPhone, unfolded iPhone Duo and iPad. The [24-second iPhone preview](2.0/preview/README.md) follows a visit from Passport to Journal. The [2.0 manifest](2.0/manifest.json) records each device’s display order and file checksums.
 
 ## Version 1.1
 

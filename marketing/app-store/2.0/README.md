@@ -1,6 +1,6 @@
 # WorldNiche 2.0 screenshots
 
-Each en-US set opens with Passport, Journal and Explore, followed by rankings, Where next?, postcards, friend stamps and the daily quiz. The [manifest](manifest.json) records the order within each display type. The upload files are the opaque sRGB PNGs under `en-US/<device>/screenshots/`. The full-resolution [native captures](source/) are inputs to the renderer. Each screenshot entry records SHA-256 for the poster and its corresponding source. No delivery state is implied.
+Each en-US set opens with Passport, Journal and Explore, followed by rankings, Where next?, postcards, friend stamps and the daily quiz. The [manifest](manifest.json) records the order within each display type. The upload files are the opaque sRGB PNGs under `en-US/<device>/screenshots/`. The full-resolution [native captures](source/) are inputs to the renderer. Each screenshot entry records SHA-256 for the poster and its corresponding source. The [iPhone preview](preview/README.md) has its own recording notes. App Store Connect processed all 24 posters and the preview for the 2.0 draft. The delivered checksums match the files here.
 
 | Display | Capture | Poster |
 | --- | --- | --- |

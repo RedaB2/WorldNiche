@@ -1,5 +1,12 @@
 # App Store readiness
 
+## December 15, 2026 draft
+
+[2.0 (24)](https://appstoreconnect.apple.com/apps/6824807927/distribution/ios/version/d5f64954-1efd-4bea-8e2a-1ff6a4a9e8f0) is set to manual release. Travel is primary and Education is secondary. The [listing](../metadata/version/2.0/en-US.json), [24 screenshots and preview](../marketing/app-store/2.0/README.md) and review notes are in the draft. The public API found no blockers. The marketing URL intentionally leads to the [product homepage](https://worldniche.app).
+
+- Before submission, check the [TestFlight results](testflight.md), hosted UI run and App Store Connect declarations. Reviewers use Sign in with Apple to create a full account. The private friendship invitation only exercises social features. Check it is still valid before review. Keep it out of source control.
+- At launch, apply the held [privacy labels](2.0-privacy.md) before making 2.0 available. Keep the [Major Update event](../metadata/events/2.0/README.md) unscheduled until the update is downloadable.
+
 ## November 24, 2026 submission
 
 Apple accepted **WorldNiche 1.1 (16)** on November 25 at 04:08:59 UTC (November 24 at 8:08 p.m. Pacific). The submission and version both returned `WAITING_FOR_REVIEW`. The production build is attached, release type is `AFTER_APPROVAL`, and phased release is off. [App Store Connect](https://appstoreconnect.apple.com/apps/6824807927/distribution/ios/version/4dbad769-db86-4262-9bdb-474fcc4fe7fc)

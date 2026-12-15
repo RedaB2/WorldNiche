@@ -1,5 +1,13 @@
 # TestFlight
 
+## December 15, 2026 internal TestFlight
+
+[WorldNiche 2.0 (24)](https://github.com/RedaB2/WorldNiche/commit/00e4a42a97160b04e35fdd8e67c484a3a5d1db66) is valid and in beta testing for **Release Checks** only. The archive includes the [upgrade welcome](https://github.com/RedaB2/WorldNiche/pull/52) and [Passport event link](../metadata/events/2.0/README.md). The signed archive and IPA passed release checks. Six focused UI scenarios passed on each of iPhone and unfolded Duo. The [full hosted suite](https://github.com/RedaB2/WorldNiche/actions/runs/49648366164) runs against the archive commit.
+
+Update in place on the original device with the same Apple Account. Check the one-time welcome, guest import if applicable, saved notes in Explore and an unfinished visit when opening the event link. Verify optional Photos, foreground and background location, notifications and personal picks separately.
+
+Use consenting disposable accounts for Apple sign-in, recovery, friend sharing, removal and deletion. Opening a new Passport invitation can immediately share synced country stamps and an exploration count. Delete only the test account. Keep the signed packages and verification records in ignored `outputs/testflight/2.0-24/`.
+
 ## November 20, 2026 internal TestFlight
 
 **1.0.2 (14)** is valid and in internal beta testing. App Store Connect confirmed the exact build belongs to **Release Checks**, with one tester, verified What to Test notes and automatic notifications enabled. Open TestFlight, choose WorldNiche and select Update or Install.

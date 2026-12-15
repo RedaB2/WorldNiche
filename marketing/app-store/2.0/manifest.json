@@ -218,6 +218,14 @@
       "height": 2752,
       "sha256": "9613c5d229f7b75464d8ff050a1e150d3656d3c484eb800a49dd5b22cb62484e",
       "sourceSha256": "96b0e4e7f3c0962406684f060b68abb5ba66da598de8b883a9ce733a49c75e3d"
+    },
+    {
+      "file": "2.0/preview/01-passport-journal.mp4",
+      "width": 886,
+      "height": 1920,
+      "durationSeconds": 24,
+      "sha256": "1704136dc72284f619cb129d8be76969e3dc284551eaa74d882db1d9598805ca",
+      "posterTime": "00:00:01:00"
     }
   ]
 }
