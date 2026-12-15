@@ -11,7 +11,7 @@
 
   function finish() {
     scene.dataset.state = 'connected';
-    status.textContent = 'You’re connected';
+    status.textContent = 'Connected Passports';
     replay.hidden = motion.matches;
   }
 
@@ -19,13 +19,16 @@
     if (motion.matches || document.hidden || !inView) return;
     played = true;
     scene.dataset.state = 'sending';
-    status.textContent = 'An invite is on its way';
+    status.textContent = 'Sending an invitation…';
     replay.hidden = true;
   }
 
   replay.addEventListener('click', play);
   envelope.addEventListener('animationend', event => {
-    if (event.animationName === 'deliver-invite') finish();
+    if (event.animationName === 'deliver-invite' && scene.dataset.state === 'sending') finish();
+  });
+  envelope.addEventListener('animationcancel', () => {
+    if (scene.dataset.state === 'sending') finish();
   });
   motion.addEventListener('change', () => {
     played = true;
@@ -38,7 +41,7 @@
 
   if (typeof IntersectionObserver === 'function' && !motion.matches) {
     scene.dataset.state = 'waiting';
-    status.textContent = 'A little closer, wherever you are';
+    status.textContent = 'A Passport invitation';
     new IntersectionObserver(([entry]) => {
       inView = entry.isIntersecting && entry.intersectionRatio >= 0.5;
       if (inView && !played) play();

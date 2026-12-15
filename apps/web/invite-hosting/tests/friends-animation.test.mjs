@@ -37,7 +37,7 @@ test('the invite plays once in view, completes, and only replays on request', ()
   assert.equal(s.replay.hidden, true);
   s.end();
   assert.equal(s.scene.dataset.state, 'connected');
-  assert.equal(s.status.textContent, 'You’re connected');
+  assert.equal(s.status.textContent, 'Connected Passports');
   s.visible(false); s.visible(true);
   assert.equal(s.scene.dataset.state, 'connected');
   s.replay.emit('click');
@@ -60,6 +60,11 @@ test('Reduce Motion shows the completed connection and never starts the invite',
 test('leaving the section or hiding the tab finishes active motion', () => {
   const s = setup(); s.visible(true); s.visible(false);
   assert.equal(s.scene.dataset.state, 'connected');
+  const cancelled = setup();
+  cancelled.visible(true);
+  cancelled.envelope.emit('animationcancel');
+  assert.equal(cancelled.scene.dataset.state, 'connected');
+  assert.equal(cancelled.replay.hidden, false);
   const hidden = setup({ hidden: true }); hidden.visible(true);
   assert.equal(hidden.scene.dataset.state, 'waiting');
   hidden.document.hidden = false; hidden.document.emit('visibilitychange');
@@ -76,10 +81,19 @@ test('older browsers keep the complete illustration and a working explicit repla
   assert.equal(s.scene.dataset.state, 'connected');
 });
 
-test('the site preserves the original onboarding portraits', async () => {
-  const originals = {'ari': '9a65855201892cef962d5b6885c3c1e7618e51e12dcb6eae023acc93b87f4e00', 'sam': 'dc42784d43f39de4a0b37c4bd95c2b010adf3b0b478ef3bdc6933c2e56cf40c9'};
+test('the invitation appears alongside a real friend Passport and optimized onboarding portraits', async () => {
+  const html = await readFile(new URL('../../landing-site/index.html', import.meta.url), 'utf8');
+  assert.match(html, /id="friend-invite" data-state="connected"/);
+  assert.match(html, /src="\/landing\/friends.js/);
+  assert.match(html, /src="\/landing\/assets\/friends.webp/);
+  assert.match(html, /notes, photos and reading history stay private/);
+  const styles = await readFile(new URL('../../landing-site/style.css', import.meta.url), 'utf8');
+  assert.match(styles, /@media \(prefers-reduced-motion: no-preference\) {\s*\[data-state="sending"\] .connection-envelope { animation: deliver-invite/);
+  const originals = {'ari': '2ac60b3e1d243478a04848589cc3d9cdf59a7968c66609ab865c8b616b270790', 'sam': 'edde50572160077822b6fe0a50837facff07046be876fedb4757daf474e8ac59'};
   for (const [name, hash] of Object.entries(originals)) {
-    const web = await readFile(new URL(`../../landing-site/assets/friend-${name}.png`, import.meta.url));
+    const web = await readFile(new URL(`../../landing-site/assets/friend-${name}.webp`, import.meta.url));
+    assert.ok(html.includes(`friend-${name}.webp`));
+    assert.ok(web.length < 30000);
     assert.equal(createHash('sha256').update(web).digest('hex'), hash);
   }
 });

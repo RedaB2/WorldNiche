@@ -8,18 +8,24 @@ const html = await readFile(new URL('index.html', landing), 'utf8');
 const script = await readFile(new URL('tour.js', landing), 'utf8');
 const { apple, website } = JSON.parse(await readFile(new URL('../../../../ops/production.json', import.meta.url)));
 
-test('the released app has its own store links, separate from the travel and Duo previews', () => {
+test('Passport leads the preview and only the current app has a download badge', () => {
   const store = `https://apps.apple.com/app/id${apple.appID}`;
   assert.match(html, /<script\b[^>]*src="\/landing\/tour\.js[?"]/);
-  for (const name of ['hero', 'closing']) {
-    const section = html.split(`class="${name}"`)[1].split('</section>')[0];
-    assert.ok(section.includes(`href="${store}"`));
-    assert.match(section, /alt="Download on the App Store"/);
-  }
-  const previews = html.slice(html.indexOf('id="travel"'), html.indexOf('id="together"'));
-  assert.doesNotMatch(previews, /apps\.apple\.com/);
-  for (const id of ['travel', 'duo']) {
-    const heading = previews.split(`id="${id}"`)[1].split('</h2>')[0];
+  const [preview, closing] = html.split('id="together"');
+  assert.doesNotMatch(preview, /apps\.apple\.com|Download on the App Store/);
+  assert.match(closing, /Current app · On the App Store/);
+  assert.match(closing, /Passport is coming in a future update/);
+  assert.ok(closing.includes(`href="${store}"`));
+  assert.match(closing, /alt="Download on the App Store"/);
+  const hero = html.split('class="hero"')[1].split('</section>')[0];
+  assert.match(hero, /Passport · Preview/);
+  assert.match(hero, /passport\.webp[^>]*fetchpriority="high"/);
+  assert.doesNotMatch(hero, /discover\.webp|quiz/i);
+  assert.match(hero, /href="\/landing\/assets\/app-demo\.mp4/);
+  assert.match(preview, /href="#together">Current app/);
+  assert.match(preview, /Sign in with Apple is required/);
+  for (const id of ['travel', 'friends', 'duo']) {
+    const heading = preview.split(`id="${id}"`)[1].split('</h2>')[0];
     assert.match(heading.replace(/<[^>]*>/g, ' '), /\bpreview\b/i);
   }
 });
@@ -57,6 +63,9 @@ test('download copy and social previews omit release numbers and pricing', () =>
 test('the social image and every responsive image source resolve to local assets', async () => {
   const social = new URL(html.match(/property="og:image"[^>]*content="([^"]+)"/)[1]);
   assert.equal(social.origin, website.url);
+  assert.match(html, /property="og:description" content="[^"]*preview of Passport/i);
+  assert.match(html, /name="description" content="Preview Passport/);
+  assert.equal(html.match(/name="twitter:image" content="([^"]+)"/)[1], social.href);
   const paths = new Set([social.pathname]);
   for (const [tag] of html.matchAll(/<(?:img|source)\b[^>]*>/g)) {
     if (tag.includes('type="video/')) continue;
@@ -139,6 +148,8 @@ test('either quiz outcome reveals the answer and opens the country story on requ
 test('travel tabs synchronize keyboard focus, selection and the visible chapter', () => {
   const { tabs, panels, document } = setup();
   assert.equal(tabs.hidden, false);
+  assert.deepEqual(tabs.children.map(tab => tab.getAttribute('aria-controls')),
+    ['log', 'journal', 'ranking', 'postcard', 'explore']);
   function selected(index) {
     tabs.children.forEach((tab, i) => {
       const panel = panels.get(tab.getAttribute('aria-controls'));
@@ -170,6 +181,10 @@ test('a horizontal swipe changes chapters while a vertical scroll keeps the curr
     chapters.emit('touchstart', { touches: [{ clientX: 150, clientY: 200 }] });
     chapters.emit('touchend', { changedTouches: [{ clientX, clientY }] });
   };
+  chapters.emit('touchstart', { touches: [{ clientX: 150, clientY: 200 }] });
+  chapters.emit('touchcancel');
+  chapters.emit('touchend', { changedTouches: [{ clientX: 40, clientY: 215 }] });
+  assert.equal(tabs.children[0].tabIndex, 0);
   swipe(40, 215);
   assert.equal(tabs.children[1].tabIndex, 0);
   swipe(70, 400);
@@ -181,11 +196,12 @@ test('a horizontal swipe changes chapters while a vertical scroll keeps the curr
 test('the Duo switch shows only the pressed screen', () => {
   const { layouts, panels } = setup();
   assert.equal(layouts.hidden, false);
-  const [explore, journal, passport] = layouts.children;
-  for (const button of [null, journal, passport, explore]) {
+  const [passport, journal, explore] = layouts.children;
+  assert.equal(passport.getAttribute('aria-controls'), 'duo-passport');
+  for (const button of [null, journal, explore, passport]) {
     button?.emit('click');
     for (const option of layouts.children) {
-      const current = option === (button ?? explore);
+      const current = option === (button ?? passport);
       assert.equal(panels.get(option.getAttribute('aria-controls')).hidden, !current);
       assert.equal(option.getAttribute('aria-pressed'), String(current));
     }
