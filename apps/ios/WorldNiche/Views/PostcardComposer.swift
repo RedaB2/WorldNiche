@@ -49,7 +49,8 @@ struct PostcardComposer: View {
             Text("Only this image leaves WorldNiche. You can’t revoke copies once shared.")
                 .font(.footnote).foregroundStyle(Palette.muted)
         }
-        .sheet(isPresented: $choosingExcerpt) {
+        // A sheet over the full-screen studio dismisses itself on iOS 27.2.
+        .fullScreenCover(isPresented: $choosingExcerpt) {
             JournalExcerptPicker(memory: visit.memory, limit: excerptLimit) { excerpt = $0 }
         }
         .onChange(of: social.travel.workspaceID) { dismiss() }

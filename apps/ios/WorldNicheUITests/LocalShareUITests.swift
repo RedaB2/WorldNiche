@@ -80,26 +80,58 @@ final class LocalShareUITests: XCTestCase {
         app.buttons["makePostcard"].tap()
         let preview = app.images["postcardPreview"]
         XCTAssertTrue(preview.waitForExistence(timeout: 8))
-        XCTAssertTrue(preview.label.contains("0 photos"))
-        XCTAssertFalse(preview.label.contains("Kyoto"))
-        XCTAssertFalse(preview.label.contains("2026"))
         let original = preview.label
+        let countryOnly = "Postcard from Japan, 0 photos."
+        XCTAssertEqual(original.trimmingCharacters(in: .whitespaces), countryOnly)
         proof("Postcard with only the country", app)
-        app.buttons["chooseExcerpt"].tap()
+
         let add = app.buttons["addExcerpt"]
-        XCTAssertTrue(add.waitForExistence(timeout: 6))
-        XCTAssertFalse(add.isEnabled)
+        let selected = app.staticTexts["selectedExcerpt"]
         let memory = app.descendants(matching: .any)["journalSelection"].firstMatch
-        let start = memory.coordinate(withNormalizedOffset: .zero)
-        start.withOffset(CGVector(dx: 38, dy: 26)).press(forDuration: 0.9)
-        XCTAssertTrue(app.staticTexts["selectedExcerpt"].waitForExistence(timeout: 4))
-        XCTAssertEqual(app.staticTexts["selectedExcerpt"].label, "Kyoto")
+
+        func openPicker() {
+            app.buttons["chooseExcerpt"].tap()
+            XCTAssertTrue(add.waitForExistence(timeout: 6))
+            XCTAssertFalse(add.isEnabled)
+            XCTAssertFalse(selected.exists)
+        }
+
+        func selectKyoto() {
+            let start = memory.coordinate(withNormalizedOffset: .zero)
+            start.withOffset(CGVector(dx: 38, dy: 26)).press(forDuration: 0.9)
+            XCTAssertTrue(selected.waitForExistence(timeout: 4))
+            XCTAssertEqual(selected.label, "Kyoto")
+            XCTAssertTrue(add.isEnabled)
+        }
+
+        openPicker()
+        XCTAssertFalse(add.waitForNonExistence(timeout: 3), "The picker must stay open until the user acts.")
+        selectKyoto()
         add.tap()
         XCTAssertTrue(preview.waitForExistence(timeout: 6))
-        XCTAssertTrue(preview.label.contains("Kyoto"))
-        XCTAssertFalse(preview.label.contains("sunrise"))
-        XCTAssertFalse(preview.label.contains("2026"))
+        XCTAssertTrue(preview.wait(for: \.label, toEqual: countryOnly + " Kyoto", timeout: 4))
         XCTAssertTrue(app.buttons["sharePostcardImage"].isEnabled)
+
+        openPicker()
+        selectKyoto()
+        // Extend the trailing selection handle to the comma in the travel fixture.
+        let text = memory.coordinate(withNormalizedOffset: .zero)
+        text.withOffset(CGVector(dx: 60, dy: 43)).press(forDuration: 0.15,
+            thenDragTo: text.withOffset(CGVector(dx: 136, dy: 43)), withVelocity: .slow, thenHoldForDuration: 0.2)
+        let phrase = "Kyoto at sunrise"
+        XCTAssertTrue(selected.wait(for: \.label, toEqual: phrase, timeout: 4))
+        proof("Only the chosen phrase", app)
+        add.tap()
+        XCTAssertTrue(preview.waitForExistence(timeout: 6))
+        let postcard = countryOnly + " " + phrase
+        XCTAssertTrue(preview.wait(for: \.label, toEqual: postcard, timeout: 4))
+        proof("Postcard with the selected excerpt", app)
+
+        openPicker()
+        selectKyoto()
+        app.buttons["Cancel"].tap()
+        XCTAssertTrue(preview.waitForExistence(timeout: 6))
+        XCTAssertEqual(preview.label, postcard)
         app.buttons["removeExcerpt"].tap()
         XCTAssertTrue(preview.wait(for: \.label, toEqual: original, timeout: 4))
     }
