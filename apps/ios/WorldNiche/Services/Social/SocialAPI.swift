@@ -541,7 +541,8 @@ actor SocialAPI {
             // means the server rejected this session independently of JWT age.
             if error.status == 401 || error.code == "28000" { try await expireSession() }
             switch error.status {
-            case 404 where path == "rest/v1/rpc/friend_passports" || path == "rest/v1/rpc/supports_private_reading":
+            case 404 where ["friend_passports", "supports_private_reading", "profile_stamps", "set_profile_stamps"]
+                .contains(where: { path == "rest/v1/rpc/\($0)" }):
                 throw PassportError.unsupported
             case 429: throw SocialError.rateLimited
             case 500...599: throw SocialError.unavailable

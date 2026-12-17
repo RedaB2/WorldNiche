@@ -1,6 +1,6 @@
 # Travel journal and Passport
 
-The 2.0 backend adds ten migrations after the original ten. Public Passport links require separate activation. See [deployment](deployment.md) for the existing release process.
+The 2.0 backend adds ten migrations after the original ten. Profile stamp choices add a separate migration after those. Public Passport links require separate activation. See [deployment](deployment.md) for the existing release process.
 
 ## Local setup
 
@@ -20,6 +20,7 @@ The local PostgreSQL harness applies the existing ten migrations through `202611
 | `20261213000100_passport_links.sql` | Owner inventory, export, cleanup and revocation with creation and preview disabled |
 | `20261213173042_connected_passports.sql` | Single-use friend invitations, shared country stamps and exploration totals |
 | `20261214032533_where_next_spend_guards.sql` | [Where next](where-next.md#cost-and-limits) burst limits, cost reservations and ranking refreshes |
+| `20261217204600_profile_stamps.sql` | Ordered profile stamps from existing visits, visible only to the owner and connected Passports |
 
 Run these checks from the repository root. The backend suite creates a disposable local database. Never run its bootstrap or fixtures against a hosted project.
 
@@ -63,9 +64,13 @@ Concurrent edits retain a private draft under **Journal → Compare edits**. A d
 
 Choose **Profile → Friends → Add a friend** to send a single-use invitation. Send directly to the intended friend. Opening the invitation in WorldNiche with a signed-in friend profile connects the two accounts. A brief banner shows the friend’s approved name. If signed out, choose **Continue with invitation** at sign-in and complete profile setup. When both apps support this invitation, each friend sees one stamp per country visited and an exploration count. Current and future synced visits appear automatically. Country names come from the catalog. Website and messaging previews never connect accounts.
 
-Open a friend’s Passport and choose **What they see** to check your side. **Visited** counts countries with synced trips. **Explored** counts countries you read about in the app. Individual readings, visit dates, repeat trips, photos, ratings, notes and bookmarks stay private. Deleting the final synced visit to a country removes its stamp. Pull down to refresh. Removing or blocking the friend ends access immediately on the server. Replaying a used invitation cannot reconnect you.
+Choose **Customize profile** to edit your display name, select an illustrated portrait, add a photo or use initials. Photos and portraits use the same approval process. Tap either stamp to change that side. Picking the other side’s stamp swaps the pair. The picker lists countries in your Passport, with **See all stamps** for more than ten. Tap **Done** to save or **Cancel** to discard the preview.
 
-Existing friendships, older links and older clients keep individual grants. To manage those, choose a person under **Profile → Friends** and tap **Share a visit**. Each stamp starts with only the country of a synced visit. Preview an optional year, month with year or selected highlights before sharing. Choose **What they see** to inspect or stop sharing a stamp. The map and counts include only stamps shared with that friend. Return visits count separately. Visits without a shared year appear below dated trips.
+Your connected friends see your chosen stamps only for countries already in your shared Passport. Unfilled slots use country-code order so they reveal neither dates nor private rankings. A single country appears once. Older services store an edit on the device only.
+
+Open a friend’s Passport and choose **Both visited** for the countries on both connected Passports. Your own Passport is in the Passport tab. **Visited** counts countries with synced trips. **Explored** counts countries you read about in the app. Individual readings, visit dates, repeat trips, photos, ratings, notes and bookmarks stay private. Deleting the final synced visit to a country removes its stamp. Pull down to refresh. Removing or blocking the friend ends access immediately on the server. Replaying a used invitation cannot reconnect you.
+
+Existing friendships, older links and older clients keep individual grants. To manage those, choose a person under **Profile → Friends** and tap **Share a visit**. Each stamp starts with only the country of a synced visit. Preview an optional year, month with year or selected highlights before sharing. Expand **Manage shared visits** to inspect or stop sharing a stamp. The map and counts include only stamps shared with that friend. Return visits count separately. Visits without a shared year appear below dated trips.
 
 Individually selected stamps are snapshots. Editing the private visit does not expand the grant. Stop sharing and choose the visit again to change the selection. Deleting a visit removes its stamps when the deletion syncs. Removing a friend, blocking, account deletion or a restriction revokes access in both directions. Reconnecting does not restore stamps. A stale send cannot reopen access. Revocation takes effect on the server immediately. An open screen updates on refresh. A screenshot or other saved copy cannot be recalled.
 

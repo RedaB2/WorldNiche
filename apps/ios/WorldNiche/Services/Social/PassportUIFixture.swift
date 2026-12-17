@@ -8,14 +8,32 @@ struct PassportUIFixture {
     private static let lina = "44444444-4444-4444-8444-444444444444"
     private static let sam = "55555555-5555-4555-8555-555555555555"
 
-    static func profiles(photo: String) -> [[String: Any]] {
-        [
+    static func visits(for mode: String) -> [String]? {
+        switch mode {
+        case "passports-empty": []
+        case "passports-single": ["JP"]
+        case "passports-shelf": ["JP", "MA", "FR", "IT", "BR"]
+        case "passports-many": ["JP", "MA", "FR", "IT", "BR", "KR", "US", "GR", "PT", "NZ", "LB", "CA"]
+        default: nil
+        }
+    }
+
+    static let linaPhoto = "\(lina)/44444444-4444-4444-8444-444444444444.jpg"
+    static let samPhoto = "\(sam)/55555555-5555-4555-8555-555555555555.jpg"
+
+    static func profiles(photo: String, portraits: Bool) -> [[String: Any]] {
+        var friends: [[String: Any]] = [
             ["id": jun, "display_name": "Jun", "avatar": "wave", "avatar_path": photo],
             ["id": lina, "display_name": "Lina", "avatar": "sun"],
             // A legacy exploration opt-in with no travel grants.
             ["id": sam, "display_name": "Sam", "avatar": "leaf",
              "share_exploration": true, "country_ids": ["JP", "MA"], "explored_count": 2]
         ]
+        if portraits {
+            friends[1]["avatar_path"] = linaPhoto
+            friends[2]["avatar_path"] = samPhoto
+        }
+        return friends
     }
 
     private struct Pair {
@@ -27,6 +45,8 @@ struct PassportUIFixture {
     }
 
     private var pairs = [String: Pair]()
+    var ownCountries = ["GR", "JP", "MA"]
+    var featured = [String]()
 
     init(demo: Bool = false, manual: Bool = false) {
         pairs[Self.jun] = Pair()
@@ -68,8 +88,9 @@ struct PassportUIFixture {
                 let pair = pairs[friend]!
                 var row: [String: Any] = ["friend_id": friend, "version": pair.version, "received": pair.received, "sent": pair.sent]
                 if let countries = pair.countries {
-                    row["theirs"] = ["countries": countries, "explored_count": pair.explored] as [String: Any]
-                    row["mine"] = ["countries": ["GR", "JP", "MA"], "explored_count": 12] as [String: Any]
+                    row["theirs"] = ["countries": countries, "explored_count": pair.explored,
+                                     "featured": friend == Self.jun ? ["PT", "MA"] : []] as [String: Any]
+                    row["mine"] = ["countries": ownCountries, "explored_count": 12, "featured": featured] as [String: Any]
                 }
                 return row
             }

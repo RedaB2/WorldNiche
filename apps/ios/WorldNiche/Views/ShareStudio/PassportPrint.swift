@@ -294,6 +294,7 @@ struct PassportPrint: Equatable {
 struct StampBookArtwork: View {
     let country: Country
     let index: Int
+    var ground: Color = Palette.paper
 
     var body: some View {
         Canvas { graphics, size in
@@ -301,7 +302,7 @@ struct StampBookArtwork: View {
                 UIGraphicsPushContext(context)
                 defer { UIGraphicsPopContext() }
                 Self.draw(country, index: index, in: context, center: CGPoint(x: size.width / 2, y: size.height / 2),
-                          unit: size.width, ground: UIColor(Palette.paper), wrapName: true)
+                          unit: size.width, ground: UIColor(ground), wrapName: true)
             }
         }
         .aspectRatio(129.0 / 150, contentMode: .fit)

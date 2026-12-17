@@ -88,7 +88,16 @@ enum SocialUITestFixture {
             journal.toggleSaved(country)
         }
         if mode == "marketing" { seedMarketingJournal(journal) }
-        if mode.hasPrefix("passports") {
+        if let visits = PassportUIFixture.visits(for: mode) {
+            if mode == "passports-shelf" {
+                defaults.set(["JP", "MA"], forKey: "niche.profileStamps.\(owner.uuidString)")
+            }
+            let seed = TravelStore(defaults: defaults)
+            seed.activate(owner)
+            for (index, id) in visits.enumerated() {
+                _ = seed.save(TravelVisit(countryId: id, year: 2026 - index))
+            }
+        } else if mode.hasPrefix("passports") {
             let seed = TravelStore(defaults: defaults)
             seed.activate(owner)
             _ = seed.save(TravelVisit(countryId: "JP", year: 2026, month: 5, day: 8, styles: ["Food", "Art"],
@@ -265,6 +274,8 @@ private final class SocialUIResponses: @unchecked Sendable {
         whereNextEnabled = false
         reviews = ReviewUIFixture()
         passports = PassportUIFixture(demo: mode.hasPrefix("passports"), manual: mode == "passports-manual")
+        if let visits = PassportUIFixture.visits(for: mode) { passports.ownCountries = visits.sorted() }
+        if mode == "passports-shelf" { passports.featured = ["JP", "MA"] }
         postcards = []
         travelRows = [:]
         travelPhotos = [:]
@@ -319,7 +330,8 @@ private final class SocialUIResponses: @unchecked Sendable {
         guard request.value(forHTTPHeaderField: "Authorization") == "Bearer ui-test-token-never-real" else {
             return (401, Data("{}".utf8), 0)
         }
-        let body = Self.body(request)
+        let data = Self.payload(request)
+        let body = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] ?? [:]
         let value: Any
         var delay: TimeInterval = 0
         switch request.url?.path {
@@ -364,6 +376,16 @@ private final class SocialUIResponses: @unchecked Sendable {
         case "/rest/v1/rpc/country_reviews", "/rest/v1/rpc/review_signals",
              "/rest/v1/rpc/publish_country_review", "/rest/v1/rpc/review_action":
             value = reviews.respond(to: request.url?.lastPathComponent ?? "", body: body)
+        case "/rest/v1/rpc/profile_stamps", "/rest/v1/rpc/set_profile_stamps":
+            if mode == "passports-old" { return (404, Data(), 0) }
+            if mode == "passports-offline" { return (503, Data(), 0) }
+            guard body["p_owner"] as? String == currentOwner.uuidString else { return (403, Data(), 0) }
+            if let ids = body["p_countries"] as? [String] {
+                guard ids.count <= 2, Set(ids).count == ids.count,
+                      Set(ids).isSubset(of: passports.ownCountries) else { return (400, Data(), 0) }
+                passports.featured = ids
+            }
+            value = ["featured": passports.featured]
         case "/rest/v1/rpc/friend_passports", "/rest/v1/rpc/share_passport_visit",
              "/rest/v1/rpc/revoke_passport_visit", "/rest/v1/rpc/supports_private_reading":
             if mode == "passports-old" { return (404, Data(), 0) }
@@ -412,7 +434,7 @@ private final class SocialUIResponses: @unchecked Sendable {
             value = ["attempts": mode == "quiz" ? attempts : [], "board": mode == "quiz" ? board : []]
         case "/rest/v1/rpc/list_friends":
             if mode.hasPrefix("passports") {
-                value = PassportUIFixture.profiles(photo: photoPath)
+                value = PassportUIFixture.profiles(photo: photoPath, portraits: mode == "passports-shelf")
                 break
             }
             let updated = mode == "friend" && Date() >= friendUpdateAt
@@ -425,6 +447,10 @@ private final class SocialUIResponses: @unchecked Sendable {
                 friend["explored_count"] = 1
             }
             value = mode.hasPrefix("signup") ? [] : [friend]
+        case "/storage/v1/object/authenticated/profile-photos/\(PassportUIFixture.linaPhoto)":
+            return (200, Self.portrait("ProfilePenguin"), 0)
+        case "/storage/v1/object/authenticated/profile-photos/\(PassportUIFixture.samPhoto)":
+            return (200, Self.portrait("ProfileBear"), 0)
         case "/storage/v1/object/authenticated/profile-photos/\(photoPath)":
             if mode.hasPrefix("passports") { return (200, friendPhoto, 0) }
             photoReadCount += 1
@@ -439,6 +465,9 @@ private final class SocialUIResponses: @unchecked Sendable {
             if pendingOwnerPhotoPath == nil { ownerPhotoPath = nil }
             value = profile()
         case let path? where path.hasPrefix("/storage/v1/object/profile-photos"):
+            if mode == "passports-shelf", request.httpMethod == "POST", AvatarPhotoReference.isValidJPEG(data) {
+                photo = data
+            }
             if mode == "signup-photo-failure", request.httpMethod == "POST", !rejectedPhoto {
                 rejectedPhoto = true
                 return (429, Data(#"{"code":"PT429"}"#.utf8), 0)
@@ -586,7 +615,7 @@ private final class SocialUIResponses: @unchecked Sendable {
         return value
     }
 
-    private static func body(_ request: URLRequest) -> [String: Any] {
+    private static func payload(_ request: URLRequest) -> Data {
         var data = request.httpBody ?? Data()
         if data.isEmpty, let stream = request.httpBodyStream {
             stream.open(); defer { stream.close() }
@@ -597,7 +626,7 @@ private final class SocialUIResponses: @unchecked Sendable {
                 data.append(bytes, count: read)
             }
         }
-        return (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] ?? [:]
+        return data
     }
 }
 

@@ -2,6 +2,7 @@ import XCTest
 
 final class FriendPassportUITests: XCTestCase {
     private let jun = "friend-33333333-3333-4333-8333-333333333333"
+    private let lina = "friend-44444444-4444-4444-8444-444444444444"
     private let sam = "friend-55555555-5555-4555-8555-555555555555"
     private let selected = "The baker drew a map to her favorite garden on our paper bag."
 
@@ -24,6 +25,13 @@ final class FriendPassportUITests: XCTestCase {
     @MainActor private func tap(_ target: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {
         XCTAssertTrue(target.waitForExistence(timeout: 8), "Missing \(target)", file: file, line: line)
         target.tap()
+    }
+
+    @MainActor private func capture(_ title: String, in app: XCUIApplication) {
+        let image = XCTAttachment(screenshot: app.scrollViews["friendPassportScroll"].screenshot())
+        image.name = title
+        image.lifetime = .keepAlways
+        add(image)
     }
 
     @MainActor func testOpeningInvitationConnectsWithoutConfirmation() throws {
@@ -58,13 +66,43 @@ final class FriendPassportUITests: XCTestCase {
         XCTAssertFalse(app.buttons["sharePassportVisit"].exists)
         XCTAssertFalse(app.staticTexts["Nov 2026"].exists)
         XCTAssertTrue(app.staticTexts["Country stamps"].exists)
-        tap(app.buttons["What Jun sees"])
-        XCTAssertTrue(counts.wait(for: \.label, toEqual: "3 visited, 12 explored", timeout: 6))
+        XCTAssertFalse(app.buttons["What Jun sees"].exists)
+        let content = app.descendants(matching: .any)
+        let featured = content["friendFeaturedStamps"].firstMatch
+        XCTAssertEqual(featured.label, "Featured stamps, Portugal, Morocco")
+        XCTAssertTrue(content["friendCountry_MA"].firstMatch.label.contains("Both visited"))
+        XCTAssertFalse(content["friendCountry_IS"].firstMatch.label.contains("Both visited"))
+        capture("Connected passport", in: app)
+
+        tap(app.buttons["Both visited"])
+        XCTAssertTrue(counts.wait(for: \.label, toEqual: "1 country in common", timeout: 6))
+        XCTAssertEqual(content["friendPassportMap"].firstMatch.label, "Morocco")
+        XCTAssertTrue(content["friendCountry_MA"].firstMatch.exists)
+        XCTAssertFalse(content["friendCountry_IS"].firstMatch.exists)
+        XCTAssertFalse(content["friendCountry_JP"].firstMatch.exists)
+        XCTAssertFalse(featured.exists)
+        capture("Both visited", in: app)
+        tap(app.buttons["Jun’s passport"])
+        XCTAssertTrue(counts.wait(for: \.label, toEqual: "7 visited, 24 explored", timeout: 6))
         XCTAssertFalse(app.buttons["sendExcerpt_JP"].exists)
         XCTAssertFalse(app.staticTexts["Kyoto"].exists)
         XCTAssertFalse(app.staticTexts["May 2026"].exists)
         XCTAssertFalse(app.staticTexts[selected].exists)
         XCTAssertTrue(app.buttons["Friend options"].exists)
+    }
+
+    @MainActor func testBothVisitedEmptyWhenNoGrantedOverlap() {
+        let app = profile()
+        tap(app.buttons[lina])
+        let counts = app.descendants(matching: .any)["sharedVisitTotals"].firstMatch
+        XCTAssertTrue(counts.wait(for: \.label, toEqual: "3 visited, 16 explored", timeout: 8))
+        tap(app.buttons["Both visited"])
+        XCTAssertTrue(counts.wait(for: \.label, toEqual: "0 countries in common", timeout: 6))
+        XCTAssertTrue(app.staticTexts["No shared stamps yet"].exists)
+        XCTAssertFalse(app.staticTexts["Country stamps"].exists)
+        XCTAssertFalse(app.descendants(matching: .any)["friendFeaturedStamps"].exists)
+        XCTAssertFalse(app.buttons["sharePassportVisit"].exists)
+        capture("No countries in common", in: app)
     }
 
     @MainActor func testShareSelectedVisitPreviewExcerptAndStopSharing() {
@@ -90,7 +128,9 @@ final class FriendPassportUITests: XCTestCase {
         tap(app.buttons["stampSubmit"])
         let stop = app.buttons["stopStamp_JP"]
         XCTAssertTrue(stop.waitForExistence(timeout: 8))
-        XCTAssertEqual(counts.label, "1 country · 1 visit")
+        XCTAssertEqual(counts.label, "7 countries · 8 visits")
+        XCTAssertTrue(app.descendants(matching: .any)["manageSharedVisits"].firstMatch.exists)
+        XCTAssertFalse(app.buttons["What Jun sees"].exists)
         XCTAssertFalse(app.staticTexts["Kyoto"].exists)
         tap(app.buttons["sendExcerpt_JP"])
         let preview = app.buttons["excerptPreview"]
@@ -118,8 +158,7 @@ final class FriendPassportUITests: XCTestCase {
         tap(app.buttons.matching(confirmation).firstMatch)
         XCTAssertTrue(app.staticTexts["passportNotice"].waitForExistence(timeout: 6))
         XCTAssertFalse(stop.exists)
-        XCTAssertFalse(counts.exists)
-        tap(app.buttons["Jun’s passport"])
+        XCTAssertFalse(app.descendants(matching: .any)["manageSharedVisits"].firstMatch.exists)
         XCTAssertEqual(counts.label, "7 countries · 8 visits")
     }
 
@@ -134,10 +173,9 @@ final class FriendPassportUITests: XCTestCase {
         XCTAssertFalse(app.descendants(matching: .any)["sharedVisitTotals"].exists)
         XCTAssertFalse(app.staticTexts["Japan"].exists)
         XCTAssertFalse(app.staticTexts["Morocco"].exists)
-        tap(app.buttons["What Sam sees"])
-        XCTAssertTrue(app.buttons["What Sam sees"].wait(for: \.isSelected, toEqual: true, timeout: 5))
-        XCTAssertTrue(empty.exists)
-        XCTAssertFalse(app.descendants(matching: .any)["sharedVisitTotals"].exists)
+        XCTAssertFalse(app.buttons["What Sam sees"].exists)
+        XCTAssertFalse(app.buttons["Both visited"].exists)
+        XCTAssertFalse(app.descendants(matching: .any)["friendFeaturedStamps"].exists)
         XCTAssertTrue(app.buttons["sharePassportVisit"].exists)
         tap(app.buttons["Friend options"])
         for option in ["Report profile", "Remove friend", "Block person"] {

@@ -56,6 +56,7 @@ AREAS = {
     "Views/FriendStampComposer.swift": "friends travel",
     "Views/ProfilePhotoAvatar.swift": "profile photo",
     "Views/ProfileView.swift": "profile friends settings analytics",
+    "Views/ProfileStampShelf.swift": "profile friends photo travel",
     "Views/AnalyticsPreferences.swift": "analytics settings",
     "Services/Social/AvatarPhotoProcessor.swift": "profile photo",
     "Views/DailyQuizView.swift": "quiz permission settings",

@@ -43,7 +43,7 @@ struct ProfileView: View {
     @Environment(SocialStore.self) private var social
     @Environment(DiscoveryJournal.self) private var journal
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-    @State private var showEditor = false
+    @State private var editing: ProfileStampSide?
     @State private var showSettings = false
     @State private var selectedFriend: ExplorerFriend?
     @State private var directory = FriendPassports()
@@ -86,47 +86,64 @@ struct ProfileView: View {
     private var profileContent: some View {
         NavigationStack {
             ScrollView {
-                VStack(alignment: .leading, spacing: 30) {
+                VStack(spacing: 24) {
                     if let profile = social.profile {
-                        profileHeader(name: profile.ownerDisplayName, avatar: profile.avatar)
-                        if social.isSignedIn, profile.needsProfileAttention {
-                            ProfileModerationNotice(profile: profile)
-                                .editorialCard()
-                        } else if let message = social.profileSaveMessage {
-                            Label(message, systemImage: "checkmark.circle")
-                                .font(.subheadline).foregroundStyle(Palette.muted)
-                                .accessibilityIdentifier("profileSaveConfirmation")
+                        profileHeader(profile)
+                        VStack(alignment: .leading, spacing: 16) {
+                            if social.isSignedIn, profile.needsProfileAttention {
+                                ProfileModerationNotice(profile: profile)
+                                    .editorialCard()
+                            } else if let message = social.profileSaveMessage {
+                                Label(message, systemImage: "checkmark.circle")
+                                    .font(.subheadline).foregroundStyle(Palette.muted)
+                                    .accessibilityIdentifier("profileSaveConfirmation")
+                            }
+                            friendsSection.tourTarget(.profile)
+                            if !journal.visitedIDs.isEmpty || !journal.savedIDs.isEmpty {
+                                let layout = dynamicTypeSize.isAccessibilitySize
+                                    ? AnyLayout(VStackLayout(alignment: .leading))
+                                    : AnyLayout(HStackLayout())
+                                layout {
+                                    Label("Your library", systemImage: "book.closed")
+                                    if !dynamicTypeSize.isAccessibilitySize { Spacer() }
+                                    HStack(spacing: 4) {
+                                        Text(journal.visitedIDs.count, format: .number)
+                                        Text("read")
+                                    }
+                                    HStack(spacing: 4) {
+                                        Text(journal.savedIDs.count, format: .number)
+                                        Text("saved")
+                                    }
+                                }
+                                .font(.footnote).foregroundStyle(Palette.muted)
+                            }
                         }
-                        friendsSection.tourTarget(.profile)
-                        if !journal.visitedIDs.isEmpty || !journal.savedIDs.isEmpty {
-                            HStack(spacing: 12) {
-                                Label("Your library", systemImage: "book.closed")
-                                Spacer()
-                                Text(journal.visitedIDs.count, format: .number)
-                                Text("read")
-                                Text(journal.savedIDs.count, format: .number)
-                                Text("saved")
-                            }.font(.footnote).foregroundStyle(Palette.muted)
-                        }
+                        .padding(.horizontal, 23)
                     }
                     if let message = social.errorMessage {
-                        ProfileStatusMessage(message: message)
+                        ProfileStatusMessage(message: message).padding(.horizontal, 23)
                     }
                 }
-                .padding(24)
-                .frame(maxWidth: 720)
+                .padding(.bottom, 24)
+                .frame(maxWidth: 650)
                 .frame(maxWidth: .infinity)
             }
             .background(Palette.paper)
             .navigationTitle("Profile")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
+                if social.isConfigured {
+                    ToolbarItem(placement: .topBarLeading) {
+                        Button.haptic("Postcards", systemImage: "envelope") { showPostcards = true }
+                            .accessibilityIdentifier("profilePostcards")
+                    }
+                }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button.haptic("Settings", systemImage: "gearshape") { showSettings = true }
                         .accessibilityIdentifier("profileSettings")
                 }
             }
-            .sheet(isPresented: $showEditor) { ProfileEditorView() }
+            .sheet(item: $editing) { side in ProfileEditorView(initialSide: side) }
             .sheet(isPresented: $showSettings) { ProfileSettingsView() }
             .fullScreenCover(item: $selectedFriend) { friend in
                 if let owner = social.passportOwner { ProfileFriendView(owner: owner, friendID: friend.id) }
@@ -135,35 +152,41 @@ struct ProfileView: View {
             .sheet(item: $sharedItem) { item in ProfileShareSheet(url: item.url, invitationTitle: item.invitationTitle) }
             .refreshable {
                 await social.refresh()
+                await social.refreshProfileStamps()
                 await directory.refresh(social)
             }
-            .watchPassports(directory, enabled: selectedFriend == nil && !showPostcards && !showEditor && !showSettings)
+            .watchPassports(directory, enabled: selectedFriend == nil && !showPostcards && editing == nil && !showSettings)
             .task { await social.refresh() }
-            .refreshSocialProfiles(enabled: !showEditor && !showSettings && selectedFriend == nil)
+            .task(id: social.profile?.id) { await social.refreshProfileStamps() }
+            .refreshSocialProfiles(enabled: editing == nil && !showSettings && selectedFriend == nil)
         }
     }
 
-    private func profileHeader(name: String, avatar: String) -> some View {
+    private func profileHeader(_ profile: ExplorerProfile) -> some View {
         let countries = PassportSummary(social.travel.visits).stamps.map(\.country)
-        return HStack(spacing: 16) {
-            ProfilePhotoAvatar(symbol: avatar, displayName: name, path: social.profile?.ownerAvatarPath,
-                               localID: social.profile?.localAvatarID, size: 70)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(name).scaledFont(size: 32, design: .serif).foregroundStyle(Palette.pine)
-                    .accessibilityIdentifier("profileName")
-                Button.haptic("Edit profile") { showEditor = true }
-                    .font(.subheadline).frame(minHeight: 40, alignment: .leading)
-                    .disabled(social.deletionPending).accessibilityIdentifier("editProfile")
+        return VStack(spacing: 0) {
+            ProfileStampShelf(countries: countries, stamps: social.profileStamps,
+                              onSelect: { editing = $0 }, onEdit: { editing = .left }) { size in
+                ProfilePhotoAvatar(symbol: profile.avatar, displayName: profile.ownerDisplayName,
+                                   path: profile.ownerAvatarPath, localID: profile.localAvatarID, size: size)
             }
-            Spacer(minLength: 0)
-            if !dynamicTypeSize.isAccessibilitySize && !countries.isEmpty && name.count <= 12 {
-                PassportMap(countries: countries)
-                    .padding(10).frame(maxWidth: 142)
-                    .background(Palette.forest, in: RoundedRectangle(cornerRadius: 16))
-                    .rotationEffect(.degrees(4))
-                    .accessibilityLabel("Your private map")
+            Text(profile.ownerDisplayName)
+                .scaledFont(size: 38, weight: .semibold, design: .serif)
+                .multilineTextAlignment(.center)
+                .padding(.horizontal, 24)
+                .accessibilityIdentifier("profileName")
+            Button.haptic { editing = .left } label: {
+                Label("Customize profile", image: "ProfileCustomize")
+                    .font(.callout.weight(.semibold))
+                    .frame(minHeight: 28)
             }
+            .buttonStyle(.glass)
+            .padding(.top, 12)
+            .padding(.horizontal, 16)
+            .accessibilityIdentifier("editProfile")
         }
+        .foregroundStyle(Palette.pine)
+        .disabled(social.deletionPending)
     }
 
     private var friendsSection: some View {
@@ -171,7 +194,7 @@ struct ProfileView: View {
             let layout = dynamicTypeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading))
                                                              : AnyLayout(HStackLayout())
             layout {
-                Text("Friends").scaledFont(size: 34, design: .serif).foregroundStyle(Palette.pine)
+                Text("Friends").scaledFont(size: 32, weight: .semibold, design: .serif).foregroundStyle(Palette.pine)
                     .accessibilityAddTraits(.isHeader)
                 if !dynamicTypeSize.isAccessibilitySize { Spacer() }
                 if social.isConfigured {
@@ -218,8 +241,6 @@ struct ProfileView: View {
                         }
                     }
                 }
-                Button.haptic("Postcards", systemImage: "envelope") { showPostcards = true }
-                    .frame(minHeight: 44).accessibilityIdentifier("profilePostcards")
             }
         }
     }
@@ -283,6 +304,7 @@ struct ProfileSetupView: View {
 
 private struct ProfileEditorView: View {
     var isSetup = false
+    var initialSide: ProfileStampSide = .left
     var onFinish: (() -> Void)? = nil
     var onCancel: (() -> Void)? = nil
     @Environment(SocialStore.self) private var social
@@ -293,6 +315,9 @@ private struct ProfileEditorView: View {
     @State private var workspaceID: UUID?
     @State private var attemptedSave = false
     @State private var submitting = false
+    @State private var stampSide = ProfileStampSide.left
+    @State private var stampDraft: [Country]?
+    @State private var selectedPortrait: ProfilePortrait?
     @State private var selectedPhoto: PhotosPickerItem?
     @State private var selectedPhotoData: Data?
     @State private var removePhoto = false
@@ -309,56 +334,36 @@ private struct ProfileEditorView: View {
         selectedPhotoData != nil || (!removePhoto && (social.profile?.editableAvatarPath != nil || social.profile?.localAvatarID != nil))
     }
 
+    private var countries: [Country] { PassportSummary(social.travel.visits).stamps.map(\.country) }
+
+    private func portrait(_ size: CGFloat) -> some View {
+        ProfilePhotoAvatar(symbol: social.profile?.avatar ?? "globe", displayName: trimmedName,
+                           path: removePhoto ? nil : social.profile?.editableAvatarPath,
+                           localID: removePhoto ? nil : social.profile?.localAvatarID,
+                           previewData: selectedPhotoData, size: size)
+            .accessibilityIdentifier("profilePhotoPreview")
+    }
+
     var body: some View {
-        let photoTitle = hasPhoto ? "Change photo" : "Add a photo"
         NavigationStack {
             Form {
                 if let profile = social.profile, profile.needsProfileAttention {
                     Section { ProfileModerationNotice(profile: profile) }
                 }
-                Section {
-                    TextField("Your name", text: $name)
-                        .textContentType(.nickname)
-                        .textInputAutocapitalization(.words)
-                        .submitLabel(.done)
-                        .focused($nameFocused)
-                        .onSubmit { nameFocused = false }
-                        .accessibilityIdentifier("profileNameField")
-                        .tourTarget(.profile)
-                        .onChange(of: name) { _, value in
-                            if value.count > 32 { name = String(value.prefix(32)) }
-                        }
-                } header: { Text("Display name") } footer: {
-                    Text(isSetup
-                         ? "Set up a profile to connect with friends. A nickname is fine."
-                         : "Friends see only approved changes.")
+                if !isSetup {
+                    Section {
+                        ProfileStampPicker(countries: countries, stamps: stampDraft ?? social.profileStamps,
+                                           side: $stampSide, draft: $stampDraft, portrait: portrait)
+                            .listRowInsets(EdgeInsets())
+                            .listRowBackground(Color.clear)
+                            .onChange(of: countries.map(\.id)) { _, _ in
+                                stampDraft = nil
+                                stampSide = .left
+                            }
+                    }
                 }
-                Section {
-                    HStack {
-                        Spacer()
-                        ProfilePhotoAvatar(symbol: social.profile?.avatar ?? "globe", displayName: trimmedName,
-                                           path: removePhoto ? nil : social.profile?.editableAvatarPath,
-                                           localID: removePhoto ? nil : social.profile?.localAvatarID,
-                                           previewData: selectedPhotoData, size: 96)
-                            .accessibilityIdentifier("profilePhotoPreview")
-                        Spacer()
-                    }.padding(.vertical, 12)
-                    PhotosPicker(selection: $selectedPhoto, matching: .images, preferredItemEncoding: .current) {
-                        Label(photoTitle, systemImage: "photo")
-                    }
-                    .disabled(photoLoading || social.isBusy)
-                    .accessibilityIdentifier("chooseProfilePhoto")
-                    if hasPhoto {
-                        Button.haptic("Use my initials", role: .destructive) {
-                            selectedPhoto = nil
-                            selectedPhotoData = nil
-                            removePhoto = true
-                            photoError = nil
-                        }.accessibilityIdentifier("removeProfilePhoto")
-                    }
-                    if photoLoading { ProgressView("Preparing your photo…") }
-                    if let photoError { ProfileStatusMessage(message: photoError) }
-                } header: { Text("Profile photo · Optional") }
+                nameSection
+                photoSection
                 Section {
                     Toggle("Quiz scores & postcards", isOn: Binding(
                         get: { sharing ?? social.profile?.shareExploration ?? false },
@@ -410,7 +415,8 @@ private struct ProfileEditorView: View {
             .disabled(social.deletionPending || submitting)
             .scrollContentBackground(.hidden)
             .background(Palette.paper)
-            .navigationTitle(isSetup ? "Your profile" : "Edit profile")
+            .listSectionSpacing(.compact)
+            .navigationTitle(isSetup ? "Your profile" : "Customize profile")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -422,18 +428,19 @@ private struct ProfileEditorView: View {
                                 .accessibilityIdentifier("setupSettings")
                         }
                     } else {
-                        Button.haptic("Cancel") { dismiss() }.disabled(social.isBusy)
+                        Button.haptic("Cancel") { dismiss() }.disabled(social.isBusy || submitting)
                     }
                 }
                 if !isSetup {
                     ToolbarItem(placement: .confirmationAction) {
-                        Button.haptic("Save") { save() }
-                            .disabled(!validName || social.isBusy || social.deletionPending || photoLoading)
+                        Button.haptic(submitting ? "Saving…" : "Done") { save() }
+                            .buttonStyle(.glassProminent).tint(Palette.forest)
+                            .disabled(!validName || social.isBusy || social.deletionPending || photoLoading || submitting)
                             .accessibilityIdentifier("saveProfile")
                     }
                 }
             }
-            .interactiveDismissDisabled(social.isBusy || photoLoading)
+            .interactiveDismissDisabled(social.isBusy || photoLoading || submitting)
             .sheet(isPresented: $showSettings) { ProfileSettingsView() }
             .task(id: selectedPhoto) {
                 guard let selectedPhoto else { photoLoading = false; return }
@@ -443,6 +450,7 @@ private struct ProfileEditorView: View {
                 do {
                     guard let photo = try await selectedPhoto.loadTransferable(type: SelectedAvatarPhoto.self), !Task.isCancelled else { return }
                     guard workspaceID == social.travel.workspaceID, social.activeOwner != nil else { return }
+                    selectedPortrait = nil
                     selectedPhotoData = photo.data
                     removePhoto = false
                 } catch {
@@ -453,14 +461,82 @@ private struct ProfileEditorView: View {
             .onAppear {
                 guard workspaceID == nil, social.activeOwner != nil else { return }
                 workspaceID = social.travel.workspaceID
+                stampSide = initialSide
                 name = isSetup ? social.suggestedProfileName : social.profile?.editableDisplayName ?? ""
                 automaticChecks = social.profile?.automaticProfileChecksEnabled == true
             }
         }
     }
 
+    private var nameSection: some View {
+        Section {
+            TextField("Your name", text: $name)
+                .textContentType(.nickname)
+                .textInputAutocapitalization(.words)
+                .submitLabel(.done)
+                .focused($nameFocused)
+                .onSubmit { nameFocused = false }
+                .accessibilityIdentifier("profileNameField")
+                .tourTarget(.profile)
+                .onChange(of: name) { _, value in
+                    if value.count > 32 { name = String(value.prefix(32)) }
+                }
+        } header: {
+            Text("Display name").font(.subheadline.weight(.semibold)).foregroundStyle(Palette.pine)
+        } footer: {
+            if isSetup { Text("Set up a profile to connect with friends. A nickname is fine.") }
+        }
+    }
+
+    private var photoSection: some View {
+        let photoTitle = hasPhoto ? "Change photo" : "Add a photo"
+        return Section {
+            if isSetup {
+                portrait(84).frame(maxWidth: .infinity).padding(.vertical, 8)
+            }
+            ProfilePortraitPicker(name: trimmedName, selection: selectedPortrait,
+                                  hasPhoto: hasPhoto, choose: choosePortrait)
+                .frame(maxWidth: .infinity)
+                .disabled(photoLoading || social.isBusy)
+                .listRowInsets(EdgeInsets(top: 6, leading: 0, bottom: 6, trailing: 0))
+                .listRowBackground(Color.clear)
+                .listRowSeparator(.hidden)
+            PhotosPicker(selection: $selectedPhoto, matching: .images, preferredItemEncoding: .current) {
+                Label(photoTitle, systemImage: "photo")
+            }
+            .disabled(photoLoading || social.isBusy)
+            .listRowBackground(Palette.card.clipShape(RoundedRectangle(cornerRadius: 16)))
+            .accessibilityIdentifier("chooseProfilePhoto")
+            if photoLoading { ProgressView("Preparing your photo…") }
+            if let photoError { ProfileStatusMessage(message: photoError) }
+        } header: {
+            Text("Portrait · Optional").font(.subheadline.weight(.semibold)).foregroundStyle(Palette.pine)
+        } footer: {
+            if !isSetup {
+                Text(social.profileStampsAvailable
+                     ? "Friends see your approved name and photo. Each friend can only see stamps you already share with them."
+                     : "Friends see your approved name and photo. Stamp choices are on this device for now. Pick a stamp and tap Done to try syncing with connected friends.")
+                    .foregroundStyle(Palette.muted)
+            }
+        }
+    }
+
+    private func choosePortrait(_ choice: ProfilePortrait?) {
+        nameFocused = false
+        let data = choice?.jpeg()
+        if choice != nil && data == nil {
+            photoError = "We couldn’t open that portrait. Please choose another one."
+            return
+        }
+        selectedPhoto = nil
+        selectedPortrait = choice
+        selectedPhotoData = data
+        removePhoto = choice == nil && (social.profile?.editableAvatarPath != nil || social.profile?.localAvatarID != nil)
+        photoError = nil
+    }
+
     private func save() {
-        guard !submitting, let workspaceID else { return }
+        guard !submitting, !social.deletionPending, !social.isBusy, !photoLoading, let workspaceID else { return }
         nameFocused = false
         attemptedSave = true
         submitting = true
@@ -472,14 +548,26 @@ private struct ProfileEditorView: View {
                                                   photoData: selectedPhotoData,
                                                   removePhoto: removePhoto && selectedPhotoData == nil,
                                                   automaticChecks: automaticChecks)
-            } else {
-                await social.saveProfile(name: trimmedName, avatar: social.profile?.avatar ?? "globe", sharing: sharing,
-                                         photoData: selectedPhotoData, removePhoto: removePhoto && selectedPhotoData == nil)
-            }
-            guard workspaceID == social.travel.workspaceID, social.activeOwner != nil else { return }
-            if isSetup {
+                guard workspaceID == social.travel.workspaceID, social.activeOwner != nil else { return }
                 if social.hasLoadedProfile && !social.needsProfileSetup { onFinish?() }
-            } else if social.errorMessage == nil { dismiss() }
+                return
+            }
+
+            if trimmedName != social.profile?.editableDisplayName || sharing != nil || selectedPhotoData != nil || removePhoto {
+                await social.saveProfile(name: trimmedName, avatar: social.profile?.avatar ?? "globe", sharing: sharing,
+                                         photoData: selectedPhotoData, removePhoto: removePhoto)
+                guard workspaceID == social.travel.workspaceID, social.activeOwner != nil, social.errorMessage == nil else { return }
+                // If saving the shelf fails, retrying should not upload the photo again.
+                sharing = nil
+                selectedPortrait = nil
+                selectedPhotoData = nil
+                removePhoto = false
+            }
+            if let stampDraft, stampDraft != social.profileStamps || !social.profileStampsAvailable {
+                guard await social.saveProfileStamps(stampDraft.map(\.id)),
+                      workspaceID == social.travel.workspaceID, social.activeOwner != nil else { return }
+            }
+            dismiss()
         }
     }
 }
@@ -902,7 +990,7 @@ struct ProfilePrivacyView: View {
                 }
                 DisclosureGroup("What others can see") {
                     Text("When you connect Passports, you both see the countries you’ve visited and how many countries you’ve explored. New trips update the map as they sync. Dates, ratings, photos, notes, bookmarks and the places you read about stay private.")
-                    Text("In Friends, open a Passport to see what that friend sees. Remove or block them to stop sharing. Older friendships keep their selected stamps until you withdraw them. Copies sent through iOS can’t be recalled.")
+                    Text("Open a friend’s Passport to compare countries. Remove or block that friend to stop sharing. Older friendships keep their selected stamps until you withdraw them. Copies sent through iOS can’t be recalled.")
                     Text("Quiz scores and postcards are optional. Turning them off revokes sent cards. Reviews are published separately without your name or photo. A human checks tips before publication.")
                 }
                 DisclosureGroup("Photos") {

@@ -95,7 +95,7 @@ struct FriendRow: View {
     let passport: FriendPassport?
 
     var body: some View {
-        HStack(spacing: 14) {
+        HStack(spacing: 12) {
             ProfilePhotoAvatar(symbol: friend.avatar, displayName: friend.displayName, path: friend.avatarPath, size: 50)
             VStack(alignment: .leading, spacing: 5) {
                 Text(ProfileIdentity.displayName(for: friend.displayName)).font(.headline)
@@ -111,10 +111,10 @@ struct FriendRow: View {
             if let passport {
                 let countries = passport.theirs?.places ?? passport.received.countries
                 ViewThatFits(in: .horizontal) {
-                    HStack(spacing: -7) {
+                    HStack(spacing: -8) {
                         ForEach(countries.prefix(3)) { country in
-                            Text(country.flag).font(.system(size: 22))
-                                .frame(width: 34, height: 34).background(Palette.card, in: Circle())
+                            Text(country.flag).font(.system(size: 19))
+                                .frame(width: 32, height: 32).background(Palette.card, in: Circle())
                                 .overlay(Circle().stroke(Palette.line, lineWidth: 0.7))
                         }
                     }.fixedSize().accessibilityHidden(true)
@@ -124,7 +124,7 @@ struct FriendRow: View {
             Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(Palette.muted)
         }
         .foregroundStyle(Palette.pine)
-        .frame(minHeight: 84)
+        .frame(minHeight: 80)
         .contentShape(Rectangle())
     }
 }
@@ -139,50 +139,27 @@ private extension ConnectedPassport {
 private struct PassportCounts: View {
     let summary: ConnectedPassport
     var compact = false
-    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
-        Group {
-            if compact {
-                ViewThatFits(in: .horizontal) {
-                    HStack(spacing: 12) { counts }.fixedSize()
-                    VStack(alignment: .leading, spacing: 4) { counts }
-                }
-                .font(.subheadline)
-                .foregroundStyle(Palette.muted)
-            } else {
-                let layout = typeSize.isAccessibilitySize
-                    ? AnyLayout(VStackLayout(spacing: 14))
-                    : AnyLayout(HStackLayout(spacing: 18))
-                layout { counts }
-                    .foregroundStyle(.white)
-            }
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: compact ? 10 : 22) { counts }.fixedSize()
+            VStack(alignment: .leading, spacing: 5) { counts }
         }
+        .font(compact ? .footnote : .subheadline)
+        .foregroundStyle(compact ? Palette.muted : .white)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(summary.countries.count) visited, \(summary.exploredCount) explored")
     }
 
     @ViewBuilder private var counts: some View {
-        count(summary.countries.count, title: "Visited", symbol: "mappin.and.ellipse")
-        count(summary.exploredCount, title: "Explored", symbol: "globe.europe.africa")
+        count("\(summary.countries.count) visited", symbol: "mappin.and.ellipse")
+        count("\(summary.exploredCount) explored", symbol: "globe.europe.africa")
     }
 
-    @ViewBuilder private func count(_ value: Int, title: String, symbol: String) -> some View {
-        if compact {
-            HStack(spacing: 4) {
-                Image(systemName: symbol).foregroundStyle(Palette.pine)
-                Text("\(value) \(title)").monospacedDigit()
-            }
-        } else {
-            HStack(spacing: 9) {
-                Image(systemName: symbol)
-                    .font(.title2).foregroundStyle(PassportMap.gold)
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(value, format: .number).scaledFont(size: 24, weight: .semibold, design: .serif)
-                    Text(title).font(.subheadline)
-                }
-            }
-            .frame(maxWidth: .infinity)
+    private func count(_ text: String, symbol: String) -> some View {
+        HStack(spacing: 5) {
+            Image(systemName: symbol).foregroundStyle(compact ? Palette.muted : PassportMap.gold)
+            Text(text).monospacedDigit()
         }
     }
 }
@@ -209,7 +186,8 @@ struct FriendPassportView: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.scenePhase) private var phase
     @State private var directory = FriendPassports()
-    @State private var preview = false
+    @State private var bothVisited = false
+    @State private var managingShares = false
     @State private var composer: Selection?
     @State private var excerptVisit: TravelVisit?
     @State private var pending: PassportStamp?
@@ -229,45 +207,39 @@ struct FriendPassportView: View {
             let wide = geometry.size.width >= 740 && !typeSize.isAccessibilitySize
             ScrollView {
                 if let passport, phase == .active, let profile = social.profile {
-                    let visits = preview ? passport.sent : passport.received
-                    let summary = preview ? passport.mine : passport.theirs
-                    let split = wide && !(summary?.countries.isEmpty ?? visits.isEmpty)
+                    // The comparison uses the two shared Passports, never local visits or reading activity.
+                    let mine = Set(passport.mine?.countries ?? [])
+                    let places = passport.theirs?.places ?? passport.received.countries
+                    let comparing = passport.theirs != nil && bothVisited
+                    let shown = comparing ? places.filter { mine.contains($0.id) } : places
+                    let split = wide && !places.isEmpty
                     let layout = split ? AnyLayout(HStackLayout(alignment: .top, spacing: 30))
-                                      : AnyLayout(VStackLayout(alignment: .leading, spacing: 24))
+                                       : AnyLayout(VStackLayout(alignment: .leading, spacing: 18))
                     layout {
-                        VStack(spacing: 17) {
-                            Picker("Passport", selection: $preview) {
-                                Text(name.count <= 10 ? "\(name)’s passport" : "Their passport").tag(false)
-                                Text(name.count <= 10 ? "What \(name) sees" : "What they see").tag(true)
-                            }.pickerStyle(.segmented).accessibilityIdentifier("passportSide")
-                            FriendBooklet(
-                                name: preview ? ProfileIdentity.displayName(for: profile.displayName) : name,
-                                avatar: preview ? profile.avatar : friend.avatar,
-                                path: preview ? profile.avatarPath : friend.avatarPath,
-                                stamps: visits, summary: summary
-                            )
-                            if summary == nil {
-                                shareButton(passport)
-                            } else if preview {
-                                Text("Your Passport updates when trips sync. Dates, photos and notes stay private.")
-                                    .font(.footnote).foregroundStyle(Palette.muted).multilineTextAlignment(.center)
+                        VStack(alignment: .leading, spacing: 16) {
+                            if passport.theirs != nil {
+                                Picker("Passport", selection: $bothVisited) {
+                                    Text(name.count <= 10 ? "\(name)’s passport" : "Their passport").tag(false)
+                                    Text("Both visited").tag(true)
+                                }
+                                .pickerStyle(.segmented)
+                                .accessibilityIdentifier("passportSide")
                             }
-                            if let notice {
-                                Text(notice).font(.footnote).foregroundStyle(Palette.muted)
-                                    .accessibilityIdentifier("passportNotice")
+                            FriendBooklet(friend: friend, passport: passport, places: shown,
+                                          comparisonOwner: comparing ? profile : nil)
+                            if passport.theirs == nil {
+                                legacySharing(passport)
                             }
                         }.frame(maxWidth: split ? geometry.size.width * 0.43 : .infinity)
-                        if let summary, !summary.countries.isEmpty {
-                            ConnectedCountries(places: summary.places,
-                                other: Set((preview ? passport.theirs : passport.mine)?.countries ?? []))
+                        if passport.theirs != nil {
+                            ConnectedCountries(places: shown, other: comparing ? [] : mine)
                                 .frame(maxWidth: .infinity, alignment: .leading)
-                        } else if !visits.isEmpty {
-                            SharedVisits(stamps: visits, preview: preview, stop: { pending = $0 },
-                                         excerpt: { excerptVisit = $0 })
+                        } else if !passport.received.isEmpty {
+                            SharedVisits(stamps: passport.received)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                         }
                     }
-                    .padding(.horizontal, 20).padding(.top, 8).padding(.bottom, 32)
+                    .padding(.horizontal, 22).padding(.top, 8).padding(.bottom, 32)
                     .frame(maxWidth: split ? 1024 : 560).frame(maxWidth: .infinity)
                 } else if let message = directory.message {
                     ContentUnavailableView {
@@ -289,7 +261,6 @@ struct FriendPassportView: View {
         .foregroundStyle(Palette.pine)
         .privacySensitive()
         .watchPassports(directory)
-        .onChange(of: preview) { _, _ in notice = nil }
         .onChange(of: phase) { _, phase in
             if phase != .active { pending = nil; composer = nil; excerptVisit = nil }
         }
@@ -309,7 +280,7 @@ struct FriendPassportView: View {
         .disabled(revoking)
     }
 
-    private func shareButton(_ passport: FriendPassport) -> some View {
+    @ViewBuilder private func legacySharing(_ passport: FriendPassport) -> some View {
         Button.haptic {
             composer = Selection(passport: passport)
         } label: {
@@ -318,6 +289,25 @@ struct FriendPassportView: View {
         .font(.subheadline.bold()).buttonStyle(.borderedProminent).controlSize(.large)
         .tint(Palette.forest).foregroundStyle(.white)
         .accessibilityIdentifier("sharePassportVisit")
+        if let notice {
+            Text(notice).font(.footnote).foregroundStyle(Palette.muted)
+                .accessibilityIdentifier("passportNotice")
+        }
+        if !passport.sent.isEmpty {
+            DisclosureGroup(isExpanded: $managingShares) {
+                SharedVisits(stamps: passport.sent, stop: { pending = $0 }, excerpt: { excerptVisit = $0 })
+                    .padding(.top, 12)
+            } label: {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Manage shared visits").font(.headline)
+                    Text(passport.sent.totals).font(.subheadline).foregroundStyle(Palette.muted)
+                }.frame(minHeight: 44)
+            }
+            .tint(Palette.pine)
+            .padding(14)
+            .background(Palette.card, in: RoundedRectangle(cornerRadius: 16))
+            .accessibilityIdentifier("manageSharedVisits")
+        }
     }
 
     private func refresh() async {
@@ -335,12 +325,13 @@ struct FriendPassportView: View {
                                      month: draft.month, styles: draft.styles)
             guard social.passportOwner == owner else { return "This account has changed." }
             directory.clear()
-            preview = true
+            notice = nil
+            managingShares = true
             await directory.refresh(social)
             return nil
         } catch {
             await directory.refresh(social)
-            return "Check what they see before trying again."
+            return "Check your shared visits before trying again."
         }
     }
 
@@ -351,7 +342,7 @@ struct FriendPassportView: View {
         defer { revoking = false }
         do {
             try await api.revokeStamp(owner: owner, id: stamp.id)
-            notice = "Sharing stopped. Your visit is still in Journal."
+            notice = "Sharing stopped."
         } catch {
             notice = "Couldn’t confirm this change. Refresh and try again."
         }
@@ -361,81 +352,143 @@ struct FriendPassportView: View {
 }
 
 private struct FriendBooklet: View {
-    let name: String
-    let avatar: String
-    let path: String?
-    let stamps: [PassportStamp]
-    let summary: ConnectedPassport?
+    let friend: ExplorerFriend
+    let passport: FriendPassport
+    let places: [Country]
+    let comparisonOwner: ExplorerProfile?
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    private var comparing: Bool { comparisonOwner != nil }
+    private var ground: Color {
+        comparing ? Color(red: 0.49, green: 0.24, blue: 0.17) : Color(red: 0.12, green: 0.26, blue: 0.23)
+    }
+    private var land: Color {
+        comparing ? Color(red: 0.73, green: 0.45, blue: 0.34) : Color(red: 0.34, green: 0.55, blue: 0.48)
+    }
 
     var body: some View {
-        VStack(spacing: 14) {
-            HStack(spacing: 12) {
-                ProfilePhotoAvatar(symbol: avatar, displayName: name, path: path, size: 52)
-                    .background(Palette.card, in: Circle())
-                    .overlay(Circle().stroke(PassportMap.gold.opacity(0.8), lineWidth: 1.4))
-                VStack(alignment: .leading, spacing: 3) {
-                    Text("PASSPORT").scaledFont(size: 11, weight: .semibold, design: .monospaced)
-                        .tracking(2.8).foregroundStyle(PassportMap.gold)
-                    Text(name).scaledFont(size: 30, design: .serif).foregroundStyle(.white)
+        let cover = UnevenRoundedRectangle(topLeadingRadius: 12, bottomLeadingRadius: 12,
+                                           bottomTrailingRadius: 24, topTrailingRadius: 24)
+        VStack(spacing: 10) {
+            header
+            PassportMap(countries: places, land: land)
+                .accessibilityIdentifier("friendPassportMap")
+            Divider().overlay(PassportMap.gold.opacity(0.55))
+            totals
+        }
+        .padding(.leading, 26).padding(.trailing, 20)
+        .padding(.top, 21).padding(.bottom, 17)
+        .background {
+            cover.fill(ground.gradient)
+                .overlay(alignment: .leading) {
+                    LinearGradient(colors: [.black.opacity(0.28), .clear],
+                                   startPoint: .leading, endPoint: .trailing).frame(width: 12)
                 }
-                Spacer(minLength: 0)
-                Image("AppLogo").renderingMode(.template).resizable().scaledToFit().frame(width: 43, height: 43)
-                    .foregroundStyle(PassportMap.gold).accessibilityHidden(true)
+                .clipShape(cover)
+                .overlay(cover.inset(by: 6).stroke(PassportMap.gold.opacity(0.65), lineWidth: 0.8))
+                .background(cover.fill(PassportMap.gold).offset(y: 2))
+                .background(cover.fill(ground).offset(y: 4))
+                .shadow(color: .black.opacity(0.15), radius: 9, y: 6)
+        }
+    }
+
+    private var featured: [Country] {
+        guard !comparing, passport.theirs != nil else { return [] }
+        let chosen = passport.featuredStamps
+        let remaining = places.filter { !chosen.contains($0) }.sorted { $0.id < $1.id }
+        return Array((chosen + remaining).prefix(2))
+    }
+
+    private var header: some View {
+        let stamps = featured
+        let codes = places.map(\.id).sorted()
+        let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 12))
+                                                 : AnyLayout(HStackLayout(spacing: 11))
+        return layout {
+            HStack(spacing: -15) {
+                if let profile = comparisonOwner {
+                    avatar(profile.avatar, name: profile.displayName, path: profile.avatarPath)
+                }
+                avatar(friend.avatar, name: friend.displayName, path: friend.avatarPath)
             }
-            PassportMap(countries: summary?.places ?? stamps.countries)
-            Divider().overlay(PassportMap.gold.opacity(0.6))
-            if let summary {
-                PassportCounts(summary: summary)
-                    .accessibilityIdentifier("sharedVisitTotals")
-                if summary.countries.isEmpty {
-                    Text("No stamps yet").font(.subheadline).foregroundStyle(PassportMap.gold)
+            VStack(alignment: .leading, spacing: 2) {
+                Text("PASSPORT").scaledFont(size: 11, weight: .semibold, design: .monospaced)
+                    .tracking(2.8).foregroundStyle(PassportMap.gold)
+                Text(comparing ? "In common" : ProfileIdentity.displayName(for: friend.displayName))
+                    .scaledFont(size: 30, weight: .medium, design: .serif)
+                    .foregroundStyle(.white).fixedSize(horizontal: false, vertical: true)
+                    .accessibilityAddTraits(.isHeader)
+            }
+            if !typeSize.isAccessibilitySize { Spacer(minLength: 0) }
+            if !stamps.isEmpty {
+                HStack(spacing: -4) {
+                    ForEach(stamps.enumerated(), id: \.element.id) { offset, country in
+                        StampBookArtwork(country: country, index: codes.firstIndex(of: country.id) ?? offset, ground: ground)
+                            .frame(width: 48)
+                            .rotationEffect(.degrees(offset == 0 ? -6 : 10))
+                    }
                 }
-            } else if stamps.isEmpty {
-                Text("No stamps to show")
-                    .font(.subheadline).multilineTextAlignment(.center).foregroundStyle(.white)
-            } else {
-                HStack(spacing: 12) {
-                    Text(stamps.totals).scaledFont(size: 20, weight: .medium, design: .serif)
-                        .accessibilityIdentifier("sharedVisitTotals")
-                    Spacer(minLength: 0)
-                    Text("SHARED").scaledFont(size: 11, weight: .medium, design: .monospaced).tracking(1.6)
-                        .foregroundStyle(PassportMap.gold)
-                }.foregroundStyle(.white)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("Featured stamps, \(stamps.map(\.name).joined(separator: ", "))")
+                .accessibilityIdentifier("friendFeaturedStamps")
             }
         }
-        .padding(21)
-        .background(LinearGradient(colors: [Color(red: 0.07, green: 0.19, blue: 0.18),
-                                             Color(red: 0.15, green: 0.32, blue: 0.25)],
-                                   startPoint: .topLeading, endPoint: .bottomTrailing),
-                    in: RoundedRectangle(cornerRadius: 24))
-        .overlay(RoundedRectangle(cornerRadius: 19).inset(by: 6).stroke(PassportMap.gold.opacity(0.4), lineWidth: 0.6))
-        .shadow(color: .black.opacity(0.09), radius: 10, y: 5)
+    }
+
+    private func avatar(_ symbol: String, name: String, path: String?) -> some View {
+        ProfilePhotoAvatar(symbol: symbol, displayName: name, path: path, size: comparing ? 48 : 54)
+            .background(Palette.card, in: Circle())
+            .overlay(Circle().stroke(PassportMap.gold, lineWidth: 1.4))
+    }
+
+    @ViewBuilder private var totals: some View {
+        if comparing {
+            Text(places.count == 1 ? "1 country in common" : "\(places.count) countries in common")
+                .font(.subheadline).foregroundStyle(.white)
+                .accessibilityIdentifier("sharedVisitTotals")
+        } else if let summary = passport.theirs {
+            PassportCounts(summary: summary).accessibilityIdentifier("sharedVisitTotals")
+        } else if passport.received.isEmpty {
+            Text("No stamps to show").font(.subheadline).foregroundStyle(.white)
+        } else {
+            Text(passport.received.totals).font(.subheadline).foregroundStyle(.white)
+                .accessibilityIdentifier("sharedVisitTotals")
+        }
     }
 }
 
 private struct ConnectedCountries: View {
     let places: [Country]
     let other: Set<String>
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
-        LazyVStack(alignment: .leading, spacing: 14) {
-            Text("Country stamps").scaledFont(size: 27, design: .serif).accessibilityAddTraits(.isHeader)
+        LazyVStack(alignment: .leading, spacing: 0) {
+            Text(places.isEmpty ? "No shared stamps yet" : "Country stamps")
+                .scaledFont(size: 26, weight: .medium, design: .serif)
+                .accessibilityAddTraits(.isHeader)
+                .padding(.bottom, 4)
             ForEach(places) { country in
-                HStack(spacing: 14) {
-                    Text(country.flag).font(.system(size: 26)).frame(width: 49, height: 49)
-                        .background(Palette.clay.opacity(0.06), in: Circle())
-                        .overlay(Circle().stroke(Palette.clay.opacity(0.65), lineWidth: 1))
-                        .overlay(Circle().inset(by: 4).stroke(Palette.clay.opacity(0.65),
-                                 style: StrokeStyle(lineWidth: 1, dash: [1, 2])))
-                        .rotationEffect(.degrees(-7)).accessibilityHidden(true)
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(country.name).scaledFont(size: 21, weight: .medium, design: .serif)
+                HStack(spacing: 12) {
+                    Text(country.flag).font(.system(size: 21)).frame(width: 39, height: 39)
+                        .overlay(Circle().stroke(Palette.clay.opacity(0.8),
+                                                 style: StrokeStyle(lineWidth: 0.9, dash: [3, 3])))
+                        .accessibilityHidden(true)
+                    let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
+                                                              : AnyLayout(HStackLayout(spacing: 8))
+                    layout {
+                        Text(country.name).font(.body.weight(.medium))
                         if other.contains(country.id) {
-                            Label("Both visited", systemImage: "person.2.fill")
-                                .font(.caption.weight(.medium)).foregroundStyle(Palette.forest)
+                            if !typeSize.isAccessibilitySize { Spacer(minLength: 0) }
+                            Label("Both visited", systemImage: "person.2")
+                                .font(.footnote).foregroundStyle(Palette.muted)
                         }
                     }
                 }
+                .padding(.vertical, 10)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .accessibilityElement(children: .combine)
+                .accessibilityIdentifier("friendCountry_\(country.id)")
                 Divider().overlay(Palette.line)
             }
         }
@@ -444,22 +497,23 @@ private struct ConnectedCountries: View {
 
 private struct SharedVisits: View {
     let stamps: [PassportStamp]
-    let preview: Bool
-    let stop: (PassportStamp) -> Void
-    let excerpt: (TravelVisit) -> Void
+    var stop: ((PassportStamp) -> Void)?
+    var excerpt: ((TravelVisit) -> Void)?
     @Environment(SocialStore.self) private var social
     @Environment(\.dynamicTypeSize) private var type
 
     var body: some View {
         LazyVStack(alignment: .leading, spacing: 14) {
-            section("Recent visits", stamps.filter { $0.year != nil })
+            section(stop == nil ? "Recent visits" : nil, stamps.filter { $0.year != nil })
             section("Date not shared", stamps.filter { $0.year == nil })
         }
     }
 
-    @ViewBuilder private func section(_ title: String, _ entries: [PassportStamp]) -> some View {
+    @ViewBuilder private func section(_ title: String?, _ entries: [PassportStamp]) -> some View {
         if !entries.isEmpty {
-            Text(title).scaledFont(size: 27, design: .serif).accessibilityAddTraits(.isHeader)
+            if let title {
+                Text(title).scaledFont(size: stop == nil ? 27 : 17, design: .serif).accessibilityAddTraits(.isHeader)
+            }
             ForEach(entries) { stamp in
                 if let country = CountryRepository.country(id: stamp.countryId) {
                     HStack(alignment: .top, spacing: 14) {
@@ -490,7 +544,7 @@ private struct SharedVisits: View {
                                     Text(stamp.styles.joined(separator: " · "))
                                 }.font(.subheadline).foregroundStyle(Palette.muted)
                             }
-                            if preview {
+                            if let stop, let excerpt {
                                 layout {
                                     if let visit = social.travel.visits.first(where: { $0.id == stamp.visitId }),
                                        !visit.memory.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {

@@ -33,6 +33,7 @@ struct PassportStamp: Decodable, Identifiable, Hashable, Sendable {
 struct ConnectedPassport: Decodable, Hashable, Sendable {
     let countries: [String]
     let exploredCount: Int
+    let featured: [String]?
 
     fileprivate var valid: Bool {
         (0...CountryRepository.countries.count).contains(exploredCount)
@@ -51,9 +52,30 @@ struct FriendPassport: Identifiable, Hashable, Sendable {
     let theirs: ConnectedPassport?
 
     var id: UUID { friendId }
+
+    var featuredStamps: [Country] {
+        guard let theirs, let ids = theirs.featured, ids.count <= 2,
+              Set(ids).count == ids.count, Set(ids).isSubset(of: theirs.countries) else { return [] }
+        return ids.compactMap { CountryRepository.country(id: $0) }
+    }
 }
 
 extension SocialAPI {
+    private struct Shelf: Decodable, Sendable { let featured: [String] }
+
+    func profileStamps(owner: UUID, saving ids: [String]? = nil) async throws -> [String] {
+        guard currentUserID() == owner else { throw SocialError.signInRequired }
+        var body: [String: Any] = ["p_owner": owner.uuidString]
+        if let ids { body["p_countries"] = ids }
+        let result: Shelf = try await rpc(ids == nil ? "profile_stamps" : "set_profile_stamps", body: body)
+        let codes = result.featured
+        guard codes.count <= 2, Set(codes).count == codes.count, ids == nil || ids == codes,
+              codes.allSatisfy({ CountryRepository.country(id: $0)?.id == $0 }) else {
+            throw SocialError.invalidResponse
+        }
+        return codes
+    }
+
     private struct PassportPage: Decodable, Sendable {
         struct Pair: Decodable, Sendable {
             let friendId: UUID
