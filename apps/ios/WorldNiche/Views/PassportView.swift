@@ -201,10 +201,14 @@ struct PassportView: View {
                     HStack { stampHeading }.fixedSize(horizontal: true, vertical: false)
                     VStack(alignment: .leading) { stampHeading }
                 }
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 145), spacing: 14)], spacing: 16) {
+                // Match the Studio’s country-code order for color and tilt, while keeping recent visits first.
+                let codes = summary.stamps.map(\.id).sorted()
+                let positions = Dictionary(uniqueKeysWithValues: zip(codes, codes.indices))
+                let minimum: CGFloat = typeSize.isAccessibilitySize ? 280 : 145
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: minimum), spacing: 14, alignment: .top)], spacing: 20) {
                     ForEach(summary.stamps) { stamp in
                         Button { selected = stamp.country } label: {
-                            CountryStamp(stamp: stamp)
+                            CountryStamp(stamp: stamp, index: positions[stamp.id] ?? 0)
                                 .id(stamp.visits.map(\.id))
                                 .transition(reduceMotion ? .opacity : .scale(scale: 0.75).combined(with: .opacity))
                         }
@@ -236,37 +240,33 @@ struct PassportView: View {
 
 private struct CountryStamp: View {
     let stamp: PassportSummary.Stamp
-    @Environment(\.colorScheme) private var scheme
-
-    private func stampInk(_ seed: Int) -> Color {
-        let jade = Color(red: 0.06, green: 0.39, blue: 0.39)
-        let rust = Color(red: 0.61, green: 0.28, blue: 0.18)
-        let inks: [Color] = scheme == .dark
-            ? [Palette.pine, .orange, .mint, .cyan] : [Palette.pine, rust, jade, .indigo]
-        return inks[seed % inks.count]
-    }
+    let index: Int
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
-        let seed = stamp.id.utf8.reduce(0) { $0 + Int($1) }
-        let ink = stampInk(seed)
+        let count = stamp.visits.count == 1 ? "1 visit" : "\(stamp.visits.count) visits"
+        let date = stamp.visits.first?.travelDate.uppercased() ?? ""
         VStack(spacing: 4) {
-            HStack {
-                Text(stamp.id)
-                Spacer()
-                Text(stamp.visits.count == 1 ? "1 VISIT" : "\(stamp.visits.count) VISITS")
-            }.scaledFont(size: 11, weight: .semibold, design: .monospaced).tracking(1)
-            Text(stamp.country.flag).font(.title).accessibilityHidden(true)
-            Text(stamp.country.name).scaledFont(size: 19, weight: .medium, design: .serif)
-                .multilineTextAlignment(.center).foregroundStyle(Palette.pine)
-            Text(stamp.visits.first?.travelDate.uppercased() ?? "")
-                .scaledFont(size: 11, design: .monospaced)
+            StampBookArtwork(country: stamp.country, index: index)
+                .frame(maxWidth: 154)
+            if typeSize.isAccessibilitySize {
+                Text(stamp.country.name).scaledFont(size: 18, weight: .medium, design: .serif)
+            }
+            ViewThatFits(in: .horizontal) {
+                Text("\(count.uppercased()) · \(date)").fixedSize(horizontal: true, vertical: false)
+                VStack(spacing: 2) {
+                    Text(count.uppercased())
+                    Text(date)
+                }
+            }
+            .font(.caption.monospaced().weight(.medium))
+            .foregroundStyle(Palette.muted)
         }
-        .padding(14).frame(maxWidth: .infinity, minHeight: 128)
-        .background(ink.opacity(0.045), in: RoundedRectangle(cornerRadius: 18))
-        .overlay(RoundedRectangle(cornerRadius: 18).stroke(ink.opacity(0.8), lineWidth: 1.6))
-        .overlay(RoundedRectangle(cornerRadius: 14).inset(by: 5).stroke(ink.opacity(0.6), style: StrokeStyle(lineWidth: 0.7, dash: [2, 2])))
-        .foregroundStyle(ink)
-        .rotationEffect(.degrees(Double(seed % 5) - 2))
+        .multilineTextAlignment(.center)
+        .frame(maxWidth: .infinity)
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(stamp.country.name), \(stamp.id), \(count), \(date)")
     }
 }
 

@@ -80,7 +80,16 @@ final class TravelUITests: XCTestCase {
         XCTAssertTrue(visits.waitForExistence(timeout: 6))
         XCTAssertEqual(visits.label, "7")
         XCTAssertEqual(app.staticTexts["passportCountries"].label, "6")
-        capture("Lifetime passport", app.scrollViews["passportScroll"])
+        let scroll = app.scrollViews["passportScroll"]
+        capture("Lifetime passport", scroll)
+        scroll.swipeUp()
+        let france = app.buttons["stamp_FR"]
+        XCTAssertTrue(france.label.contains("France"))
+        XCTAssertTrue(france.label.contains("2 visits"))
+        XCTAssertTrue(france.label.contains("13 NOV 2025"))
+        XCTAssertTrue(app.buttons["stamp_NZ"].label.contains("DATE UNKNOWN"))
+        capture("Country stamps", app)
+        scroll.swipeDown()
         tap(app.buttons["passportPeriod"])
         tap(app.buttons["2025"])
         XCTAssertEqual(visits.label, "3")
