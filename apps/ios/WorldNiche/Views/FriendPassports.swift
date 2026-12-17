@@ -95,7 +95,7 @@ struct FriendRow: View {
     let passport: FriendPassport?
 
     var body: some View {
-        HStack(spacing: 12) {
+        HStack(spacing: 9) {
             ProfilePhotoAvatar(symbol: friend.avatar, displayName: friend.displayName, path: friend.avatarPath, size: 50)
             VStack(alignment: .leading, spacing: 5) {
                 Text(ProfileIdentity.displayName(for: friend.displayName)).font(.headline)
@@ -111,21 +111,27 @@ struct FriendRow: View {
             if let passport {
                 let countries = passport.theirs?.places ?? passport.received.countries
                 ViewThatFits(in: .horizontal) {
-                    HStack(spacing: -8) {
-                        ForEach(countries.prefix(3)) { country in
-                            Text(country.flag).font(.system(size: 19))
-                                .frame(width: 32, height: 32).background(Palette.card, in: Circle())
-                                .overlay(Circle().stroke(Palette.line, lineWidth: 0.7))
-                        }
-                    }.fixedSize().accessibilityHidden(true)
+                    flags(countries, diameter: 32)
+                    flags(countries, diameter: 25)
                     Color.clear.frame(width: 0, height: 0)
                 }
+                .accessibilityHidden(true)
             }
             Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(Palette.muted)
         }
         .foregroundStyle(Palette.pine)
         .frame(minHeight: 80)
         .contentShape(Rectangle())
+    }
+
+    private func flags(_ countries: [Country], diameter: CGFloat) -> some View {
+        HStack(spacing: -8) {
+            ForEach(countries.prefix(3)) { country in
+                Text(country.flag).font(.system(size: diameter * 0.6))
+                    .frame(width: diameter, height: diameter).background(Palette.card, in: Circle())
+                    .overlay(Circle().stroke(Palette.line, lineWidth: 0.7))
+            }
+        }.fixedSize()
     }
 }
 

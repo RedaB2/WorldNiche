@@ -493,6 +493,8 @@ private struct ProfileEditorView: View {
         return Section {
             if isSetup {
                 portrait(84).frame(maxWidth: .infinity).padding(.vertical, 8)
+                    .listRowBackground(Color.clear)
+                    .listRowSeparator(.hidden)
             }
             ProfilePortraitPicker(name: trimmedName, selection: selectedPortrait,
                                   hasPhoto: hasPhoto, choose: choosePortrait)
