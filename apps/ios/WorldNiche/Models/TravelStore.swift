@@ -544,45 +544,45 @@ final class TravelStore {
         return commit(next)
     }
 
-    /// Earlier visits have no photo provenance. Only offer a date for explicit
-    /// review when the country identifies one undated visit without conflicts.
-    var undatedPhotoCandidates: [String: TravelVisit] {
-        guard canAddSelectedCountries else { return [:] }
-        let blocked = Set(log.drafts.values.map(\.countryId))
-        return Dictionary(grouping: visits, by: \.countryId).compactMapValues { rows in
-            guard rows.count == 1, let visit = rows.first, visit.year == nil,
-                  !blocked.contains(visit.countryId) else { return nil }
-            return visit
-        }
-    }
-
-    /// Commit new countries and explicitly confirmed date corrections together.
-    /// Only copy calendar components from the selection, never source IDs or timestamps.
+    /// Save the entire reviewed batch or nothing. A matching ID explicitly
+    /// requests a date correction. All other rows receive fresh journal IDs.
     func addSelectedCountries(_ selected: [TravelVisit], for expectedOwner: UUID?,
-                              updating originals: [String: TravelVisit] = [:]) -> Int? {
+                              reviewed: [String: [TravelVisit]] = [:]) -> Int? {
         guard isAvailable, owner == expectedOwner else {
             errorMessage = "Reopen your journal and review your selection again."
             return nil
         }
         guard canAddSelectedCountries else {
-            errorMessage = "Finish syncing your journal before adding countries."
+            errorMessage = "Finish syncing your journal before adding visits."
             return nil
         }
-        let candidates = originals.isEmpty ? [:] : undatedPhotoCandidates
-        let choices = Dictionary(grouping: selected, by: \.countryId)
-        guard !log.drafts.values.contains(where: { choices[$0.countryId] != nil }),
-              originals.allSatisfy({ country, original in
-                  candidates[country] == original && choices[country]?.count == 1 && choices[country]?.first?.year != nil
-              }) else {
+        let countries = Set(selected.map(\.countryId))
+        let existing = Dictionary(grouping: visits, by: \.countryId)
+        guard !log.drafts.values.contains(where: { countries.contains($0.countryId) }),
+              countries.allSatisfy({ existing[$0] == reviewed[$0] }) else {
             errorMessage = "Your visits changed. Review your journal and check Photos again."
             return nil
         }
         var next = log
-        var countries = Set(visits.map(\.countryId))
-        var saved = 0
-        for item in selected {
-            let original = originals[item.countryId]
-            var visit = original ?? TravelVisit(countryId: item.countryId)
+        var history = existing
+        var corrected = Set<UUID>()
+        // Apply confirmed corrections first, so a formerly undated record
+        // can be distinguished from a separate return in this very batch.
+        let updates = selected.filter { log.records[$0.id] != nil }
+        let additions = selected.filter { log.records[$0.id] == nil }
+        for item in updates + additions {
+            let country = item.countryId
+            var visit = TravelVisit(countryId: country)
+            if let record = log.records[item.id] {
+                guard let original = record.payload, original.countryId == country,
+                      existing[country]?.count == 1, corrected.insert(item.id).inserted,
+                      original.canRefineDate(with: DateComponents(year: item.year, month: item.month, day: item.day)) else {
+                    errorMessage = "Choose a more precise date for the existing visit."
+                    return nil
+                }
+                visit = original
+                history[country] = []
+            }
             visit.year = item.year
             visit.month = item.month
             visit.day = item.day
@@ -592,12 +592,16 @@ final class TravelStore {
                 errorMessage = "Check the country and date for each selected visit."
                 return nil
             }
-            guard original != nil || countries.insert(visit.countryId).inserted else { continue }
+            let window = visit.photoWindow
+            guard !history[country, default: []].contains(where: { PhotoVisitWindow.mayOverlap(window, $0.photoWindow) }) else {
+                errorMessage = "These visits may overlap. Tap each visit date to choose separate days, or deselect a visit."
+                return nil
+            }
+            history[country, default: []].append(visit)
             next.write(visit.id, value: visit)
-            saved += 1
         }
-        guard saved > 0 else { return 0 }
-        return commit(next) ? saved : nil
+        guard !selected.isEmpty else { return 0 }
+        return commit(next) ? selected.count : nil
     }
 
     struct Removal {

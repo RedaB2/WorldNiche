@@ -315,7 +315,7 @@ struct TravelChecks {
         let japan = TravelVisit(countryId: "JP", createdAt: 42)
         let france = TravelVisit(countryId: "FR", year: 2020)
         let italy = TravelVisit(countryId: "IT", year: 2023, month: 6, day: 17, createdAt: 42)
-        let selected = [japan, italy, france, TravelVisit(countryId: "JP", year: 2021)]
+        let selected = [japan, italy, france]
         var phone = TravelStore(directory: directory)
         let guestWorkspace = phone.workspaceID
         precondition(phone.canAddSelectedCountries && phone.addSelectedCountries([], for: nil) == 0)
@@ -328,20 +328,22 @@ struct TravelChecks {
             precondition(phone.addSelectedCountries([japan, invalid], for: nil) == nil)
             precondition(phone.errorMessage != nil && phone.visits == [existing])
         }
-        precondition(phone.addSelectedCountries(selected, for: nil) == 2)
+        precondition(phone.addSelectedCountries(selected, for: nil) == nil && phone.visits == [existing])
+        precondition(phone.addSelectedCountries([japan, italy, TravelVisit(countryId: "JP", year: 2021)], for: nil) == nil)
+        precondition(phone.addSelectedCountries([japan, italy], for: nil) == 2)
         let guestLog = phone.visits
         precondition(guestLog.count == 3 && guestLog.contains(existing) && phone.rankedCountryIDs == ["FR"])
         precondition(phone.suggestionSettings == Data([4]) && !phone.hasPendingChanges && phone.errorMessage == nil)
         let unknown = guestLog.first { $0.countryId == "JP" }!
         precondition(unknown.year == nil && unknown.id != japan.id && unknown.createdAt != japan.createdAt)
-        precondition(unknown.travelDate == "Date unknown" && phone.undatedPhotoCandidates == ["JP": unknown])
+        precondition(unknown.travelDate == "Date unknown")
         precondition(phone.photos.items(for: unknown.id).isEmpty)
-        precondition(phone.addSelectedCountries(selected, for: nil) == 0 && phone.visits == guestLog)
+        precondition(phone.addSelectedCountries(selected, for: nil) == nil && phone.visits == guestLog)
         phone.suspend()
         precondition(!phone.canAddSelectedCountries && phone.addSelectedCountries(selected, for: nil) == nil)
         phone.activate(nil)
         precondition(phone.workspaceID != guestWorkspace && phone.visits == guestLog)
-        precondition(phone.addSelectedCountries([TravelVisit(countryId: "JP")], for: nil) == 0)
+        precondition(phone.addSelectedCountries([TravelVisit(countryId: "JP")], for: nil) == nil)
 
         // A failed initial pull cannot prove an empty journal. A successful
         // empty response does, including across a relaunch without connectivity.
@@ -375,7 +377,7 @@ struct TravelChecks {
         await phone.synchronize()
         phone = TravelStore(directory: directory)
         phone.activate(owner, transport: server)
-        precondition(phone.addSelectedCountries(selected, for: owner) == 0 && phone.hasPendingChanges)
+        precondition(phone.addSelectedCountries(selected, for: owner) == nil && phone.hasPendingChanges)
         await server.set(.normal)
         await phone.synchronize()
         precondition(!phone.hasPendingChanges && phone.visits == signedLog)
@@ -387,14 +389,15 @@ struct TravelChecks {
         await server.set(.stopAfterPage)
         await duo.synchronize()
         let expanded = selected + [TravelVisit(countryId: "MA")]
-        precondition(duo.visits.count == 2 && !duo.canAddSelectedCountries && duo.undatedPhotoCandidates.isEmpty)
+        precondition(duo.visits.count == 2 && !duo.canAddSelectedCountries)
         precondition(duo.addSelectedCountries(expanded, for: owner) == nil && !duo.hasPendingChanges)
         duo = TravelStore(directory: restore)
         duo.activate(owner, transport: server)
         precondition(duo.addSelectedCountries(expanded, for: owner) == nil && duo.errorMessage != nil)
         await server.set(.normal)
         await duo.synchronize()
-        precondition(duo.visits == signedLog && duo.addSelectedCountries(expanded, for: owner) == 1)
+        precondition(duo.visits == signedLog && duo.addSelectedCountries(expanded, for: owner) == nil)
+        precondition(duo.addSelectedCountries([TravelVisit(countryId: "MA")], for: owner) == 1)
         await duo.synchronize()
         await phone.synchronize()
         precondition(duo.visits.count == 4 && duo.visits == phone.visits && !duo.hasPendingChanges)
@@ -419,19 +422,19 @@ struct TravelChecks {
                                    styles: ["Art"], memory: "Keep this", city: "Lyon")
         precondition(phone.save(original) && phone.rankCountries(["FR"]))
         await phone.synchronize()
-        let snapshot = phone.undatedPhotoCandidates
-        precondition(snapshot == ["FR": original])
-        let clue = TravelVisit(countryId: "FR", year: 2024, month: 2, day: 29)
+        let snapshot = Dictionary(grouping: phone.visits, by: \.countryId)
+        precondition(snapshot == ["FR": [original]])
+        let clue = TravelVisit(id: original.id, countryId: "FR", year: 2024, month: 2, day: 29)
         let other = TravelVisit(countryId: "JP", year: 2023, month: 5)
-        precondition(phone.addSelectedCountries([clue], for: owner) == 0)
-        precondition(phone.addSelectedCountries([clue], for: UUID(), updating: snapshot) == nil)
-        precondition(phone.addSelectedCountries([clue, clue], for: owner, updating: snapshot) == nil)
-        precondition(phone.addSelectedCountries([TravelVisit(countryId: "FR")], for: owner, updating: snapshot) == nil)
+        precondition(phone.addSelectedCountries([clue], for: owner) == nil)
+        precondition(phone.addSelectedCountries([clue], for: UUID(), reviewed: snapshot) == nil)
+        precondition(phone.addSelectedCountries([clue, clue], for: owner, reviewed: snapshot) == nil)
+        precondition(phone.addSelectedCountries([TravelVisit(countryId: "FR")], for: owner, reviewed: snapshot) == nil)
         precondition(phone.visits == [original] && !phone.hasPendingChanges)
 
         // Repair and add offline. Even a lost reply must preserve the original ID and details.
         await server.set(.loseReceipt)
-        precondition(phone.addSelectedCountries([other, clue], for: owner, updating: snapshot) == 2)
+        precondition(phone.addSelectedCountries([other, clue], for: owner, reviewed: snapshot) == 2)
         await phone.synchronize()
         var repaired = original
         repaired.year = 2024
@@ -441,7 +444,7 @@ struct TravelChecks {
         phone.suspend()
         phone = TravelStore(directory: cache, retryDelays: [])
         phone.activate(owner, transport: server)
-        precondition(phone.visits.first == repaired && phone.undatedPhotoCandidates.isEmpty)
+        precondition(phone.visits.first == repaired)
         await server.set(.normal)
         await phone.synchronize()
         let duo = TravelStore(directory: root.appending(path: "date-recovery-duo"))
@@ -449,8 +452,8 @@ struct TravelChecks {
         await duo.synchronize()
         precondition(duo.visits == phone.visits && duo.visits.count == 2 && duo.rankedCountryIDs == ["FR"])
         precondition(duo.visits.last?.month == 5 && duo.visits.last?.day == nil)
-        precondition(duo.addSelectedCountries([clue], for: owner, updating: snapshot) == nil)
-        precondition(duo.addSelectedCountries([clue], for: owner, updating: ["FR": repaired]) == nil)
+        precondition(duo.addSelectedCountries([clue], for: owner, reviewed: snapshot) == nil)
+        precondition(duo.addSelectedCountries([clue], for: owner, reviewed: ["FR": [repaired]]) == nil)
         precondition(duo.visits.first == repaired && !duo.hasPendingChanges)
 
         // A return trip retains its own date, but both visits share one lifetime stamp.
@@ -469,14 +472,135 @@ struct TravelChecks {
         var edited = original
         edited.memory = "Changed during review"
         precondition(phone.save(edited, replacing: original))
-        precondition(phone.addSelectedCountries([other, clue], for: nil, updating: snapshot) == nil)
-        let latest = phone.undatedPhotoCandidates
-        precondition(phone.visits == [edited] && latest == ["FR": edited])
-        precondition(phone.save(later) && phone.undatedPhotoCandidates.isEmpty)
-        precondition(phone.addSelectedCountries([other, clue], for: nil, updating: latest) == nil)
+        precondition(phone.addSelectedCountries([other, clue], for: nil, reviewed: snapshot) == nil)
+        let latest = Dictionary(grouping: phone.visits, by: \.countryId)
+        precondition(phone.visits == [edited] && latest == ["FR": [edited]])
+        precondition(phone.save(later))
+        precondition(phone.addSelectedCountries([other, clue], for: nil, reviewed: latest) == nil)
         precondition(phone.delete(later) && phone.delete(edited))
-        precondition(phone.addSelectedCountries([other, clue], for: nil, updating: latest) == nil)
+        precondition(phone.addSelectedCountries([other, clue], for: nil, reviewed: latest) == nil)
         precondition(phone.visits.isEmpty)
+    }
+
+    private static func checkPhotoReturns(in root: URL) async throws {
+        typealias Sample = PhotoCountryScan.Sample
+        func scan(_ photos: [(String, String)]) throws -> [PhotoCountryHint] {
+            let samples = try photos.map { code, time in
+                Sample(country: code, creationDate: try Date(time, strategy: .iso8601))
+            }
+            return try PhotoCountryScan.collect(total: samples.count, excluding: [], permission: .limited,
+                access: { .limited }, progress: { _, _ in }, sample: { samples[$0] }).hints
+        }
+        let hints = try scan([
+            ("LB", "2024-01-02T12:00:00Z"), ("LB", "2024-03-29T12:00:00Z"),
+            ("US", "2024-02-08T14:00:00Z"), ("US", "2024-02-26T14:00:00Z"),
+            ("LB", "2024-01-12T12:00:00Z"), ("LB", "2024-03-20T12:00:00Z")
+        ])
+        let january = hints.first { $0.suggestedDate?.month == 1 }!
+        let march = hints.first { $0.suggestedDate?.month == 3 }!
+        let home = TravelVisit(countryId: "US", year: 2024, month: 2, day: 1, durationDays: 29)
+        let owner = UUID(), server = SyntheticTravelServer(owner)
+        let phone = TravelStore(directory: root.appending(path: "photo-returns"), retryDelays: [])
+        phone.activate(owner, transport: server)
+        await phone.synchronize()
+        precondition(phone.save(home))
+        await phone.synchronize()
+        func review() -> PhotoVisitReview {
+            PhotoVisitReview(hints: hints, visits: phone.visits, conflicts: phone.conflicts)
+        }
+        var choices = review()
+        precondition(choices.hints == [march, january] && choices.chosen.isEmpty && !choices.save(to: phone, owner: owner))
+        choices.toggle(january)
+        choices.chooseDate(january.dates.last, for: january.id)
+        choices.toggle(march)
+        // Both trips need enough information to distinguish them.
+        choices.chooseDate(DateComponents(year: 2024), for: march.id)
+        precondition(!choices.save(to: phone, owner: owner) && phone.visits == [home])
+        choices.chooseDate(march.suggestedDate, for: march.id)
+        precondition(!choices.save(to: phone, owner: UUID()))
+        await server.set(.loseReceipt)
+        precondition(choices.save(to: phone, owner: owner))
+        precondition(phone.visits.count == 3 && phone.hasPendingChanges)
+        precondition(!choices.save(to: phone, owner: owner) && review().hints.isEmpty)
+        let ranking = phone.beginRankingInvitation(for: choices.newCountries)!
+        precondition(ranking.added == ["LB"])
+        phone.finishRankingInvitation(ranking)
+        await phone.synchronize()
+        await server.set(.normal)
+        await phone.synchronize()
+        let other = TravelStore(directory: root.appending(path: "photo-returns-duo"), retryDelays: [])
+        other.activate(owner, transport: server)
+        await other.synchronize()
+        let summary = PassportSummary(other.visits, year: 2024)
+        let trips = summary.stamps.first { $0.id == "LB" }!.visits
+        precondition(summary.stamps.count == 2 && summary.visits.count == 3)
+        precondition(trips.map(\.day) == [29, 2] && trips[0].id != trips[1].id)
+        precondition(trips.allSatisfy { $0.durationDays == nil && other.photos.items(for: $0.id).isEmpty })
+        precondition(other.visits == phone.visits && !phone.hasPendingChanges)
+        precondition(PhotoVisitReview(hints: hints, visits: [home, trips[0]], conflicts: []).hints == [january])
+        precondition(PhotoVisitReview(hints: hints, visits: [home], conflicts: [trips[0]]).hints.isEmpty)
+        let inBetween = TravelVisit(countryId: "LB", year: 2024, month: 1, day: 7)
+        let nearby = TravelVisit(countryId: "LB", year: 2023, month: 12, day: 31)
+        for prior in [inBetween, nearby] {
+            precondition(PhotoVisitReview(hints: hints, visits: [prior, home], conflicts: []).hints == [march])
+        }
+
+        // Repair the chosen older record (including older year-only imports)
+        // and add the return, regardless of the order the hints appear in.
+        for year: Int? in [nil, 2024] {
+            let local = TravelStore(directory: root.appending(path: "repair-\(year ?? 0)"))
+            let old = TravelVisit(countryId: "LB", year: year, durationDays: 3, rating: 5, memory: "Keep me")
+            precondition(local.save(old) && local.save(home))
+            var repair = PhotoVisitReview(hints: hints, visits: local.visits, conflicts: [])
+            precondition(repair.original(for: january) == old && repair.original(for: march) == old)
+            repair.toggle(january)
+            precondition(repair.original(for: march) == nil && repair.original(for: january) == old)
+            repair.toggle(march)
+            repair.toggle(january)
+            precondition(repair.chosen.isEmpty && repair.updates.isEmpty)
+            repair.toggle(january)
+            repair.toggle(march)
+            precondition(repair.newCountries.isEmpty && repair.save(to: local, owner: nil))
+            var expected = old
+            expected.year = 2024
+            expected.month = 1
+            expected.day = 12
+            precondition(local.visits.contains(expected) && local.visits.count == 3)
+            precondition(PhotoVisitReview(hints: hints, visits: local.visits, conflicts: []).hints.isEmpty)
+        }
+
+        // Four UTC day boundaries are just three dates apart in Lebanon.
+        // A year-only entry does not swallow January of the next year.
+        let boundary = try scan([
+            ("LB", "2024-01-01T23:00:00Z"), ("US", "2024-01-02T13:00:00Z"),
+            ("US", "2024-01-04T13:00:00Z"), ("LB", "2024-01-05T02:00:00Z"),
+            ("LB", "2025-01-01T12:00:00Z")
+        ])
+        let past = TravelStore(directory: root.appending(path: "calendar-boundaries"))
+        let partial = TravelVisit(countryId: "LB", year: 2024)
+        precondition(past.save(partial))
+        var adjust = PhotoVisitReview(hints: boundary, visits: past.visits, conflicts: [])
+        let lebanon = adjust.hints.filter { $0.country == "LB" }
+        precondition(lebanon.count == 3)
+        for hint in lebanon.reversed() { adjust.toggle(hint) }
+        precondition(adjust.save(to: past, owner: nil) && past.visits.map(\.day) == [1, 5, 2])
+        precondition(past.visits.last?.id == partial.id)
+
+        // Two US dates can both be known only to the same month. Manual
+        // days disambiguate them without asserting a capture time zone.
+        let ambiguous = try scan([
+            ("US", "2024-05-02T06:30:00Z"), ("US", "2024-05-25T06:30:00Z"),
+            ("LB", "2024-05-13T11:00:00Z")
+        ])
+        let local = TravelStore(directory: root.appending(path: "ambiguous-returns"))
+        var refine = PhotoVisitReview(hints: ambiguous, visits: [], conflicts: [])
+        let us = refine.hints.filter { $0.country == "US" }
+        precondition(us.count == 2 && us.allSatisfy { $0.suggestedDate == DateComponents(year: 2024, month: 5) })
+        for hint in us { refine.toggle(hint) }
+        precondition(!refine.save(to: local, owner: nil) && local.visits.isEmpty)
+        refine.chooseDate(DateComponents(year: 2024, month: 5, day: 25), for: us[0].id)
+        refine.chooseDate(DateComponents(year: 2024, month: 5, day: 2), for: us[1].id)
+        precondition(refine.save(to: local, owner: nil) && local.visits.count == 2)
     }
 
     private static func checkPhotoConflicts(in root: URL) async throws {
@@ -546,6 +670,7 @@ struct TravelChecks {
         await checkRankingConflictWithPendingDeletes(in: root)
         try await checkSelectedCountries(in: root)
         await checkPhotoDateRecovery(in: root)
+        try await checkPhotoReturns(in: root)
         try await checkPhotoConflicts(in: root)
         let first = root.appending(path: "device1")
         let second = root.appending(path: "device2")
@@ -708,6 +833,6 @@ struct TravelChecks {
         precondition(!blocked.save(visit) && blocked.errorMessage != nil)
         let after = try Data(contentsOf: damaged)
         precondition(after == Data([1,2,3]))
-        print("PASS: private visits, selected countries, partial dates, device isolation, offline edits, replay, conflicts, rankings, paging, restore, erasure and Passport.")
+        print("PASS: private visits, selected countries, photo return trips, partial dates, device isolation, offline edits, replay, conflicts, rankings, paging, restore, erasure and Passport.")
     }
 }

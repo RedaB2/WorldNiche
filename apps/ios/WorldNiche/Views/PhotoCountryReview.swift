@@ -14,7 +14,7 @@ struct PhotoCountryReview: View {
     let completed: () -> Void
 
     private var travel: TravelStore { social.travel }
-    private var reviewing: Bool { session.stage == .review && !session.hints.isEmpty }
+    private var reviewing: Bool { session.stage == .review && !session.review.hints.isEmpty }
 
     @State private var invitation: TravelStore.RankingInvitation?
 
@@ -63,9 +63,9 @@ struct PhotoCountryReview: View {
                 if manualSave == travel.workspaceID { finish() }
             }) { VisitEditor { manualSave = travel.workspaceID } }
             .sheet(item: $editing) { hint in
-                if session.stage == .review, session.chosen.contains(hint.id) {
-                    PhotoDateChoices(hint: hint, selected: session.dates[hint.id],
-                                     updating: session.originals[hint.id] != nil) { date in
+                if session.stage == .review, session.review.chosen.contains(hint.id) {
+                    PhotoDateChoices(hint: hint, selected: session.review.dates[hint.id],
+                                     original: session.review.updates[hint.id]) { date in
                         session.chooseDate(date, for: hint.id)
                         editing = nil
                     }
@@ -135,7 +135,7 @@ struct PhotoCountryReview: View {
         case .unavailable: return "Your Journal is catching up"
         case .review:
             if session.total == 0 { return "No photos to check" }
-            return session.located == 0 ? "No location clues" : "No new countries found"
+            return session.located == 0 ? "No location clues" : "No new visits found"
         case .welcome: return travel.visits.isEmpty ? "Where have you been?" : "Find more places"
         }
     }
@@ -154,12 +154,9 @@ struct PhotoCountryReview: View {
         case .review:
             if session.total == 0 { return "Choose photos with saved locations or log a visit by hand." }
             if session.located == 0 { return "These photos have no saved locations. You can still log a visit." }
-            return "We skip dated visits, repeat visits and uncertain locations. You can edit a visit in Journal."
+            return "We skip visits that may already be in Journal and locations we can’t match. You can log a missing trip by hand."
         case .welcome:
-            if !travel.undatedPhotoCandidates.isEmpty {
-                return "Check Photos for missing visit dates and new countries. You choose which visits to update."
-            }
-            return "Choose photos or allow your library. WorldNiche checks dates and locations on this device."
+            return "Choose photos or allow your library. WorldNiche checks dates and locations on this device to find visits, including return trips."
         }
     }
 
@@ -185,7 +182,7 @@ struct PhotoCountryReview: View {
                 Button {
                     session.begin(travel)
                 } label: {
-                    Label(session.stage == .welcome ? "Find countries" : "Check again",
+                    Label(session.stage == .welcome ? "Find visits" : "Check again",
                           systemImage: "photo.on.rectangle.angled")
                         .frame(maxWidth: .infinity, minHeight: 38)
                         .foregroundStyle(.white).font(.headline)
@@ -217,19 +214,19 @@ struct PhotoCountryReview: View {
 
     private func review(wide: Bool) -> some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("Which places did you visit?")
+            Text("Which visits should we save?")
                 .scaledFont(size: 30, design: .serif).tracking(-0.6).accessibilityAddTraits(.isHeader)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityIdentifier("photoReviewHeading")
-            Text(session.originals.isEmpty
-                 ? "Check the suggested photo dates. Choose one visit per country and skip stopovers or saved images."
-                 : "Only update a visit if the photo date matches that trip. Tap a selected date to change it.")
+            Text(session.review.offersUpdates
+                 ? "To update a visit, choose the matching trip first. Then select any other visits you remember. Tap a date to change it."
+                 : "Choose each trip you remember and tap a date to change it. Skip stopovers and visits already in Journal.")
                 .font(.subheadline).foregroundStyle(Palette.muted)
             if session.access == .limited { manage }
             let column = GridItem(.flexible(), spacing: 14, alignment: .top)
             LazyVGrid(columns: wide ? [column, column] : [column], spacing: 12) {
-                ForEach(session.hints) { hint in
-                    if let country = CountryRepository.country(id: hint.id) {
+                ForEach(session.review.hints) { hint in
+                    if let country = CountryRepository.country(id: hint.country) {
                         row(hint, country: country)
                     }
                 }
@@ -241,9 +238,9 @@ struct PhotoCountryReview: View {
     }
 
     private func row(_ hint: PhotoCountryHint, country: Country) -> some View {
-        let selected = session.chosen.contains(hint.id)
-        let updating = session.originals[hint.id] != nil
-        let date = selected ? session.dates[hint.id] : hint.suggestedDate
+        let selected = session.review.chosen.contains(hint.id)
+        let original = session.review.original(for: hint)
+        let date = selected ? session.review.dates[hint.id] : hint.suggestedDate
         let photos = hint.count == 1 ? "1 photo" : "\(hint.count) photos"
         return VStack(alignment: .leading, spacing: 0) {
             Button {
@@ -252,10 +249,20 @@ struct PhotoCountryReview: View {
                 HStack(spacing: 14) {
                     Text(country.flag).font(.title).accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: 4) {
+                        if let position = session.review.position(of: hint) {
+                            Text("Visit \(position.number) of \(position.count)").font(.caption.weight(.semibold))
+                                .foregroundStyle(Palette.muted)
+                        }
                         Text(country.name).scaledFont(size: 22, design: .serif)
-                        if updating {
-                            Label("Update existing visit", systemImage: "calendar.badge.plus")
+                        if let original {
+                            Label("Update existing visit · \(original.travelDate)", systemImage: "calendar.badge.plus")
                                 .font(.footnote.weight(.medium))
+                        } else if session.review.alreadyLogged(hint.country) {
+                            Text("Add another visit").font(.footnote.weight(.medium))
+                        }
+                        if hint.evidence == .gap {
+                            Text("Long gap in photos. Separate trip?")
+                                .font(.footnote).foregroundStyle(Palette.clay)
                         }
                         Text(selected ? photos : "\(photos) · \(photoDateLabel(date))")
                             .font(.footnote).foregroundStyle(Palette.muted)
@@ -298,8 +305,8 @@ struct PhotoCountryReview: View {
     }
 
     private var confirmationTitle: String {
-        let count = session.chosen.count
-        let updates = session.chosen.filter { session.originals[$0] != nil }.count
+        let count = session.review.chosen.count
+        let updates = session.review.updates.count
         if updates == 0 { return count == 0 ? "Add selected" : "Add selected (\(count))" }
         if updates == count { return "Update dates (\(updates))" }
         return "Add \(count - updates) · Update \(updates)"
@@ -309,17 +316,17 @@ struct PhotoCountryReview: View {
         VStack(spacing: 6) {
             if let error = session.errorMessage { Text(error).foregroundStyle(.red).font(.footnote) }
             Button {
-                let additions = session.hints.map(\.id).filter { session.chosen.contains($0) && session.originals[$0] == nil }
+                let additions = session.review.newCountries
                 guard !social.deletionPending, session.confirm(travel) else { return }
                 if let next = travel.beginRankingInvitation(for: additions) { invitation = next }
                 else { finish() }
             } label: {
                 Label(confirmationTitle, systemImage: "checkmark")
-                    .font(.headline).foregroundStyle(session.chosen.isEmpty ? Palette.pine : .white)
+                    .font(.headline).foregroundStyle(session.review.chosen.isEmpty ? Palette.pine : .white)
                     .frame(maxWidth: .infinity, minHeight: 52)
-                    .background(session.chosen.isEmpty ? Palette.line : Palette.forest, in: Capsule())
+                    .background(session.review.chosen.isEmpty ? Palette.line : Palette.forest, in: Capsule())
             }.buttonStyle(.plain)
-                .disabled(session.chosen.isEmpty).accessibilityIdentifier("addPhotoCountries")
+                .disabled(session.review.chosen.isEmpty).accessibilityIdentifier("addPhotoCountries")
         }.frame(maxWidth: 490).padding(.horizontal, 20).padding(.vertical, 10)
             .frame(maxWidth: .infinity).background(.regularMaterial)
     }
@@ -338,7 +345,7 @@ private struct PhotoDateChoices: View {
     @Environment(\.dismiss) private var dismiss
     let hint: PhotoCountryHint
     let selected: DateComponents?
-    let updating: Bool
+    let original: TravelVisit?
     let choose: (DateComponents?) -> Void
     @State private var manual = Date.now
 
@@ -353,8 +360,8 @@ private struct PhotoDateChoices: View {
                             choose(TravelVisit.tripCalendar.dateComponents([.year, .month, .day], from: manual))
                         }
                     }
-                    if !updating { Button("Leave date unknown") { choose(nil) } }
-                    if !hint.dates.isEmpty {
+                    if original == nil { Button("Leave date unknown") { choose(nil) } }
+                    if !hint.dates.isEmpty && original?.year == nil {
                         Menu("Save just the year") {
                             ForEach(Set(hint.dates.compactMap(\.year)).sorted(by: >), id: \.self) { year in
                                 Button(String(year)) { choose(DateComponents(year: year)) }
@@ -378,11 +385,16 @@ private struct PhotoDateChoices: View {
                     } header: {
                         Text("Dates from Photos")
                     } footer: {
-                        Text("Choose a date you were there. Where time zones disagree, only the month or year may be known. Log return trips separately.")
+                        Text("Choose a day you were there. A photo date doesn’t establish when you arrived. Where time zones disagree, only the month or year may be known.")
                     }
                 }
             }
-            .navigationTitle(CountryRepository.country(id: hint.id)?.name ?? "Visit date")
+            .onAppear {
+                if let date = selected ?? hint.suggestedDate, let initial = TravelVisit.tripCalendar.date(from: date) {
+                    manual = min(initial, .now)
+                }
+            }
+            .navigationTitle(CountryRepository.country(id: hint.country)?.name ?? "Visit date")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
         }

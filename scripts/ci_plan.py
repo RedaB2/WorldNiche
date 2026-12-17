@@ -30,7 +30,8 @@ LOGIC_INPUTS = {
     "Models/IntroProgress.swift": "intro social",
     "Models/GlobeInteraction.swift": "globe",
     "Models/PhotoCountryIndex.swift": "photo_countries photo_scan",
-    "Models/PhotoCountryScan.swift": "photo_scan",
+    "Models/PhotoCountryScan.swift": "photo_scan travel",
+    "Models/PhotoVisitReview.swift": "travel",
     "Models/TravelSuggestions.swift": "suggestions social",
     "Models/TravelStyleCatalog.swift": "suggestions social",
 }
