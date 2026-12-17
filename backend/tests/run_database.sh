@@ -76,13 +76,15 @@ PGUSER=wn_test python3 "$project_root/tests/automatic_check_race.py" --psql "$pg
   -f "$project_root/tests/private_account.sql" \
   -f "$project_root/supabase/migrations/20261212000200_friend_passports.sql" \
   -f "$project_root/tests/friend_passports.sql"
-PGUSER=wn_test python3 "$project_root/tests/travel_visit_race.py" --psql "$pg_bin/psql" --socket "$scratch"
 "$pg_bin/psql" -X -h "$scratch" -p 55433 -U wn_test -d postgres -v ON_ERROR_STOP=1 -q \
   -f "$project_root/supabase/migrations/20261212043000_where_next.sql" \
   -f "$project_root/supabase/migrations/20261213000100_passport_links.sql" \
   -f "$project_root/supabase/migrations/20261213173042_connected_passports.sql" \
   -f "$project_root/tests/friend_passports.sql" \
   -f "$project_root/tests/connected_passports.sql" \
-  -f "$project_root/supabase/migrations/20261214032533_where_next_spend_guards.sql"
+  -f "$project_root/supabase/migrations/20261214032533_where_next_spend_guards.sql" \
+  -f "$project_root/supabase/migrations/20261217204600_profile_stamps.sql" \
+  -f "$project_root/tests/profile_stamps.sql"
+PGUSER=wn_test python3 "$project_root/tests/travel_visit_race.py" --psql "$pg_bin/psql" --socket "$scratch"
 node "$project_root/tests/where_next_database.mjs" "$pg_bin/psql" "$scratch"
 PGUSER=wn_test python3 "$project_root/tests/invitation_race.py" --psql "$pg_bin/psql" --socket "$scratch" --connected

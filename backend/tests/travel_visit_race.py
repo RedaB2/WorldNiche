@@ -67,7 +67,7 @@ def request(*changes, order=None, since=0, user=owner):
     return f"public.sync_travel_visits('{user}',{since},'{json.dumps(changes)}',{ranking})"
 
 
-def race(first, second, *, expect_conflict=False):
+def race(first, second, *, expected_sqlstate=None):
     # Check the actual PostgreSQL lock wait before committing. This guarantees
     # overlap even on a slow runner and avoids relying on a sleep to win a race.
     with subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True) as left, \
@@ -78,11 +78,11 @@ def race(first, second, *, expect_conflict=False):
         holder = int(left.stdout.readline())
         winner = json.loads(left.stdout.readline())
         statement = f"select {second};"
-        if expect_conflict:
+        if expected_sqlstate:
             statement = f"""do $$ begin
                 perform {second};
-                raise exception 'A stale grant was accepted';
-            exception when sqlstate 'PT409' then null; end $$;
+                raise exception 'Expected SQLSTATE {expected_sqlstate}';
+            exception when sqlstate '{expected_sqlstate}' then null; end $$;
             select 'null'::jsonb;"""
         right.stdin.write("set lock_timeout='10s';\n" + duo + f"select pg_backend_pid(); {statement}\n")
         right.stdin.close()
@@ -201,7 +201,7 @@ def check_passport_races(visit):
     stamp = call(phone, f"public.friend_passports('{owner}')")["passports"][0]["sent"][0]["id"]
     # A send from a second device that waits behind a revoke must not
     # republish the trip, even with the version from just before the revoke.
-    race(f"public.revoke_passport_visit('{owner}','{stamp}')", grant(), expect_conflict=True)
+    race(f"public.revoke_passport_visit('{owner}','{stamp}')", grant(), expected_sqlstate="PT409")
     assert call(other, f"public.friend_passports('{friend}')")["passports"][0]["received"] == []
     old = grant()
     race(old, f"public.remove_friend('{friend}')")
@@ -209,6 +209,22 @@ def check_passport_races(visit):
     run(f"insert into public.wn_friendships(user_low,user_high) values ('{low}','{high}');")
     denied(duo, old, "PT409")
     assert call(other, f"public.friend_passports('{friend}')")["passports"][0]["received"] == []
+
+
+def check_profile_stamp_races():
+    select_stamp = f"public.set_profile_stamps('{owner}',array['IT'])"
+    read = f"public.profile_stamps('{owner}')"
+    for delete_first in [False, True]:
+        visit = uid()
+        row = call(phone, request(change(visit, 0, "IT")))["receipts"][0]
+        assert call(duo, read) == {"featured": []}, "A return reinstated a stamp"
+        remove = request(change(visit, row["revision"]))
+        if delete_first:
+            race(remove, select_stamp, expected_sqlstate="22023")
+        else:
+            saved, _ = race(select_stamp, remove)
+            assert saved == {"featured": ["IT"]}
+        assert call(duo, read) == {"featured": []}
 
 
 def check_isolation(shared_visit_id, final):
@@ -246,9 +262,11 @@ try:
     check_visit_races()
     visit_id, final_order = check_ranking_sync()
     check_passport_races(visit_id)
+    check_profile_stamp_races()
     check_isolation(visit_id, final_order)
 finally:
     run(f"delete from auth.users where id in ('{owner}','{friend}');")
 print("PASS: simultaneous visit retries converge, stale edits preserve the winning revision and ranking, deletion wins.")
 print("PASS: concurrent passport revocation, stale sends, removal and reconnection never reopen a grant.")
 print("PASS: independent phone and Duo sessions, rank-only refresh, offline retries, both delete races, repeat visits, private restore and revocation.")
+print("PASS: profile stamp selection and final visit deletion serialize in both orders.")

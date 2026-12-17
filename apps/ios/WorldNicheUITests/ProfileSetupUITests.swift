@@ -209,6 +209,140 @@ final class ProfileSetupUITests: XCTestCase {
     }
 
     @MainActor
+    func testStampShelfUpdatesPreviewAndSaves() {
+        let app = openShelf("passports-shelf")
+        let left = app.buttons["profileStamp_left"]
+        let right = app.buttons["profileStamp_right"]
+        XCTAssertTrue(left.waitForExistence(timeout: 8))
+        XCTAssertEqual(left.value as? String, "Japan")
+        XCTAssertEqual(right.value as? String, "Morocco")
+        XCTAssertTrue(app.buttons["profilePostcards"].isHittable)
+        XCTAssertTrue(app.buttons["inviteFriend"].exists)
+        XCTAssertFalse(app.staticTexts["Journal entries stay private."].exists)
+        capture("Stamp shelf and Friends", app)
+
+        right.tap()
+        let rightPreview = app.buttons["previewStamp_right"]
+        let leftPreview = app.buttons["previewStamp_left"]
+        XCTAssertTrue(app.buttons["chooseStamp_MA"].waitForExistence(timeout: 6))
+        XCTAssertTrue(app.buttons["chooseStamp_MA"].isSelected)
+        capture("Customize stamp shelf", app)
+        app.buttons["chooseStamp_JP"].tap()
+        XCTAssertEqual(leftPreview.value as? String, "Morocco")
+        XCTAssertEqual(rightPreview.value as? String, "Japan")
+        app.buttons["chooseStamp_MA"].tap()
+        leftPreview.tap()
+        app.buttons["chooseStamp_IT"].tap()
+        XCTAssertEqual(leftPreview.value as? String, "Italy")
+        XCTAssertEqual(rightPreview.value as? String, "Morocco")
+        let fox = app.buttons["portrait_Fox"]
+        reveal(fox, in: app)
+        fox.tap()
+        XCTAssertTrue(fox.isSelected)
+        let name = app.textFields["profileNameField"]
+        name.tap()
+        name.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 4) + "Hana")
+        dismissNameKeyboard(name, in: app)
+        capture("Live portrait and stamp preview", app)
+        app.buttons["saveProfile"].tap()
+        XCTAssertTrue(left.waitForExistence(timeout: 10))
+        XCTAssertEqual(app.staticTexts["profileName"].label, "Hana")
+        XCTAssertEqual(left.value as? String, "Italy")
+        XCTAssertEqual(right.value as? String, "Morocco")
+        capture("Updated shelf", app)
+
+        app.buttons["profilePostcards"].tap()
+        XCTAssertTrue(app.navigationBars["Postcards"].waitForExistence(timeout: 5))
+        app.navigationBars["Postcards"].buttons["Close"].tap()
+        XCTAssertTrue(left.waitForExistence(timeout: 6))
+        left.tap()
+        XCTAssertTrue(app.buttons["chooseStamp_IT"].waitForExistence(timeout: 6))
+        XCTAssertTrue(app.buttons["chooseStamp_IT"].isSelected)
+        app.buttons["chooseStamp_BR"].tap()
+        app.navigationBars["Customize profile"].buttons["Cancel"].tap()
+        XCTAssertTrue(left.waitForExistence(timeout: 6))
+        XCTAssertEqual(left.value as? String, "Italy")
+    }
+
+    @MainActor
+    func testStampShelfCancelAndSingleVisit() {
+        let app = openShelf("passports-single")
+        let left = app.buttons["profileStamp_left"]
+        XCTAssertTrue(left.waitForExistence(timeout: 6))
+        XCTAssertEqual(left.value as? String, "Japan")
+        XCTAssertFalse(app.buttons["profileStamp_right"].exists)
+        capture("First stamp on the shelf", app)
+        app.buttons["editProfilePortrait"].tap()
+        XCTAssertTrue(app.staticTexts["profileStampHint"].waitForExistence(timeout: 6))
+        XCTAssertFalse(app.buttons["chooseStamp_JP"].exists)
+        let bear = app.buttons["portrait_Bear"]
+        reveal(bear, in: app)
+        bear.tap()
+        XCTAssertTrue(bear.isSelected)
+        app.buttons["removeProfilePhoto"].tap()
+        XCTAssertTrue(app.buttons["portrait_initials"].isSelected)
+        app.navigationBars["Customize profile"].buttons["Cancel"].tap()
+        XCTAssertTrue(left.waitForExistence(timeout: 6))
+        app.buttons["editProfile"].tap()
+        XCTAssertTrue(app.buttons["removeProfilePhoto"].waitForExistence(timeout: 6))
+    }
+
+    @MainActor
+    func testEmptyStampShelfAtLargeText() {
+        let app = openShelf("passports-empty", largeText: true)
+        XCTAssertFalse(app.buttons["profileStamp_left"].exists)
+        XCTAssertFalse(app.buttons["profileStamp_right"].exists)
+        let edit = app.buttons["editProfile"]
+        assertHorizontalBounds(edit, in: app)
+        capture("Large text profile with empty shelf", app)
+        edit.tap()
+        let hint = app.staticTexts["profileStampHint"]
+        XCTAssertTrue(hint.waitForExistence(timeout: 6))
+        assertHorizontalBounds(hint, in: app)
+        XCTAssertFalse(app.buttons["chooseStamp_JP"].exists)
+        let photo = app.buttons["chooseProfilePhoto"]
+        reveal(photo, in: app)
+        assertHorizontalBounds(photo, in: app)
+        capture("Large text portrait choices", app)
+    }
+
+    @MainActor
+    func testChooseFromAllVisitedStamps() {
+        let app = openShelf("passports-many")
+        let left = app.buttons["profileStamp_left"]
+        XCTAssertTrue(left.waitForExistence(timeout: 6))
+        left.tap()
+        let all = app.buttons["allProfileStamps"]
+        XCTAssertTrue(all.waitForExistence(timeout: 6))
+        reveal(all, in: app)
+        all.tap()
+        let lebanon = app.buttons["chooseStamp_LB"]
+        XCTAssertTrue(lebanon.waitForExistence(timeout: 6))
+        XCTAssertFalse(app.buttons["chooseStamp_IS"].exists)
+        lebanon.tap()
+        XCTAssertTrue(app.buttons["previewStamp_left"].waitForExistence(timeout: 5))
+        XCTAssertEqual(app.buttons["previewStamp_left"].value as? String, "Lebanon")
+        app.buttons["saveProfile"].tap()
+        XCTAssertTrue(left.waitForExistence(timeout: 8))
+        XCTAssertEqual(left.value as? String, "Lebanon")
+        XCTAssertEqual(app.staticTexts["profileName"].label, "Mira")
+    }
+
+    @MainActor
+    private func openShelf(_ fixture: String, largeText: Bool = false) -> XCUIApplication {
+        let app = XCUIApplication()
+        app.launchArguments = ["-worldniche-skip-intro", "-worldniche-social-fixture", fixture,
+                               "-worldniche-reading-fixture", "ready"]
+        if largeText {
+            app.launchArguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXL"]
+        }
+        app.launch()
+        openProfileDestination(app)
+        XCTAssertTrue(app.buttons["editProfile"].waitForExistence(timeout: 10))
+        return app
+    }
+
+    @MainActor
     private func openSetup(extraArguments: [String] = []) -> XCUIApplication {
         let app = XCUIApplication()
         app.launchArguments = ["-worldniche-skip-intro", "-worldniche-social-fixture", "signup"] + extraArguments

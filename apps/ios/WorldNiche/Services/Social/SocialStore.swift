@@ -22,6 +22,10 @@ final class SocialStore {
     private(set) var profileCheckFailed = false
     private(set) var profileSaveMessage: String?
     private(set) var profilePhotoRefreshID = UUID()
+    private var stampIDs: [String] = []
+    private var stampRequest = UUID()
+    private var savingStamps = false
+    private(set) var profileStampsAvailable = true
     var errorMessage: String?
     private(set) var connectedFriend: FriendConnection?
     private(set) var invitationURL: URL?
@@ -141,6 +145,7 @@ final class SocialStore {
         }
         localOwnerID = defaults.string(forKey: "niche.localOwnerID").flatMap(UUID.init(uuidString:)) ?? profile?.id
         if profile?.id != localOwnerID { profile = nil }
+        restoreProfileStamps()
         if journal.owner != localOwnerID || defaults.data(forKey: DiscoveryJournal.key(for: localOwnerID)) == nil {
             let archive = archivedWorkspace(localOwnerID)
             journal.activate(localOwnerID, fallback: archive?.journalSnapshot,
@@ -270,6 +275,78 @@ final class SocialStore {
             guard generation == current, !Task.isCancelled, !deletionPending else { return }
             record(error, operation: .profileLoad)
         }
+    }
+
+    private func stampKey(_ owner: UUID) -> String { "niche.profileStamps.\(owner.uuidString)" }
+
+    private func restoreProfileStamps() {
+        stampRequest = UUID()
+        stampIDs = localOwnerID.flatMap { defaults.stringArray(forKey: stampKey($0)) } ?? []
+        profileStampsAvailable = localOwnerID.map { !defaults.bool(forKey: stampKey($0) + ".local") } ?? true
+    }
+
+    /// Fill open slots in the same code order on both sides of a connection.
+    /// Neither travel dates nor the owner's private rankings affect the order.
+    var profileStamps: [Country] {
+        guard let owner = activeOwner, travel.owner == owner, profile?.id == owner else { return [] }
+        let visited = Set(travel.visits.map(\.countryId))
+        let selected = stampIDs.filter(visited.contains)
+        let ordered = selected + visited.subtracting(selected).sorted()
+        return ordered.prefix(2).compactMap { CountryRepository.country(id: $0) }
+    }
+
+    private func cacheProfileStamps(_ ids: [String], owner: UUID, localOnly: Bool) {
+        stampIDs = ids
+        profileStampsAvailable = !localOnly
+        defaults.set(ids, forKey: stampKey(owner))
+        defaults.set(localOnly, forKey: stampKey(owner) + ".local")
+    }
+
+    func refreshProfileStamps() async {
+        guard let owner = activeOwner, profile?.id == owner, let api, !savingStamps else { return }
+        let request = UUID()
+        stampRequest = request
+        do {
+            let ids = try await api.profileStamps(owner: owner)
+            guard request == stampRequest, activeOwner == owner, !Task.isCancelled else { return }
+            // A service upgrade must not silently publish a device-only choice.
+            if !profileStampsAvailable, ids.isEmpty, !stampIDs.isEmpty { return }
+            cacheProfileStamps(ids, owner: owner, localOnly: false)
+        } catch PassportError.unsupported {
+            if request == stampRequest, activeOwner == owner { profileStampsAvailable = false }
+        } catch {
+            // Keep the last good shelf. Other profile features remain usable.
+        }
+    }
+
+    func saveProfileStamps(_ ids: [String]) async -> Bool {
+        guard let owner = activeOwner, profile?.id == owner, travel.owner == owner,
+              let api, !savingStamps, !isBusy else { return false }
+        guard ids.count <= 2, Set(ids).count == ids.count, Set(ids).isSubset(of: travel.visits.map(\.countryId)) else {
+            errorMessage = "Choose different stamps from the countries in your passport."
+            return false
+        }
+        errorMessage = nil
+        let request = UUID()
+        stampRequest = request
+        savingStamps = true
+        defer { savingStamps = false }
+        if travel.hasPendingChanges { await syncTravel() }
+        guard request == stampRequest, activeOwner == owner, !Task.isCancelled else { return false }
+        var localOnly = false
+        do {
+            _ = try await api.profileStamps(owner: owner, saving: ids)
+        } catch PassportError.unsupported {
+            localOnly = true
+        } catch {
+            if request == stampRequest, activeOwner == owner, !Task.isCancelled {
+                errorMessage = "Couldn’t save your stamps. Check that your visits have synced and try again."
+            }
+            return false
+        }
+        guard request == stampRequest, activeOwner == owner, !Task.isCancelled else { return false }
+        cacheProfileStamps(ids, owner: owner, localOnly: localOnly)
+        return true
     }
 
     func saveProfile(name: String, avatar: String, sharing: Bool?, photoData: Data? = nil,
@@ -1057,6 +1134,7 @@ final class SocialStore {
         do {
             struct LocalExport: Encodable {
                 let profile: ExplorerProfile?
+                let profileStamps: [String]
                 let exploredCountryIDs: [String]
                 let savedCountryIDs: [String]
                 let dailyQuiz: [String: QuizAttempt]
@@ -1071,7 +1149,8 @@ final class SocialStore {
                 let readingProgress: [String: CountryReadingProgress]?
                 let factRotations: [String: FactRotation]?
             }
-            let local = LocalExport(profile: profile, exploredCountryIDs: journal.visitedIDs,
+            let local = LocalExport(profile: profile, profileStamps: stampIDs.filter(Set(travel.visits.map(\.countryId)).contains),
+                                    exploredCountryIDs: journal.visitedIDs,
                                     savedCountryIDs: journal.savedIDs.sorted(),
                                     dailyQuiz: quiz.attempts,
                                     visits: travel.visits, rankedCountryIDs: travel.rankedCountryIDs,
@@ -1181,6 +1260,7 @@ final class SocialStore {
             if let data = try? JSONEncoder().encode(previous) { defaults.set(data, forKey: workspaceKey(localOwnerID)) }
         }
         localOwnerID = owner
+        restoreProfileStamps()
         if let owner { quiz.activate(owner) } else { quiz.suspend() }
         hasLoadedProfile = false
         pendingProfileSetup = owner.map { defaults.bool(forKey: profileSetupKey($0)) } ?? false
@@ -1266,6 +1346,7 @@ final class SocialStore {
         deletionPending = false
         deletionTargetID = nil
         localOwnerID = nil
+        restoreProfileStamps()
         hasLoadedProfile = false
         pendingProfileSetup = false
         dismissInvitation()
@@ -1275,7 +1356,7 @@ final class SocialStore {
         defaults.removeObject(forKey: "niche.deletionManualAppleRevocation")
         defaults.removeObject(forKey: "niche.localOwnerID")
         for key in [workspaceKey(erased), "niche.quiz.\(erased.uuidString)", appleNameKey(erased),
-                    profileSharingKey(erased), profileSetupKey(erased)] {
+                    profileSharingKey(erased), profileSetupKey(erased), stampKey(erased), stampKey(erased) + ".local"] {
             defaults.removeObject(forKey: key)
         }
         introProgress.erase(for: erased)

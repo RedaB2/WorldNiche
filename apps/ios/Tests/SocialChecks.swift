@@ -3075,6 +3075,72 @@ private final class CheckSuite {
               "Interrupted signup restores explicitly off sharing without inventing a profile")
     }
 
+    func profileStamps() async {
+        fixture.reset()
+        let defaults = isolatedDefaults()
+        let read = "/rest/v1/rpc/profile_stamps"
+        let write = "/rest/v1/rpc/set_profile_stamps"
+        let vault = MemoryVault(savedSession())
+        let store = SocialStore(journal: DiscoveryJournal(defaults: defaults), defaults: defaults,
+                                configuration: configuration, api: api(vault: vault))
+        await store.refresh()
+        check(store.profileStamps.isEmpty, "No stamps without visits")
+        let visit = TravelVisit(countryId: "MA", year: 2022)
+        for row in [visit, TravelVisit(countryId: "IT", year: 2023), TravelVisit(countryId: "JP", year: 2024),
+                    TravelVisit(countryId: "JP", year: 2025)] {
+            check(store.travel.save(row), "Seed an owner visit")
+        }
+        await store.syncTravel()
+        check(store.profileStamps.map(\.id) == ["IT", "JP"], "Fill unpinned slots without disclosing the order of visits")
+        for ids in [["JP", "JP"], ["MA", "LB"], ["JP", "MA", "IT"]] {
+            check(await store.saveProfileStamps(ids) == false, "Reject duplicates, unvisited and oversized selections")
+        }
+        check(fixture.observed(write).isEmpty, "Never publish a suggestion or invalid selection")
+        fixture.respond(write, json: #"{"featured":["MA","JP"]}"#)
+        check(await store.saveProfileStamps(["MA", "JP"]), "Save both stamps")
+        let sent = fixture.observed(write).first?.json() ?? [:]
+        check(Set(sent.keys) == ["p_owner", "p_countries"] && sent["p_owner"] as? String == userA.uuidString &&
+              sent["p_countries"] as? [String] == ["MA", "JP"], "Only owner and ordered codes go to the service")
+        fixture.respond(read, json: #"{"featured":["JP","MA"]}"#)
+        await store.refreshProfileStamps()
+        check(store.profileStamps.map(\.id) == ["JP", "MA"], "Refresh restores another device's ordering")
+        fixture.fail(write, statuses: [503, 404])
+        check(await store.saveProfileStamps(["MA", "IT"]) == false, "An outage cannot look like a save")
+        check(store.profileStamps.map(\.id) == ["JP", "MA"], "Keep the previous shelf on failure")
+        check(await store.saveProfileStamps(["MA", "IT"]), "Allow local customization on an older service")
+        let restored = SocialStore(journal: DiscoveryJournal(defaults: defaults), defaults: defaults,
+                                   configuration: configuration, api: api(vault: vault))
+        await restored.refresh()
+        fixture.respond(read, json: #"{"featured":[]}"#)
+        await restored.refreshProfileStamps()
+        check(!restored.profileStampsAvailable && restored.profileStamps.map(\.id) == ["MA", "IT"],
+              "Preserve device-only choices on relaunch without auto-publishing")
+        check(fixture.observed(write).count == 3, "An upgrade alone never sends the local shelf")
+        check(restored.travel.delete(visit), "Delete last visit to pinned country")
+        check(restored.profileStamps.map(\.id) == ["IT", "JP"], "Removed countries cannot remain on the shelf")
+        await restored.syncTravel()
+        fixture.respond(read, json: #"{"featured":["JP","IT"]}"#)
+        responseGate.arm(read)
+        let stale = Task { await restored.refreshProfileStamps() }
+        let held = await waitForHeldResponse()
+        await restored.clearLocalData()
+        responseGate.release()
+        await stale.value
+        check(held, "Hold the old shelf until local erase completes")
+        check(restored.profileStamps.isEmpty && !defaults.dictionaryRepresentation().keys.contains {
+            $0.hasPrefix("niche.profileStamps.")
+        }, "Local erase clears all owner preferences for stamps")
+        fixture.reset(user: userB)
+        let other = SocialStore(journal: DiscoveryJournal(defaults: defaults), defaults: defaults,
+                                configuration: configuration, api: api(vault: MemoryVault(savedSession(user: userB))))
+        await other.refresh()
+        check(other.profileStamps.isEmpty && other.profileStampsAvailable, "A new account inherits no choices or availability")
+        check(other.travel.save(TravelVisit(countryId: "JP")), "A different owner visits the same two countries")
+        check(other.travel.save(TravelVisit(countryId: "IT")), "The new owner can choose their own shelf")
+        await other.syncTravel()
+        check(other.profileStamps.map(\.id) == ["IT", "JP"], "A stale refresh cannot pin another account's stamps")
+    }
+
     func friendPassports() async {
         fixture.reset()
         let api = api(vault: MemoryVault(savedSession()))
@@ -3172,6 +3238,13 @@ private final class CheckSuite {
         }
         check(connected.theirs?.countries == ["MA"] && connected.theirs?.exploredCount == 24
               && connected.mine?.countries == ["GR","JP"], "Country stamps and exploration totals stay separate")
+        check(connected.featuredStamps.isEmpty && pair.featuredStamps.isEmpty, "Old and manual passports have no shelf")
+        for (ids, expected) in [(#"["MA"]"#, ["MA"]), (#"["GR"]"#, []), (#"["MA","MA"]"#, [])] {
+            fixture.respond(read, json: automatic.replacingOccurrences(of: #""theirs":{"countries""#,
+                with: "\"theirs\":{\"featured\":\(ids),\"countries\""))
+            let stamps = try? await api.friendPassports(owner: userA).first?.featuredStamps
+            check(stamps?.map(\.id) == expected, "Feature only distinct stamps already visible on their passport")
+        }
         fixture.clearRequests()
         try? await api.shareStamp(owner: userA, passport: connected, visit: visit, year: nil, month: nil, styles: [])
         check(fixture.observed(write).isEmpty, "A connected Passport never sends an individual visit")
@@ -3346,6 +3419,7 @@ private final class CheckSuite {
         await suite.invitationRaces()
         await suite.authenticationRaces()
         await suite.accountIsolation()
+        await suite.profileStamps()
         await suite.friendPassports()
         await suite.privateReadingSync()
         await suite.privateReadingCapability()

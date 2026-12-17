@@ -273,6 +273,7 @@ private struct CountryStamp: View {
 /// Project bundled Natural Earth boundaries once. No network tiles or location access.
 struct PassportMap: View {
     let countries: [Country]
+    var land = Color(red: 0.41, green: 0.58, blue: 0.5)
     static let gold = Color(red: 0.98, green: 0.81, blue: 0.5)
     private static let borders: [(String, Path)] = GlobeAtlas.shared.regions.map { region in
         var path = Path()
@@ -299,7 +300,7 @@ struct PassportMap: View {
             }
             context.stroke(grid, with: .color(.white.opacity(0.12)), lineWidth: 0.4)
             for (code, path) in paths {
-                context.fill(path, with: .color(ids.contains(code) ? Self.gold : Color(red: 0.41, green: 0.58, blue: 0.5)),
+                context.fill(path, with: .color(ids.contains(code) ? Self.gold : land),
                              style: FillStyle(eoFill: true))
                 context.stroke(path, with: .color(Palette.forest.opacity(0.6)), lineWidth: 0.35)
             }
