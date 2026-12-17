@@ -119,6 +119,8 @@ In the disposable database, verify single-use redemption, older clients, concurr
 
 **Where next and Passport links** extend the account export in order. [Where next](where-next.md) uses an authenticated Edge Function and a dedicated provider key. For the Spin cost controls, apply `20261214032533_where_next_spend_guards.sql` after connected Passports, then deploy `where-next`. Check the [limits, compatibility and rollback steps](where-next.md#before-any-authorized-activation). [Passport link activation](passport-sharing.md#separate-rollout) is separate from applying the schema. The existing `worldniche-retention` job was updated in place for both features.
 
+**Profile stamps** use `20261217204600_profile_stamps.sql` after the 20-version baseline. Before an authorized rollout, run `bash scripts/check.sh backend` and confirm the dry run contains only the expected pending migration. Check owner-only reads and writes, export and deletion, and confirm only active connected Passports get the ordered subset of already shared countries. The old client ignores the optional field. The new client keeps choices on this device if the RPCs are absent. No storage, worker, public link or Edge Function changes are required.
+
 Deploy functions from `backend/` with `supabase functions deploy delete-account` or `supabase functions deploy moderate-profile`. Both have gateway JWT verification disabled in `config.toml`; their handlers verify the caller themselves. Keep that authentication intact. Local `[auth]` defaults and legacy email templates are not an authoritative snapshot of hosted Auth settings; do not push project-wide Auth configuration as part of a function deploy.
 
 Schedules are separate operational SQL, not ordinary migrations:
