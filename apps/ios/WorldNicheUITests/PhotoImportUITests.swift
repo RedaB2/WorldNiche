@@ -93,7 +93,7 @@ final class PhotoImportUITests: XCTestCase {
         let add = app.buttons["addPhotoCountries"]
         XCTAssertFalse(add.isEnabled)
         app.buttons["photoCountry_FR"].tap()
-        XCTAssertEqual(app.buttons["photoDate_FR"].value as? String, "14 Jul 2024")
+        XCTAssertEqual(app.buttons["photoDate_FR"].value as? String, "26 Feb 2023")
         app.buttons["photoDate_FR"].tap()
         app.buttons["23 Feb 2023"].tap()
         app.buttons["photoCountry_JP"].tap()
@@ -133,6 +133,45 @@ final class PhotoImportUITests: XCTestCase {
         app.buttons["photoCountry_MA"].tap()
         app.buttons["cancelPhotoReview"].tap()
         XCTAssertFalse(app.buttons["editVisit_MA"].exists)
+    }
+
+    @MainActor func testReturnVisitsShareOneStampAndRescanCleanly() {
+        let app = launch("returns")
+        app.buttons["scanPhotoCountries"].tap()
+        let march = app.buttons["photoCountry_LB"]
+        let january = app.buttons["photoCountry_LB_1"]
+        let add = app.buttons["addPhotoCountries"]
+        XCTAssertTrue(march.waitForExistence(timeout: 6))
+        XCTAssertFalse(add.isEnabled)
+        january.tap()
+        march.tap()
+        XCTAssertEqual(app.buttons["photoDate_LB_1"].value as? String, "4 Jan 2024")
+        XCTAssertEqual(app.buttons["photoDate_LB"].value as? String, "10 Mar 2024")
+        capture("Two visits to Lebanon", app)
+        add.tap()
+        XCTAssertTrue(app.buttons["saveNewRanking"].waitForExistence(timeout: 6))
+        XCTAssertEqual(app.buttons["saveNewRanking"].label, "Make it #1")
+        app.buttons["saveNewRanking"].tap()
+        let stamp = app.buttons["stamp_LB"]
+        XCTAssertTrue(stamp.waitForExistence(timeout: 8))
+        XCTAssertTrue(stamp.label.localizedCaseInsensitiveContains("2 visits"))
+        XCTAssertEqual(app.staticTexts["passportCountries"].label, "1")
+        XCTAssertEqual(app.staticTexts["passportVisits"].label, "2")
+        XCTAssertFalse(app.buttons["stamp_US"].exists)
+        capture("One Lebanon stamp", app)
+        app.buttons["Journal"].firstMatch.tap()
+        let visits = app.buttons.matching(identifier: "editVisit_LB")
+        XCTAssertTrue(visits.firstMatch.waitForExistence(timeout: 6))
+        XCTAssertEqual(visits.count, 2)
+        XCTAssertTrue(visits.element(boundBy: 0).label.contains("10 Mar 2024"))
+        XCTAssertTrue(visits.element(boundBy: 1).label.contains("4 Jan 2024"))
+        XCTAssertFalse(app.buttons["albumCover_LB"].exists)
+        app.buttons["journalFindVisits"].tap()
+        app.buttons["scanPhotoCountries"].tap()
+        XCTAssertTrue(app.buttons["photoCountry_US"].waitForExistence(timeout: 6))
+        XCTAssertFalse(january.exists)
+        XCTAssertFalse(march.exists)
+        XCTAssertFalse(add.isEnabled)
     }
 
     @MainActor func testPassportRepairsUndatedVisitAfterRelaunch() {
@@ -195,7 +234,7 @@ final class PhotoImportUITests: XCTestCase {
         app.buttons["manageSelectedPhotos"].tap()
         XCTAssertFalse(app.staticTexts["photoReviewHeading"].exists)
         app.buttons["scanPhotoCountries"].tap()
-        XCTAssertTrue(app.staticTexts["No new countries found"].waitForExistence(timeout: 6))
+        XCTAssertTrue(app.staticTexts["No new visits found"].waitForExistence(timeout: 6))
         XCTAssertFalse(app.buttons["addPhotoCountries"].exists)
     }
 

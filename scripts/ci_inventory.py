@@ -109,6 +109,7 @@ def inventory(root: Path) -> dict[str, set[str]]:
             "testWhereNextCloudIsSeparateAndRevocable")
         add("PhotoImportUITests", "full photo", "testConfirmOnlySelectedVisitsAndRescan")
         add("PhotoImportUITests", "photo",
+            "testReturnVisitsShareOneStampAndRescanCleanly",
             "testPassportRepairsUndatedVisitAfterRelaunch",
             "testLimitedRemovalsAndEmptyResult",
             "testDeniedAndRestrictedKeepManualEntry")

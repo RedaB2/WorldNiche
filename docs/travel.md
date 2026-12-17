@@ -31,11 +31,29 @@ bash scripts/check.sh backend
 
 ## What counts
 
-Reading, bookmarks and country notes are private and never count as travel. Travel comes from **Log visit** or countries you explicitly confirm in **Find visits in Photos**. Use **Log visit** for each return trip. Passport groups visits into country stamps and counts only dated entries in each year. A duration contributes only when entered. Changing the country of a saved visit requires logging a new visit and removing the old one.
+Reading, bookmarks and country notes are private and never count as travel. Travel comes from **Log visit** or individual trips you explicitly confirm in **Find visits in Photos**. Passport groups visits into country stamps and counts only dated entries in each year. A duration contributes only when entered. Changing the country of a saved visit requires logging a new visit and removing the old one.
 
-**Find visits in Photos** suggests the latest observed day for each country. Tap the date to choose another photo day, enter a date, save just the year or leave a new visit undated. A photo day does not establish arrival or duration. When the country's time zones disagree, suggestions use the common month or year if available.
+### Return trips in Photos
 
-Earlier imports kept at most a year. To fill a missing date, scan again and select **Update existing visit** only if the photo date matches that trip. Confirmation updates the same entry. Countries with a date, multiple visits or unresolved edits are skipped. For those, edit the specific visit in Journal. Confirmation rechecks the account and current visits, then saves at most one visit per new country in a single local write. Signed-in users need a complete journal before confirming. A completed sync, even of an empty journal, stays valid offline across launches. A partial restore must finish first.
+A week in Lebanon, a month in the United States and a second trip to Lebanon can produce two Lebanon suggestions even if the US visit is already in Journal. Select each trip you remember. Two confirmed Lebanon visits give you two private Journal entries, one country stamp and one place in the ranking. A photo day does not establish arrival or duration. Tap a selected date to choose another day from that trip, enter a date, save just the year or leave a new visit undated.
+
+The on-device scan groups geotagged photos by country and UTC day, independent of library order. Multiple photos on the same day contribute one day of evidence. Photos with uncertain locations, invalid timestamps or future dates cannot separate visits. A country with no usable date can still appear once for manual review.
+
+- For a return, the two observations in the same country must be at least four UTC dates apart, with photos elsewhere in between spanning at least two UTC date boundaries. This avoids splitting a stay for a quick border crossing or airport burst.
+- With sparse photos, a gap of at least seven days can qualify if a photo elsewhere falls at least two UTC dates from either end.
+- After 30 days without a photo in that country, even a limited library can show a possible separate trip. A long gap alone is marked for review. It cannot establish that you left. Skip any extra suggestions for one continuous stay. Add missed short trips with **Log visit**.
+
+The suggested date is the latest observed local day in each group. Where the country’s time zones disagree, only a shared month or year may be known. UTC grouping never changes the saved local calendar date. No suggestion starts selected. A scan never attaches photos or saves an inferred length of stay.
+
+### Reviewing earlier imports
+
+The scan compares each group with existing trips in the same country. It skips matches across the observed days, including dates inside a recorded stay. Exact days within two days of each other can also represent the same visit. A month or year without a day covers that whole period. If two selections could overlap, choose distinct days or deselect one before saving.
+
+If the only existing visit has no date or a partial date, choose **Update existing visit** on the matching trip first. This fills in the date while keeping the entry, photos and other details. You can then select additional trips. Deselecting the update clears other selections that depend on it. For a country with several ambiguous records or unresolved edits, review the individual entries in Journal.
+
+Confirmation rechecks photo access, the account and the selected countries’ current visits, then saves all confirmed changes in a single local write. Signed-in users need a complete journal before confirming. A completed sync, even of an empty journal, stays valid offline across launches. A partial restore must finish first.
+
+### Journal sync
 
 Each account has a separate protected local log. Earlier guest data stays separate until [explicit import](journal.md). Saves commit the visit and pending change together before the editor closes. The service checks the live session and expected owner on each request. A network failure with pending edits schedules retries after 3, 15 and 60 seconds. Another save, opening Journal, returning to the app or pulling down to refresh starts a new attempt. A fresh signed-in installation restores acknowledged changes in pages. Guest visits, unsynced changes, conflict drafts and suggestion preferences cannot be restored from the server.
 
@@ -88,7 +106,7 @@ Run `WorldNicheUITests/FriendPassportUITests`, `WorldNicheUITests/TravelUITests`
 
 The disposable PostgreSQL race test uses separate sessions for two clients and another account. The Swift travel checks cover pending writes, concurrent reorders, lost acknowledgements and account changes. `RankingSyncUITests` separately verifies the native UI against intercepted transport, including a slow refresh and a clean workspace.
 
-Use synthetic photo records to check limited access, full access, denial and cancellation. Verify that changing accounts or photo access invalidates the old selection. Confirm a country with no year, retry, and check that a single private visit appears without attachments. Verify that both photo pickers still work when library access is denied.
+Use synthetic photo records to check limited access, full access, denial and cancellation. Verify that changing accounts or photo access invalidates the old selection. Confirm a country with no year, retry, and check that a single private visit appears without attachments. Confirm two Lebanon trips, skip the US suggestion, verify the stamp and both dates, then scan again to check for duplicates. Verify that both photo pickers still work when library access is denied.
 
 Simulator fixtures use intercepted responses. They do not exercise hosted Auth, a real Apple account, device model availability or production operations. Before an authorized rollout, review privacy disclosures, plan review queue coverage and assess photo storage capacity. The updated retention schedule in `backend/supabase/maintenance.sql` is a separate operational change. The Where next Edge Function is needed only for personal OpenAI picks.
 

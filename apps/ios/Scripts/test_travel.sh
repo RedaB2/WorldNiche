@@ -3,9 +3,10 @@ set -euo pipefail
 project_dir="$(cd "$(dirname "$0")/.." && pwd)"
 check_dir="$(mktemp -d "${TMPDIR:-/tmp}/worldniche-travel-checks.XXXXXX")"
 trap 'rm -rf "$check_dir"' EXIT
-cp "$project_dir/WorldNiche/Resources/countries.json" "$check_dir/"
+cp "$project_dir"/WorldNiche/Resources/{countries,photo-time-zones}.json "$check_dir/"
 swiftc -swift-version 6 \
   "$project_dir/WorldNiche/Models/Country.swift" \
+  "$project_dir"/WorldNiche/Models/{PhotoCalendar,PhotoCountryScan,PhotoVisitReview}.swift \
   "$project_dir/WorldNiche/Models/TravelVisit.swift" \
   "$project_dir/WorldNiche/Models/TravelPhotoStore.swift" \
   "$project_dir/WorldNiche/Models/TravelStore.swift" \

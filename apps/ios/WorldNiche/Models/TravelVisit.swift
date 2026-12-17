@@ -49,3 +49,60 @@ struct TravelVisit: Codable, Identifiable, Hashable, Sendable {
         return left == right ? lhs.id.uuidString > rhs.id.uuidString : left > right
     }
 }
+
+/// Inclusive calendar days for duplicate checks only. A partial date could
+/// start anywhere in its month or year. Never infer a saved duration.
+struct PhotoVisitWindow {
+    let first: Int
+    let last: Int
+    let precise: Bool
+
+    private static let calendar: Calendar = {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = .gmt
+        return calendar
+    }()
+
+    init?(_ date: DateComponents, duration: Int = 1) {
+        guard let year = date.year,
+              let start = Self.calendar.date(from: DateComponents(year: year, month: date.month ?? 1, day: date.day ?? 1)),
+              let period = Self.calendar.dateInterval(of: date.month == nil ? .year : date.day == nil ? .month : .day,
+                                                      for: start) else { return nil }
+        precise = date.day != nil
+        first = Int(period.start.timeIntervalSince1970 / 86400)
+        last = Int(period.end.timeIntervalSince1970 / 86400) - 1 + duration - 1
+    }
+
+    init?(observations: [DateComponents]) {
+        // A time-zone ambiguity shouldn't expand an otherwise known day to
+        // an entire month. Fall back to partial dates only if necessary.
+        let precise = observations.filter { $0.day != nil }
+        let windows = (precise.isEmpty ? observations : precise).compactMap { Self($0) }
+        guard let start = windows.map(\.first).min(), let end = windows.map(\.last).max() else { return nil }
+        self.precise = !precise.isEmpty
+        first = start
+        last = end
+    }
+
+    // The first photo might follow arrival by a day or two. Four UTC
+    // day boundaries between stays can mean only three local calendar days.
+    // Partial dates already cover an entire month or year.
+    static func mayOverlap(_ lhs: Self?, _ rhs: Self?) -> Bool {
+        guard let lhs, let rhs else { return true }
+        let margin = lhs.precise && rhs.precise ? 2 : 0
+        return lhs.first <= rhs.last + margin && rhs.first <= lhs.last + margin
+    }
+}
+
+extension TravelVisit {
+    var photoWindow: PhotoVisitWindow? {
+        PhotoVisitWindow(DateComponents(year: year, month: month, day: day), duration: durationDays ?? 1)
+    }
+
+    func canRefineDate(with date: DateComponents) -> Bool {
+        guard day == nil, date.year != nil else { return false }
+        guard let year else { return true }
+        guard date.year == year, date.month != nil else { return false }
+        return month == nil || (date.month == month && date.day != nil)
+    }
+}

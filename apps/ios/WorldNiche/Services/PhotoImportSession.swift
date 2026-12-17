@@ -28,13 +28,10 @@ final class PhotoImportSession {
 
     private(set) var stage = Stage.welcome
     private(set) var access = PhotoCountryAccess.undecided
-    private(set) var hints = [PhotoCountryHint]()
+    private(set) var review = PhotoVisitReview()
     private(set) var located = 0
     private(set) var checked = 0
     private(set) var total = 0
-    private(set) var chosen: Set<String> = []
-    private(set) var dates: [String: DateComponents] = [:]
-    private(set) var originals: [String: TravelVisit] = [:]
     private(set) var errorMessage: String?
     @ObservationIgnored private var watcher: PhotoAccessWatch?
     @ObservationIgnored private var operation: Task<Void, Never>?
@@ -74,10 +71,7 @@ final class PhotoImportSession {
         operation = nil
         if let watcher { PHPhotoLibrary.shared().unregisterChangeObserver(watcher) }
         watcher = nil
-        hints = []
-        chosen = []
-        dates = [:]
-        originals = [:]
+        review = PhotoVisitReview()
         errorMessage = nil
         located = 0
         checked = 0
@@ -173,9 +167,7 @@ final class PhotoImportSession {
 
     private func scan(_ travel: TravelStore, retries: Int = 2) {
         let run = token
-        let undated = travel.undatedPhotoCandidates
-        let excluded = Set(travel.visits.map(\.countryId)).subtracting(undated.keys)
-            .union(travel.conflicts.map(\.countryId))
+        let excluded = Set(travel.conflicts.map(\.countryId))
         stage = .scanning
         #if DEBUG && targetEnvironment(simulator)
         let synthetic = fixture != nil
@@ -212,16 +204,7 @@ final class PhotoImportSession {
                     libraryChanged(travel, retries: retries)
                     return
                 }
-                let existing = Set(travel.visits.map(\.countryId) + travel.conflicts.map(\.countryId))
-                let current = travel.undatedPhotoCandidates
-                hints = result.hints.filter { hint in
-                    if let previous = undated[hint.id] {
-                        return current[hint.id] == previous && hint.suggestedDate != nil
-                    }
-                    return !existing.contains(hint.id)
-                }
-                let visible = Set(hints.map(\.id))
-                originals = undated.filter { visible.contains($0.key) }
+                review = PhotoVisitReview(hints: result.hints, visits: travel.visits, conflicts: travel.conflicts)
                 located = result.located
                 total = result.total
                 operation = nil
@@ -234,34 +217,19 @@ final class PhotoImportSession {
     }
 
     func toggle(_ hint: PhotoCountryHint) {
-        if chosen.insert(hint.id).inserted {
-            dates[hint.id] = hint.suggestedDate
-        } else {
-            chosen.remove(hint.id)
-            dates[hint.id] = nil
-        }
+        errorMessage = nil
+        review.toggle(hint)
     }
 
     func chooseDate(_ date: DateComponents?, for id: String) {
-        guard chosen.contains(id), date != nil || originals[id] == nil else { return }
-        dates[id] = date
+        errorMessage = nil
+        review.chooseDate(date, for: id)
     }
 
     func confirm(_ travel: TravelStore) -> Bool {
         guard stage == .review, ready(travel), access == currentAccess,
               watcher?.isStale != true else { interrupt(); return false }
-        let visits = hints.filter { chosen.contains($0.id) }.map { hint in
-            let date = dates[hint.id]
-            return TravelVisit(countryId: hint.id, year: date?.year, month: date?.month, day: date?.day)
-        }
-        guard !visits.isEmpty else { return false }
-        let updates = originals.filter { chosen.contains($0.key) }
-        let newCountries = chosen.subtracting(updates.keys)
-        guard !travel.visits.contains(where: { newCountries.contains($0.countryId) }) else {
-            errorMessage = "A visit was added during review. Cancel and check Photos again."
-            return false
-        }
-        guard travel.addSelectedCountries(visits, for: owner, updating: updates) == visits.count else {
+        guard review.save(to: travel, owner: owner) else {
             errorMessage = travel.errorMessage ?? "Couldn’t save. Try again."
             return false
         }

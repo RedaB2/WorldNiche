@@ -34,7 +34,7 @@ final class PhotoImportFixture {
         if mode == "changed" { throw CocoaError(.fileReadNoPermission) }
         if mode == "empty" { return .init(hints: [], total: 7, located: 0) }
         // Feed the real aggregation path. Tokyo was already on April 8.
-        let paris = try Date("2024-07-14T14:35:00Z", strategy: .iso8601)
+        let paris = try Date("2023-02-26T14:35:00Z", strategy: .iso8601)
         let lyon = try Date("2023-02-23T12:00:00Z", strategy: .iso8601)
         let tokyo = try Date("2025-04-07T15:30:00Z", strategy: .iso8601)
         let samples: [PhotoCountryScan.Sample] = [
@@ -42,7 +42,15 @@ final class PhotoImportFixture {
             .init(country: "FR", creationDate: paris), .init(country: "JP", creationDate: tokyo),
             .init(country: "JP", creationDate: tokyo), .init(country: "MA", creationDate: nil)
         ]
-        let visible = removed ? Array(samples.dropFirst(3)) : samples
+        var visible = removed ? Array(samples.dropFirst(3)) : samples
+        if mode == "returns" {
+            visible = try [
+                ("LB", "2024-03-10"), ("US", "2024-02-08"), ("LB", "2024-01-04"),
+                ("LB", "2024-03-08"), ("US", "2024-02-14"), ("LB", "2024-01-02")
+            ].map { country, day in
+                PhotoCountryScan.Sample(country: country, creationDate: try Date(day + "T13:00:00Z", strategy: .iso8601))
+            }
+        }
         return try PhotoCountryScan.collect(total: visible.count, excluding: excluding, permission: access,
                                             access: { access }, progress: progress, sample: { visible[$0] })
     }
