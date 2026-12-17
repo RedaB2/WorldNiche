@@ -155,57 +155,19 @@ struct PassportPrint: Equatable {
         guard columns > 0 else { return }
         let rows = (count + columns - 1) / columns
         let unit = min(408 / CGFloat(columns), (bottom - top) / (CGFloat(rows) * 1.14), 246)
-        let inks: [Int] = [0x9b4633, 0x285b55, 0x395479, 0x885123, 0x7b3654, 0x116974]
-        let papers: [Int] = [0xFFE4BF, 0xDCEDD8, 0xD4E6EF, 0xFEE7AC, 0xF6D3C5, 0xC8E6DC]
         for i in 0..<count {
             let row = i / columns
             let inRow = min(count - row * columns, columns)
             let x = 240 + (CGFloat(i % columns) - CGFloat(inRow - 1) / 2) * unit
             let y = (top + bottom) / 2 + (CGFloat(row) - CGFloat(rows - 1) / 2) * unit * 1.14
-            context.saveGState()
-            context.translateBy(x: x, y: y)
-            context.rotate(by: [-0.076, 0.036, -0.028, 0.055, -0.047, 0.084][i % 6])
-            context.scaleBy(x: unit / 129, y: unit / 129)
-            stamp(items.isEmpty ? nil : items[i], index: i, paper: UIColor(studio: papers[i % 6]),
-                  color: UIColor(studio: inks[i % 6]))
-            context.restoreGState()
+            StampBookArtwork.draw(items.isEmpty ? nil : items[i], index: i, in: context,
+                                  center: CGPoint(x: x, y: y), unit: unit, ground: ground)
         }
         if card.count > count {
             type("+ \(card.count - count) MORE", 240, bottom + 10, 12, ink, tracking: 2)
         }
         ornament(height - (story ? 115 : 64))
         type(card.summary.uppercased(), 240, height - (story ? 71 : 40), 13, ink, width: 392, tracking: 1.1)
-    }
-
-    private func stamp(_ country: Country?, index: Int, paper: UIColor, color: UIColor) {
-        let frame = CGRect(x: -54, y: -64, width: 108, height: 128)
-        paper.setFill()
-        context.saveGState()
-        context.setShadow(offset: CGSize(width: 0, height: 3), blur: 7, color: UIColor.black.withAlphaComponent(0.25).cgColor)
-        context.fill(frame)
-        context.restoreGState()
-        context.saveGState()
-        context.clip(to: frame)
-        let edge = UIBezierPath(rect: frame)
-        context.setLineDash(phase: 0, lengths: [0.1, 6.85])
-        edge.lineCapStyle = .round
-        stroke(edge, ground, 5.5)
-        context.restoreGState()
-        stroke(UIBezierPath(rect: frame.insetBy(dx: 7, dy: 7)), color, 1.2)
-        color.setFill()
-        context.fill(CGRect(x: -44, y: -54, width: 88, height: 23))
-        type(country?.id ?? String(format: "%02d", index + 1), 0, -43, 15, paper, width: 78, tracking: 3)
-        for i in 0..<36 {
-            let a = CGFloat(i) * .pi / 18
-            rule(12 * cos(a), 4 + 12 * sin(a), 31 * cos(a), 4 + 31 * sin(a), color.withAlphaComponent(0.35))
-        }
-        if let country, let shape = Self.shapes[country.id] {
-            color.setFill()
-            shape.fill()
-        } else {
-            star(0, 4, 24, color)
-        }
-        type(country?.name ?? "Passport", 0, 45, 14.5, color, width: 86)
     }
 
     // Round the meridians while preserving country boundaries and the exact pin projection.
@@ -224,40 +186,6 @@ struct PassportPrint: Equatable {
         }
         return (region.iso, path)
     }
-
-    // Wrap the antimeridian and retain nearby islands, without shrinking the stamp around distant territories.
-    private static let shapes: [String: UIBezierPath] = {
-        var result: [String: UIBezierPath] = [:]
-        for (iso, regions) in Dictionary(grouping: GlobeAtlas.shared.regions, by: \.iso) {
-            guard let country = CountryRepository.country(id: iso) else { continue }
-            func point(_ p: CGPoint) -> CGPoint {
-                var x = p.x - country.longitude
-                if x > 180 { x -= 360 }
-                if x < -180 { x += 360 }
-                return CGPoint(x: x * cos(country.latitude * .pi / 180), y: p.y)
-            }
-            let paths = regions.flatMap(\.rings).compactMap { polygon -> UIBezierPath? in
-                guard let ring = polygon.first, let first = ring.first else { return nil }
-                let path = UIBezierPath()
-                path.move(to: point(first))
-                for p in ring.dropFirst() { path.addLine(to: point(p)) }
-                path.close()
-                return path
-            }
-            guard let principal = paths.max(by: { $0.bounds.width * $0.bounds.height < $1.bounds.width * $1.bounds.height }) else { continue }
-            let padding = max(principal.bounds.width, principal.bounds.height) * 1.2
-            let nearby = principal.bounds.insetBy(dx: -padding, dy: -padding)
-            let shape = UIBezierPath()
-            for part in paths where nearby.intersects(part.bounds) { shape.append(part) }
-            let bounds = shape.bounds
-            guard bounds.width > 0 && bounds.height > 0 else { continue }
-            let scale = min(66 / bounds.width, 57 / bounds.height)
-            shape.apply(CGAffineTransform(translationX: 0, y: 4).scaledBy(x: scale, y: -scale)
-                .translatedBy(x: -bounds.midX, y: -bounds.midY))
-            result[iso] = shape
-        }
-        return result
-    }()
 
     private static let graticule: UIBezierPath = {
         let path = UIBezierPath()
@@ -343,22 +271,6 @@ struct PassportPrint: Equatable {
         }
     }
 
-    private func type(_ text: String, _ x: CGFloat, _ y: CGFloat, _ size: CGFloat, _ color: UIColor,
-                      width: CGFloat = 398, tracking: CGFloat? = nil) {
-        var font = tracking == nil ? UIFont(name: "Baskerville", size: size) ?? .systemFont(ofSize: size)
-                                  : UIFont.monospacedSystemFont(ofSize: size, weight: .semibold)
-        var attributes: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: color, .kern: tracking ?? 0]
-        let initial = text.size(withAttributes: attributes)
-        if initial.width > width {
-            let scale = width / initial.width
-            font = font.withSize(size * scale)
-            attributes[.font] = font
-            attributes[.kern] = (tracking ?? 0) * scale
-        }
-        let bounds = text.size(withAttributes: attributes)
-        text.draw(at: CGPoint(x: x - bounds.width / 2, y: y - bounds.height / 2), withAttributes: attributes)
-    }
-
     private func ornament(_ y: CGFloat) {
         for x: CGFloat in [75, 342] { rule(x, y, x + 63, y, gold) }
         for i in -2...2 { star(240 + CGFloat(i) * 27, y, i == 0 ? 9 : 4, gold) }
@@ -375,29 +287,158 @@ struct PassportPrint: Equatable {
         star(x, y, 7, ground)
         type("N", x, y - 29, 10, ink, tracking: 0)
     }
+}
 
-    private func star(_ x: CGFloat, _ y: CGFloat, _ size: CGFloat, _ color: UIColor) {
-        let path = UIBezierPath()
-        for i in 0..<8 {
-            let angle = CGFloat(i) * .pi / 4
-            let r = i.isMultiple(of: 2) ? size : size * 0.26
-            let point = CGPoint(x: x + cos(angle) * r, y: y + sin(angle) * r)
-            if i == 0 { path.move(to: point) } else { path.addLine(to: point) }
+/// The print and the live grid share the same paper, ink and country outlines.
+/// Only the print can request anonymous, numbered stamps.
+struct StampBookArtwork: View {
+    let country: Country
+    let index: Int
+
+    var body: some View {
+        Canvas { graphics, size in
+            graphics.withCGContext { context in
+                UIGraphicsPushContext(context)
+                defer { UIGraphicsPopContext() }
+                Self.draw(country, index: index, in: context, center: CGPoint(x: size.width / 2, y: size.height / 2),
+                          unit: size.width, ground: UIColor(Palette.paper), wrapName: true)
+            }
         }
+        .aspectRatio(129.0 / 150, contentMode: .fit)
+        .accessibilityHidden(true)
+    }
+
+    private static let styles: [(paper: Int, ink: Int, angle: CGFloat)] = [
+        (0xFFE4BF, 0x9b4633, -0.076), (0xDCEDD8, 0x285b55, 0.036),
+        (0xD4E6EF, 0x395479, -0.028), (0xFEE7AC, 0x885123, 0.055),
+        (0xF6D3C5, 0x7b3654, -0.047), (0xC8E6DC, 0x116974, 0.084)
+    ]
+
+    fileprivate static func draw(_ country: Country?, index: Int, in context: CGContext,
+                                 center: CGPoint, unit: CGFloat, ground: UIColor, wrapName: Bool = false) {
+        let style = styles[index % styles.count]
+        let paper = UIColor(studio: style.paper)
+        let color = UIColor(studio: style.ink)
+        context.saveGState()
+        defer { context.restoreGState() }
+        context.translateBy(x: center.x, y: center.y)
+        context.rotate(by: style.angle)
+        context.scaleBy(x: unit / 129, y: unit / 129)
+        let frame = CGRect(x: -54, y: -64, width: 108, height: 128)
+        paper.setFill()
+        context.saveGState()
+        context.setShadow(offset: CGSize(width: 0, height: 3), blur: 7, color: UIColor.black.withAlphaComponent(0.25).cgColor)
+        context.fill(frame)
+        context.restoreGState()
+        context.saveGState()
+        context.clip(to: frame)
+        let edge = UIBezierPath(rect: frame)
+        context.setLineDash(phase: 0, lengths: [0.1, 6.85])
+        edge.lineCapStyle = .round
+        stroke(edge, ground, 5.5)
+        context.restoreGState()
+        stroke(UIBezierPath(rect: frame.insetBy(dx: 7, dy: 7)), color, 1.2)
         color.setFill()
-        path.fill()
+        context.fill(CGRect(x: -44, y: -54, width: 88, height: 23))
+        type(country?.id ?? String(format: "%02d", index + 1), 0, -43, 15, paper, width: 78, tracking: 3)
+        for i in 0..<36 {
+            let a = CGFloat(i) * .pi / 18
+            rule(12 * cos(a), 4 + 12 * sin(a), 31 * cos(a), 4 + 31 * sin(a), color.withAlphaComponent(0.35))
+        }
+        if let country, let shape = Self.shapes[country.id] {
+            color.setFill()
+            shape.fill()
+        } else {
+            star(0, 4, 24, color)
+        }
+        let name = country?.name ?? "Passport"
+        if wrapName, name.count > 15, let split = lineBreak(in: name) {
+            type(String(name[..<split]), 0, 39, 10.5, color, width: 86)
+            type(String(name[name.index(after: split)...]), 0, 50, 10.5, color, width: 86)
+        } else {
+            type(name, 0, 45, 14.5, color, width: 86)
+        }
     }
 
-    private func rule(_ x: CGFloat, _ y: CGFloat, _ end: CGFloat, _ bottom: CGFloat, _ color: UIColor) {
-        let path = UIBezierPath()
-        path.move(to: CGPoint(x: x, y: y))
-        path.addLine(to: CGPoint(x: end, y: bottom))
-        stroke(path, color)
+    private static func lineBreak(in name: String) -> String.Index? {
+        let center = name.index(name.startIndex, offsetBy: name.count / 2)
+        return name.indices.filter { name[$0].isWhitespace }.min {
+            abs(name.distance(from: $0, to: center)) < abs(name.distance(from: $1, to: center))
+        }
     }
 
-    private func stroke(_ path: UIBezierPath, _ color: UIColor, _ width: CGFloat = 0.8) {
-        color.setStroke()
-        path.lineWidth = width
-        path.stroke()
+    // Wrap the antimeridian and retain nearby islands, without shrinking the stamp around distant territories.
+    private static let shapes: [String: UIBezierPath] = {
+        var result: [String: UIBezierPath] = [:]
+        for (iso, regions) in Dictionary(grouping: GlobeAtlas.shared.regions, by: \.iso) {
+            guard let country = CountryRepository.country(id: iso) else { continue }
+            func point(_ p: CGPoint) -> CGPoint {
+                var x = p.x - country.longitude
+                if x > 180 { x -= 360 }
+                if x < -180 { x += 360 }
+                return CGPoint(x: x * cos(country.latitude * .pi / 180), y: p.y)
+            }
+            let paths = regions.flatMap(\.rings).compactMap { polygon -> UIBezierPath? in
+                guard let ring = polygon.first, let first = ring.first else { return nil }
+                let path = UIBezierPath()
+                path.move(to: point(first))
+                for p in ring.dropFirst() { path.addLine(to: point(p)) }
+                path.close()
+                return path
+            }
+            guard let principal = paths.max(by: { $0.bounds.width * $0.bounds.height < $1.bounds.width * $1.bounds.height }) else { continue }
+            let padding = max(principal.bounds.width, principal.bounds.height) * 1.2
+            let nearby = principal.bounds.insetBy(dx: -padding, dy: -padding)
+            let shape = UIBezierPath()
+            for part in paths where nearby.intersects(part.bounds) { shape.append(part) }
+            let bounds = shape.bounds
+            guard bounds.width > 0 && bounds.height > 0 else { continue }
+            let scale = min(66 / bounds.width, 57 / bounds.height)
+            shape.apply(CGAffineTransform(translationX: 0, y: 4).scaledBy(x: scale, y: -scale)
+                .translatedBy(x: -bounds.midX, y: -bounds.midY))
+            result[iso] = shape
+        }
+        return result
+    }()
+}
+
+@MainActor private func type(_ text: String, _ x: CGFloat, _ y: CGFloat, _ size: CGFloat, _ color: UIColor,
+                             width: CGFloat = 398, tracking: CGFloat? = nil) {
+    var font = tracking == nil ? UIFont(name: "Baskerville", size: size) ?? .systemFont(ofSize: size)
+                              : UIFont.monospacedSystemFont(ofSize: size, weight: .semibold)
+    var attributes: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: color, .kern: tracking ?? 0]
+    let initial = text.size(withAttributes: attributes)
+    if initial.width > width {
+        let scale = width / initial.width
+        font = font.withSize(size * scale)
+        attributes[.font] = font
+        attributes[.kern] = (tracking ?? 0) * scale
     }
+    let bounds = text.size(withAttributes: attributes)
+    text.draw(at: CGPoint(x: x - bounds.width / 2, y: y - bounds.height / 2), withAttributes: attributes)
+}
+
+@MainActor private func star(_ x: CGFloat, _ y: CGFloat, _ size: CGFloat, _ color: UIColor) {
+    let path = UIBezierPath()
+    for i in 0..<8 {
+        let angle = CGFloat(i) * .pi / 4
+        let r = i.isMultiple(of: 2) ? size : size * 0.26
+        let point = CGPoint(x: x + cos(angle) * r, y: y + sin(angle) * r)
+        if i == 0 { path.move(to: point) } else { path.addLine(to: point) }
+    }
+    color.setFill()
+    path.fill()
+}
+
+@MainActor private func rule(_ x: CGFloat, _ y: CGFloat, _ end: CGFloat, _ bottom: CGFloat, _ color: UIColor) {
+    let path = UIBezierPath()
+    path.move(to: CGPoint(x: x, y: y))
+    path.addLine(to: CGPoint(x: end, y: bottom))
+    stroke(path, color)
+}
+
+@MainActor private func stroke(_ path: UIBezierPath, _ color: UIColor, _ width: CGFloat = 0.8) {
+    color.setStroke()
+    path.lineWidth = width
+    path.stroke()
 }
