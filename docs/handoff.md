@@ -4,7 +4,7 @@
 
 ## World Niche 2.0
 
-**2.0 (24)** is in [internal TestFlight](testflight.md) for Release Checks. It includes the [upgrade welcome](https://github.com/RedaB2/WorldNiche/pull/52). The immutable `v2.0.0` tag identifies build 20. The [App Store](https://apps.apple.com/app/id6824807927) still offers [1.1.1 (19)](https://github.com/RedaB2/WorldNiche/releases/tag/v1.1.1). The [2.0 draft](app-store-readiness.md) has build 24 attached for manual release.
+**2.0 (24)** is in [internal TestFlight](testflight.md) for Release Checks. It includes the [upgrade welcome](https://github.com/RedaB2/WorldNiche/pull/52). The immutable `v2.0.0` tag identifies build 20. Version 2.0 is live on the [App Store](https://apps.apple.com/app/id6824807927), so Apple accepts no more 2.0 uploads. New builds use **2.0.1** or later. Check the live version with `asc --profile WorldNiche versions list --app 6824807927` before choosing a number.
 
 Sign in with Apple, then log two countries in Passport and rank them in Journal. Use test entries only. Pending edits stay on the device and can sync later. Analytics collection stays off.
 
