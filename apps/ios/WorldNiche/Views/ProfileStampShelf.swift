@@ -7,72 +7,43 @@ enum ProfileStampSide: Int, Identifiable, CaseIterable {
     var title: String { self == .left ? "Left stamp" : "Right stamp" }
 }
 
+/// The small shelf at the top of Customize profile.
 struct ProfileStampShelf<Portrait: View>: View {
     let countries: [Country]
     let stamps: [Country]
-    var preview = false
     var onSelect: ((ProfileStampSide) -> Void)?
-    var onEdit: (() -> Void)?
     @ViewBuilder let portrait: (CGFloat) -> Portrait
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var appeared = false
 
     var body: some View {
         GeometryReader { bounds in
-            let scale = bounds.size.width / (preview ? 340 : 402)
+            let scale = bounds.size.width / 340
             let middle = bounds.size.width / 2
-            let height = (preview ? 60 : 85) * scale
+            let height = 60 * scale
             ZStack(alignment: .topLeading) {
-                if !preview {
-                    Image("ProfileTrail").resizable()
-                        .frame(width: bounds.size.width, height: 180 * scale)
-                        .accessibilityHidden(true)
-                }
                 ForEach(ProfileStampSide.allCases) { side in
                     let isLeft = side == .left
-                    let spread = (preview ? 98 : 130) * scale
-                    stamp(side: side, width: (preview ? 80 : 100) * scale)
+                    stamp(side: side, width: 80 * scale)
                         .rotationEffect(.degrees(isLeft ? -10 : 11))
                         .scaleEffect(appeared || reduceMotion ? 1 : 1.25)
                         .opacity(appeared || reduceMotion ? 1 : 0)
                         .animation(reduceMotion ? nil : .bouncy(duration: 0.44).delay(isLeft ? 0.12 : 0.25), value: appeared)
-                        .position(x: middle + (isLeft ? -spread : spread),
-                                  y: height - (preview ? 0 : isLeft ? 10 : 3) * scale)
+                        .position(x: middle + (isLeft ? -98 : 98) * scale, y: height)
                 }
-                face(size: (preview ? 76 : 125) * scale)
+                portrait(76 * scale)
+                    .padding(3)
+                    .background(Palette.card, in: Circle())
+                    .overlay(Circle().stroke(Color(red: 0.72, green: 0.59, blue: 0.31), lineWidth: 1.5))
+                    .shadow(color: Color.brown.opacity(0.18), radius: 9, y: 6)
                     .scaleEffect(appeared || reduceMotion ? 1 : 0.84)
                     .animation(reduceMotion ? nil : .snappy(duration: 0.4), value: appeared)
                     .position(x: middle, y: height)
             }
         }
-        .aspectRatio(preview ? 340.0 / 120 : 402.0 / 170, contentMode: .fit)
-        .frame(maxWidth: preview ? 350 : 458)
+        .aspectRatio(340.0 / 120, contentMode: .fit)
+        .frame(maxWidth: 350)
         .onAppear { appeared = true }
-    }
-
-    @ViewBuilder private func face(size: CGFloat) -> some View {
-        let image = portrait(size)
-            .padding(preview ? 3 : 4)
-            .background(Palette.card, in: Circle())
-            .overlay(Circle().stroke(Color(red: 0.72, green: 0.59, blue: 0.31), lineWidth: 1.5))
-            .shadow(color: Color.brown.opacity(0.18), radius: 9, y: 6)
-        if let onEdit {
-            Button.haptic(action: onEdit) {
-                image.overlay(alignment: .bottomTrailing) {
-                    Image(systemName: "pencil")
-                        .font(.system(size: 17, weight: .medium)).foregroundStyle(.white)
-                        .frame(width: 30, height: 30)
-                        .background(Palette.forest, in: Circle())
-                        .overlay(Circle().stroke(Palette.paper, lineWidth: 2))
-                        .padding(4)
-                }
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Edit portrait")
-            .accessibilityIdentifier("editProfilePortrait")
-        } else {
-            image
-        }
     }
 
     @ViewBuilder private func stamp(side: ProfileStampSide, width: CGFloat) -> some View {
@@ -88,21 +59,29 @@ struct ProfileStampShelf<Portrait: View>: View {
                     .buttonStyle(.plain)
                     .accessibilityLabel(side.title)
                     .accessibilityValue(country.name)
-                    .accessibilityIdentifier("\(preview ? "preview" : "profile")Stamp_\(side)")
+                    .accessibilityIdentifier("previewStamp_\(side)")
             } else {
                 art.accessibilityElement(children: .ignore)
                     .accessibilityLabel(side.title)
                     .accessibilityValue(country.name)
             }
         } else {
-            Image(systemName: "mappin.and.ellipse")
-                .font(.system(size: width * 0.26))
-                .frame(width: width * 0.78, height: width * 0.92)
-                .background(Palette.paper, in: RoundedRectangle(cornerRadius: 8))
-                .overlay(RoundedRectangle(cornerRadius: 8).stroke(style: StrokeStyle(lineWidth: 1.5, dash: [4, 4])))
-                .foregroundStyle(Palette.muted.opacity(0.46))
-                .accessibilityHidden(true)
+            ProfileStampPlaceholder(width: width)
         }
+    }
+}
+
+struct ProfileStampPlaceholder: View {
+    let width: CGFloat
+
+    var body: some View {
+        Image(systemName: "mappin.and.ellipse")
+            .font(.system(size: width * 0.26))
+            .frame(width: width * 0.78, height: width * 0.92)
+            .background(Palette.paper, in: RoundedRectangle(cornerRadius: 8))
+            .overlay(RoundedRectangle(cornerRadius: 8).stroke(style: StrokeStyle(lineWidth: 1.5, dash: [4, 4])))
+            .foregroundStyle(Palette.muted.opacity(0.46))
+            .accessibilityHidden(true)
     }
 }
 
@@ -120,7 +99,7 @@ struct ProfileStampPicker<Portrait: View>: View {
         VStack(spacing: 12) {
             VStack(spacing: 0) {
                 Text("Profile preview").font(.footnote.weight(.medium)).foregroundStyle(Palette.muted)
-                ProfileStampShelf(countries: countries, stamps: stamps, preview: true,
+                ProfileStampShelf(countries: countries, stamps: stamps,
                                   onSelect: stamps.count > 1 ? { side = $0 } : nil, portrait: portrait)
             }
             if stamps.count > 1 {

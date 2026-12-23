@@ -10,9 +10,12 @@ struct ProfilePhotoAvatar: View {
     var localID: String? = nil
     var previewData: Data? = nil
     var size: CGFloat = 44
+    /// Fill whatever frame and shape the caller animates, without decoding the photo again.
+    var fills = false
     @State private var remoteData: Data?
     @State private var photoLoadID: UUID?
     @State private var retryGeneration = 0
+    @State private var decoded = DecodedPhoto()
 
     private var canReadRemote: Bool {
         guard social.isSignedIn, !social.deletionPending, let path else { return false }
@@ -29,9 +32,30 @@ struct ProfilePhotoAvatar: View {
 
     var body: some View {
         Group {
-            if let imageData, let image = UIImage(data: imageData) {
-                Image(uiImage: image).resizable().scaledToFill()
-                    .frame(width: size, height: size).clipShape(Circle())
+            if let imageData, let image = decoded.image(from: imageData) {
+                if fills {
+                    GeometryReader { bounds in
+                        let scale = max(bounds.size.width / image.size.width, bounds.size.height / image.size.height)
+                        // Faces sit above the middle, so a wide frame gives up less of the top.
+                        Image(uiImage: image).resizable()
+                            .frame(width: image.size.width * scale, height: image.size.height * scale)
+                            .offset(x: (bounds.size.width - image.size.width * scale) / 2,
+                                    y: (bounds.size.height - image.size.height * scale) * 0.25)
+                    }
+                    .transaction { $0.animation = nil }
+                } else {
+                    Image(uiImage: image).resizable().scaledToFill()
+                        .frame(width: size, height: size).clipShape(Circle())
+                }
+            } else if fills {
+                Palette.pine.opacity(0.08).overlay {
+                    GeometryReader { bounds in
+                        Text(ProfileIdentity.initials(for: displayName))
+                            .font(.system(size: min(bounds.size.width, bounds.size.height) * 0.34, weight: .medium, design: .rounded))
+                            .foregroundStyle(Palette.pine)
+                            .frame(width: bounds.size.width, height: bounds.size.height)
+                    }
+                }
             } else {
                 Text(ProfileIdentity.initials(for: displayName))
                     .font(.system(size: size * 0.34, weight: .medium, design: .rounded))
@@ -61,5 +85,20 @@ struct ProfilePhotoAvatar: View {
         guard scenePhase == .active, canReadRemote, remoteData == nil,
               previewData == nil, localID == nil, photoLoadID == nil else { return }
         retryGeneration += 1
+    }
+}
+
+/// Returns the same image for the same data. A new instance would decode again and
+/// cross-fade with itself when a refresh lands during an animation.
+@MainActor private final class DecodedPhoto {
+    private var data: Data?
+    private var image: UIImage?
+
+    func image(from data: Data) -> UIImage? {
+        if data != self.data {
+            self.data = data
+            image = UIImage(data: data)
+        }
+        return image
     }
 }

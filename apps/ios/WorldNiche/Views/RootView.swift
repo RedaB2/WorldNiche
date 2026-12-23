@@ -46,7 +46,8 @@ struct RootView: View {
                 }
                 .allowsHitTesting(tour.stop == nil)
                 .accessibilityHidden(tour.stop != nil)
-                .tabBarMinimizeBehavior(.onScrollDown)
+                // Closing the Profile photo shortens the page, which could leave the bar minimized at the top.
+                .tabBarMinimizeBehavior(selectedTab == .profile ? .never : .onScrollDown)
                 .id(notificationNavigationID)
                 .task(id: selectedTab) {
                     // A failed first sync remounts the empty journal. Refresh on tab entry only.

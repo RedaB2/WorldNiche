@@ -307,6 +307,121 @@ final class ProfileSetupUITests: XCTestCase {
     }
 
     @MainActor
+    func testPullHangsBothStampsAndClosesAgain() {
+        let app = openShelf("passports-shelf")
+        let left = app.buttons["profileStamp_left"], right = app.buttons["profileStamp_right"]
+        let portrait = app.buttons["editProfilePortrait"]
+        XCTAssertTrue(left.waitForExistence(timeout: 8))
+        XCTAssertEqual(portrait.label, "Edit portrait")
+        let shelfWidth = portrait.frame.width
+        pullProfile(app)
+        capture("Two stamps on the string", app)
+        XCTAssertGreaterThan(portrait.frame.width, shelfWidth * 2)
+        XCTAssertEqual(app.staticTexts["profileSummary"].label, "5 countries · 5 visits")
+        for item in [left, right, app.buttons["editProfile"], app.buttons["profileSettings"]] {
+            assertHorizontalBounds(item, in: app)
+            XCTAssertTrue(item.isHittable, item.debugDescription)
+        }
+        XCTAssertLessThan(left.frame.maxX, right.frame.minX)
+
+        right.tap()
+        XCTAssertTrue(app.buttons["chooseStamp_MA"].waitForExistence(timeout: 6))
+        XCTAssertTrue(app.buttons["chooseStamp_MA"].isSelected)
+        app.buttons["chooseStamp_BR"].tap()
+        app.buttons["saveProfile"].tap()
+        XCTAssertTrue(right.waitForExistence(timeout: 8))
+        XCTAssertEqual(right.value as? String, "Brazil")
+        XCTAssertEqual(portrait.label, "Close portrait")
+
+        portrait.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.4)).tap()
+        waitForPortrait("Edit portrait", in: app)
+        XCTAssertEqual(portrait.frame.width, shelfWidth, accuracy: 2)
+        pullProfile(app)
+        // One upward drag puts the shelf back and leaves the page at the top.
+        let page = app.scrollViews.firstMatch
+        page.coordinate(withNormalizedOffset: CGVector(dx: 0.7, dy: 0.75))
+            .press(forDuration: 0.05, thenDragTo: page.coordinate(withNormalizedOffset: CGVector(dx: 0.7, dy: 0.45)))
+        waitForPortrait("Edit portrait", in: app)
+        XCTAssertTrue(left.isHittable)
+        capture("Shelf restored", app)
+    }
+
+    @MainActor
+    func testPullWithOneStampAndNoVisits() {
+        var app = openShelf("passports-single")
+        XCTAssertTrue(app.buttons["profileStamp_left"].waitForExistence(timeout: 8))
+        pullProfile(app)
+        capture("One stamp on the string", app)
+        XCTAssertEqual(app.staticTexts["profileSummary"].label, "1 country · 1 visit")
+        XCTAssertTrue(app.buttons["profileStamp_left"].isHittable)
+        XCTAssertFalse(app.buttons["profileStamp_right"].exists)
+
+        app = openShelf("passports-empty")
+        XCTAssertFalse(app.buttons["logFirstVisit"].exists)
+        pullProfile(app)
+        capture("Empty string", app)
+        XCTAssertEqual(app.staticTexts["profileSummary"].label, "No visits yet")
+        let log = app.buttons["logFirstVisit"]
+        XCTAssertTrue(log.isHittable)
+        XCTAssertTrue(app.buttons["editProfile"].exists)
+        log.tap()
+        XCTAssertTrue(app.navigationBars["Log visit"].waitForExistence(timeout: 6), app.debugDescription)
+    }
+
+    @MainActor
+    func testFlickingStampsAndDoubleTapNeverOpenTheEditor() {
+        let app = openShelf("passports-shelf")
+        let portrait = app.buttons["editProfilePortrait"], left = app.buttons["profileStamp_left"]
+        XCTAssertTrue(left.waitForExistence(timeout: 8))
+        pullProfile(app)
+        for (item, distance) in [(portrait, 120.0), (left, 45.0), (left, 130.0)] {
+            let start = item.coordinate(withNormalizedOffset: CGVector(dx: 0.4, dy: 0.45))
+            start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: distance, dy: 4)))
+            XCTAssertFalse(app.buttons["saveProfile"].waitForExistence(timeout: 1.5))
+            XCTAssertEqual(portrait.label, "Close portrait")
+        }
+        portrait.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.4)).doubleTap()
+        waitForPortrait("Edit portrait", in: app)
+        XCTAssertFalse(app.buttons["saveProfile"].exists)
+        XCTAssertTrue(left.isHittable)
+    }
+
+    @MainActor
+    func testLargeTextKeepsOpenProfileActionsReachable() {
+        let app = openShelf("passports-empty", largeText: true)
+        pullProfile(app)
+        for id in ["logFirstVisit", "editProfile"] {
+            let button = app.buttons[id]
+            let page = app.scrollViews.firstMatch
+            for _ in 0..<8 where !button.isHittable {
+                page.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.6))
+                    .press(forDuration: 0.05, thenDragTo: page.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.5)),
+                           withVelocity: .slow, thenHoldForDuration: 0.2)
+            }
+            XCTAssertTrue(button.isHittable, id)
+            XCTAssertEqual(app.buttons["editProfilePortrait"].label, "Close portrait")
+        }
+        capture("Large text open profile", app)
+    }
+
+    @MainActor
+    private func pullProfile(_ app: XCUIApplication) {
+        let page = app.scrollViews.firstMatch
+        page.coordinate(withNormalizedOffset: CGVector(dx: 0.6, dy: 0.45))
+            .press(forDuration: 0.05, thenDragTo: page.coordinate(withNormalizedOffset: CGVector(dx: 0.6, dy: 0.95)))
+        waitForPortrait("Close portrait", in: app)
+    }
+
+    @MainActor
+    private func waitForPortrait(_ label: String, in app: XCUIApplication) {
+        let portrait = app.buttons["editProfilePortrait"]
+        let changed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", label), object: portrait)
+        XCTAssertEqual(XCTWaiter.wait(for: [changed], timeout: 6), .completed, app.debugDescription)
+        // Let the photo reach its size before reading frames.
+        _ = app.wait(for: .notRunning, timeout: 2)
+    }
+
+    @MainActor
     func testChooseFromAllVisitedStamps() {
         let app = openShelf("passports-many")
         let left = app.buttons["profileStamp_left"]
