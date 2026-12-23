@@ -259,7 +259,8 @@ struct ProfileStringSpace: Equatable {
             let hinge = bent ? fold.flatMap { $0.width > $0.height && $0.minY > 180 ? $0 : nil } : nil
             // Larger text needs more of the screen for the name and buttons.
             let tallest = min(width * 1.245, tall * (largeText ? 0.42 : 0.57), hinge.map { $0.minY - top } ?? .infinity)
-            unit = min(1.5, max(0.9, min(full / 320, tallest / 330)))
+            // A half-open photo is short, so smaller stamps keep the string below the face.
+            unit = min(hinge == nil ? 1.5 : 1, max(0.9, min(full / 320, tallest / 330)))
             let overhang = stamps == 0 ? 0 : 38 * unit
             let bottom = min(top + tallest, hinge.map { $0.minY - overhang } ?? .infinity)
             let below = hinge.map { $0.maxY + 12 } ?? bottom + (stamps == 0 ? 14 : overhang + (stamps == 1 ? 12 : 8))
@@ -396,6 +397,8 @@ private struct ProfileStringLayout<Portrait: View, Sections: View>: View, Animat
             sections
         }
         .opacity(1 - aside)
+        // A second tap on the closing photo must not land on whatever slides under the finger.
+        .allowsHitTesting(!settling)
         .padding(.bottom, 24)
         .frame(maxWidth: 650)
         .frame(maxWidth: .infinity)
@@ -431,6 +434,7 @@ private struct ProfileStringStage<Portrait: View>: View {
     @State private var appeared = false
     @State private var dragged: CGFloat?
     @State private var flickEnded = Date.distantPast
+    @State private var lastTap = Date.distantPast
     @GestureState private var dragging = false
 
     private static var twine: Color { Color(red: 0.95, green: 0.87, blue: 0.72) }
@@ -439,8 +443,13 @@ private struct ProfileStringStage<Portrait: View>: View {
     private var swell: CGFloat { ramp(progress, 0, 0.13) }
     private var grow: CGFloat { ramp(progress, 0.13, 0.42) }
     private var isShelf: Bool { progress == 0 }
-    /// Lifting a finger after a flick is not a tap, and neither is the second half of a double tap.
-    private var acceptsTap: Bool { !settling && dragged == nil && Date.now.timeIntervalSince(flickEnded) > 0.25 }
+    /// Lifting a finger after a flick is not a tap, and neither is the rest of a double or triple tap.
+    private func acceptsTap() -> Bool {
+        let now = Date.now
+        let repeated = now.timeIntervalSince(lastTap) < 0.6
+        lastTap = now
+        return !repeated && !settling && dragged == nil && now.timeIntervalSince(flickEnded) > 0.25
+    }
 
     var body: some View {
         ZStack(alignment: .topLeading) {
@@ -489,7 +498,7 @@ private struct ProfileStringStage<Portrait: View>: View {
         let shape = RoundedRectangle(cornerRadius: corner, style: corner * 2 >= min(width, height) - 1 ? .circular : .continuous)
         let frame = 1 - grow
         return Button.haptic {
-            guard acceptsTap else { return }
+            guard acceptsTap() else { return }
             if isOpen { setOpen(false) } else { onEdit() }
         } label: {
             portrait
@@ -556,6 +565,11 @@ private struct ProfileStringStage<Portrait: View>: View {
         let start = CGPoint(x: space.string.lowerBound - 8, y: mix(space.face.y, space.line, grow))
         let right = mix(space.size.width + space.insets.trailing, space.string.upperBound, grow)
         let end = CGPoint(x: right + 8, y: mix(space.face.y - 8, space.line - 12 * space.unit, grow))
+        // Beside the page, the string stays tied to the far edge until the photo reaches its place.
+        let edge = space.size.width + space.insets.trailing
+        let photoEdge = mix(space.face.x, space.photo.midX, grow) + mix(125 * space.shelf, space.photo.width, grow) / 2
+        let split = space.column > 0 ? photoEdge : edge
+        let beyond = 1 - ramp(progress, 0.24, 0.38)
         let path = Path { path in
             path.move(to: start)
             var last = start
@@ -564,6 +578,7 @@ private struct ProfileStringStage<Portrait: View>: View {
                 path.addQuadCurve(to: point, control: CGPoint(x: (last.x + point.x) / 2, y: (last.y + point.y) / 2 + slack))
                 last = point
             }
+            if space.column > 0 { path.addLine(to: CGPoint(x: edge + 8, y: end.y)) }
         }
         let width = 2 * min(1.3, space.unit)
         return ZStack {
@@ -572,8 +587,12 @@ private struct ProfileStringStage<Portrait: View>: View {
         }
         .mask(alignment: .topLeading) {
             // The string ends where the photo does when it shares the screen with the page.
-            Rectangle().frame(width: right - space.string.lowerBound, height: space.size.height + 400)
-                .offset(x: space.string.lowerBound, y: -200)
+            HStack(spacing: 0) {
+                Rectangle().frame(width: split - space.string.lowerBound)
+                Rectangle().frame(width: edge - split).opacity(beyond)
+            }
+            .frame(height: space.size.height + 400)
+            .offset(x: space.string.lowerBound, y: -200)
         }
         .opacity(ramp(progress, 0.1, 0.22))
         .allowsHitTesting(false)
@@ -633,7 +652,7 @@ private struct ProfileStringStage<Portrait: View>: View {
             // Draw at the size it settles at, so the artwork is sharp at both ends.
             let drawn = isShelf ? shelfWidth : openWidth
             Button.haptic {
-                if acceptsTap { onSelect(side) }
+                if acceptsTap() { onSelect(side) }
             } label: {
                 StampBookArtwork(country: country, index: countries.count { $0.id < country.id }).frame(width: drawn)
             }
