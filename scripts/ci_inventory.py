@@ -73,6 +73,7 @@ def inventory(root: Path) -> dict[str, set[str]]:
         "testLegacyReaderHasNoTravelAndCanStillManageFriendship",
         "testUnavailableServiceNeverFallsBackToReadings")
     add("ProfileSetupUITests", "full friends",
+        "testProfilePhotoStaysWhenReturningToTheTab",
         "testStampShelfUpdatesPreviewAndSaves",
         "testStampShelfCancelAndSingleVisit",
         "testPullHangsBothStampsAndClosesAgain",

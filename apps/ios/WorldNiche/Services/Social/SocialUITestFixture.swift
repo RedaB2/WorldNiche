@@ -636,7 +636,10 @@ private final class SocialUIProtocol: URLProtocol, @unchecked Sendable {
     override class func canInit(with request: URLRequest) -> Bool { true }
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
     override func startLoading() {
-        let (status, data, delay) = SocialUIResponses.shared.response(request)
+        let (status, data, responseDelay) = SocialUIResponses.shared.response(request)
+        // Real photo downloads take time. A fixture that answers at once hides any flash of initials.
+        let isPhoto = request.url?.path.hasPrefix("/storage/v1/object/authenticated/profile-photos/") == true
+        let delay = responseDelay + (isPhoto ? UserDefaults.standard.double(forKey: "worldniche-photo-delay") : 0)
         DispatchQueue.global().asyncAfter(deadline: .now() + delay) { [self] in
             lock.lock(); let cancelled = stopped; lock.unlock()
             guard !cancelled, let url = request.url,

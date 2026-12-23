@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Remote photos are held only by the visible view and discarded as soon as access changes.
+/// Remote photos come from the store, which keeps them in memory and discards them as soon as access changes.
 struct ProfilePhotoAvatar: View {
     @Environment(SocialStore.self) private var social
     @Environment(\.scenePhase) private var scenePhase
@@ -12,22 +12,21 @@ struct ProfilePhotoAvatar: View {
     var size: CGFloat = 44
     /// Fill whatever frame and shape the caller animates, without decoding the photo again.
     var fills = false
-    @State private var remoteData: Data?
     @State private var photoLoadID: UUID?
     @State private var retryGeneration = 0
     @State private var decoded = DecodedPhoto()
 
     private var canReadRemote: Bool {
-        guard social.isSignedIn, !social.deletionPending, let path else { return false }
-        return social.profile?.referencesPhoto(path) == true || social.friends.contains { $0.avatarPath == path }
+        path.map(social.canSeePhoto) ?? false
     }
+    private var remoteData: Data? { path.flatMap(social.loadedPhoto) }
     private var accessID: String {
         "\(social.profile?.id?.uuidString ?? "pending")|\(canReadRemote)|\(path ?? "")|\(retryGeneration)"
     }
     private var imageData: Data? {
         if let previewData { return previewData }
         if let localID { return AvatarPhotoFiles.load(localID) }
-        return canReadRemote ? remoteData : nil
+        return remoteData
     }
 
     var body: some View {
@@ -73,11 +72,9 @@ struct ProfilePhotoAvatar: View {
             let loadID = UUID()
             photoLoadID = loadID
             defer { if photoLoadID == loadID { photoLoadID = nil } }
-            remoteData = nil
+            // Any loaded photo stays on screen while this checks access again.
             guard canReadRemote, let path else { return }
-            let data = await social.avatarData(path: path)
-            guard !Task.isCancelled, canReadRemote else { return }
-            remoteData = data
+            _ = await social.avatarData(path: path)
         }
     }
 

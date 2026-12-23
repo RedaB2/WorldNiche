@@ -4,9 +4,11 @@ import Observation
 
 @MainActor @Observable
 final class SocialStore {
-    private(set) var profile: ExplorerProfile?
-    private(set) var friends: [ExplorerFriend] = []
-    private(set) var isSignedIn = false
+    private(set) var profile: ExplorerProfile? { didSet { discardHiddenPhotos() } }
+    private(set) var friends: [ExplorerFriend] = [] { didSet { discardHiddenPhotos() } }
+    private(set) var isSignedIn = false { didSet { discardHiddenPhotos() } }
+    /// Photos this account can see now, kept in memory so returning to a screen never shows initials first.
+    private var visiblePhotos: [String: Data] = [:]
     private(set) var resolvingSession = true
     private(set) var startedWithApple = false
     var activeOwner: UUID? {
@@ -32,7 +34,7 @@ final class SocialStore {
     private(set) var isConnectingInvitation = false
     var invitationConnected: Bool { connectedFriend != nil }
     private(set) var invitationMessage: String?
-    private(set) var deletionPending: Bool
+    private(set) var deletionPending: Bool { didSet { discardHiddenPhotos() } }
     private(set) var appleUserID: String?
     private(set) var requiresAppleAuthorizationForDeletion = false
     private(set) var appleRevocationNeedsManualAction = false
@@ -580,10 +582,23 @@ final class SocialStore {
         } catch { if current == generation, owner == localOwnerID { record(error) } }
     }
 
+    func canSeePhoto(_ path: String) -> Bool {
+        isSignedIn && !deletionPending && (profile?.referencesPhoto(path) == true || friends.contains { $0.avatarPath == path })
+    }
+
+    /// The last download of a photo that is still visible to this account.
+    func loadedPhoto(_ path: String) -> Data? { canSeePhoto(path) ? visiblePhotos[path] : nil }
+
+    private func discardHiddenPhotos() {
+        guard !visiblePhotos.isEmpty else { return }
+        let kept = visiblePhotos.filter { canSeePhoto($0.key) }
+        if kept.count != visiblePhotos.count { visiblePhotos = kept }
+    }
+
+    /// Always asks the server, so a refused photo disappears even if it was loaded earlier.
+    /// Outages and cancelled reads keep the loaded copy.
     func avatarData(path: String) async -> Data? {
-        func isVisible() -> Bool {
-            isSignedIn && !deletionPending && (profile?.referencesPhoto(path) == true || friends.contains { $0.avatarPath == path })
-        }
+        func isVisible() -> Bool { canSeePhoto(path) }
         guard let api, isVisible() else { return nil }
         let current = generation
         let owner = localOwnerID
@@ -592,10 +607,14 @@ final class SocialStore {
             do {
                 let data = try await api.avatarData(path: path)
                 guard current == generation, owner == localOwnerID, isVisible(), !Task.isCancelled else { return nil }
+                if visiblePhotos[path] != data { visiblePhotos[path] = data }
                 return data
             } catch SocialError.unavailable where attempt == 0 {
                 do { try await Task.sleep(for: .milliseconds(350)) }
                 catch { return nil }
+            } catch SocialError.rejected, SocialError.invalidPhoto {
+                if current == generation, owner == localOwnerID { visiblePhotos[path] = nil }
+                return nil
             } catch { return nil }
         }
         return nil

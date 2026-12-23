@@ -265,6 +265,57 @@ final class ProfileSetupUITests: XCTestCase {
     }
 
     @MainActor
+    func testProfilePhotoStaysWhenReturningToTheTab() {
+        // Every photo request takes eight seconds, so only a kept photo can appear sooner.
+        let app = openShelf("passports-shelf", extraArguments: ["-worldniche-photo-delay", "8"])
+        let portrait = app.buttons["editProfilePortrait"]
+        XCTAssertTrue(portrait.waitForExistence(timeout: 6))
+        let initials = centerColor(portrait)
+        let loaded = NSPredicate { _, _ in
+            MainActor.assumeIsolated { self.distance(self.centerColor(portrait), initials) > 40 }
+        }
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: loaded, object: app)], timeout: 25), .completed)
+        let photo = centerColor(portrait)
+        for visit in 1...2 {
+            let passport = app.tabBars.buttons["Passport"]
+            (passport.exists ? passport : app.buttons.matching(NSPredicate(format: "label == %@", "Passport")).firstMatch).tap()
+            XCTAssertTrue(portrait.waitForNonExistence(timeout: 5))
+            openProfileDestination(app)
+            let returned = Date()
+            XCTAssertTrue(portrait.waitForExistence(timeout: 5))
+            let color = centerColor(portrait)
+            XCTAssertLessThan(Date().timeIntervalSince(returned), 7, "The check must finish before a new download could")
+            XCTAssertLessThan(distance(color, photo), 20, "Visit \(visit) must show the photo at once")
+            capture("Photo on return \(visit)", app)
+        }
+    }
+
+    /// Average color of the middle of an element.
+    @MainActor
+    private func centerColor(_ element: XCUIElement) -> [Double] {
+        let image = element.screenshot().image
+        var rgba = [UInt8](repeating: 0, count: 4)
+        let format = UIGraphicsImageRendererFormat(); format.scale = 1
+        let middle = CGSize(width: image.size.width * 0.4, height: image.size.height * 0.4)
+        let crop = UIGraphicsImageRenderer(size: middle, format: format).image { _ in
+            image.draw(at: CGPoint(x: -image.size.width * 0.3, y: -image.size.height * 0.3))
+        }
+        guard let pixels = crop.cgImage else { return [0, 0, 0] }
+        rgba.withUnsafeMutableBytes { buffer in
+            guard let context = CGContext(data: buffer.baseAddress, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
+                                          space: CGColorSpaceCreateDeviceRGB(),
+                                          bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return }
+            context.interpolationQuality = .medium
+            context.draw(pixels, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+        }
+        return rgba.prefix(3).map(Double.init)
+    }
+
+    private func distance(_ a: [Double], _ b: [Double]) -> Double {
+        zip(a, b).map { abs($0 - $1) }.reduce(0, +)
+    }
+
+    @MainActor
     func testStampShelfCancelAndSingleVisit() {
         let app = openShelf("passports-single")
         let left = app.buttons["profileStamp_left"]
@@ -444,10 +495,10 @@ final class ProfileSetupUITests: XCTestCase {
     }
 
     @MainActor
-    private func openShelf(_ fixture: String, largeText: Bool = false) -> XCUIApplication {
+    private func openShelf(_ fixture: String, largeText: Bool = false, extraArguments: [String] = []) -> XCUIApplication {
         let app = XCUIApplication()
         app.launchArguments = ["-worldniche-skip-intro", "-worldniche-social-fixture", fixture,
-                               "-worldniche-reading-fixture", "ready"]
+                               "-worldniche-reading-fixture", "ready"] + extraArguments
         if largeText {
             app.launchArguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXL"]
         }

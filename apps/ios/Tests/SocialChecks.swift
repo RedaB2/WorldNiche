@@ -2291,6 +2291,7 @@ private final class CheckSuite {
         let recovered = await signed.avatarData(path: path)
         check(recovered == jpeg && fixture.observed(route).count == 2,
               "A transient photo download failure retries once so an approved friend photo can appear")
+        check(signed.loadedPhoto(path) == jpeg, "A downloaded photo stays available when its screen reopens")
         check(Set(fixture.observed(route).compactMap(\.query)).count == 2,
               "Photo retries must use new URLs to recheck current storage access")
         fixture.clearRequests()
@@ -2303,11 +2304,16 @@ private final class CheckSuite {
         let unavailable = await signed.avatarData(path: path)
         check(unavailable == nil && fixture.observed(route).count == 2,
               "Persistent photo outages have a bounded retry instead of an endless request loop")
+        check(signed.loadedPhoto(path) == jpeg, "An outage keeps the photo that already loaded")
         fixture.clearRequests()
         fixture.fail(route, statuses: [403])
         let denied = await signed.avatarData(path: path)
         check(denied == nil && fixture.observed(route).count == 1,
               "A forbidden photo never retries as a transient network failure")
+        check(signed.loadedPhoto(path) == nil, "A forbidden photo is discarded even if it loaded earlier")
+        _ = await signed.avatarData(path: path)
+        _ = await signed.avatarData(path: ownerPath)
+        check(signed.loadedPhoto(path) == jpeg && signed.loadedPhoto(ownerPath) == jpeg, "Photos can load again once access returns")
         fixture.clearRequests()
         responseGate.arm(route)
         let photo = Task { await signed.avatarData(path: path) }
@@ -2319,6 +2325,12 @@ private final class CheckSuite {
         check(reads.last?.query?.hasPrefix("cacheNonce=") == true,
               "Each photo read bypasses earlier CDN authorization results")
         check(downloaded == nil && !signed.friends.contains { $0.id == friendA }, "An in-flight photo is discarded if that friend is blocked before download completes")
+        check(signed.loadedPhoto(path) == nil && signed.loadedPhoto(ownerPath) == jpeg, "Blocking a friend discards only their loaded photo")
+        await signed.signOut()
+        check(signed.loadedPhoto(ownerPath) == nil, "Signing out discards every loaded photo")
+        await signed.signInWithApple(identityToken: appleIdentityToken, nonce: appleNonce, name: nil)
+        check(signed.profile?.avatarPath == ownerPath && signed.loadedPhoto(ownerPath) == nil,
+              "Signing back in never restores photos from the earlier session")
     }
 
     func invitationRaces() async {
