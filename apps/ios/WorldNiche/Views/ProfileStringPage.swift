@@ -25,6 +25,8 @@ struct ProfileStringPage<Portrait: View, Sections: View>: View {
     @State private var returning = false
     @State private var dimmed = false
     @State private var commits = 0
+    /// Header content that does not fit on screen while open, usually from larger text.
+    @State private var overflow: CGFloat = 0
     @State private var swing = StringSwing()
     @State private var position = ScrollPosition()
     @State private var settling: Task<Void, Never>?
@@ -36,15 +38,16 @@ struct ProfileStringPage<Portrait: View, Sections: View>: View {
             ScrollView {
                 ProfileStringLayout(progress: progress, pull: pull, space: space, isOpen: isOpen, swing: swing,
                                     name: name, countries: countries, stamps: stamps, visits: visits,
-                                    disabled: disabled, onSelect: onSelect, onEdit: onEdit, onLogVisit: onLogVisit,
-                                    setOpen: setOpen, flick: flick, portrait: portrait, sections: sections)
+                                    disabled: disabled, settling: returning, overflow: overflow,
+                                    onSelect: onSelect, onEdit: onEdit, onLogVisit: onLogVisit,
+                                    setOpen: setOpen, flick: flick, measured: { overflow = $0 }, portrait: portrait, sections: sections)
                     .opacity(dimmed ? 0 : 1)
             }
             .scrollPosition($position)
             .scrollDisabled(returning)
             .scrollClipDisabled()
-            .scrollEdgeEffectHidden(isOpen, for: .top)
-            .scrollIndicators(isOpen ? .hidden : .automatic)
+            .scrollEdgeEffectHidden(isOpen || returning, for: .top)
+            .scrollIndicators(isOpen || returning ? .hidden : .automatic)
             .onScrollPhaseChange { _, phase in
                 held = phase == .interacting
                 scrolling = phase != .idle
@@ -62,7 +65,7 @@ struct ProfileStringPage<Portrait: View, Sections: View>: View {
             ToolbarItem(placement: .principal) {
                 Text("Profile").font(.headline).foregroundStyle(Palette.pine)
                     .opacity(isOpen ? 0 : 1)
-                    .animation(.easeOut(duration: 0.2), value: isOpen)
+                    .animation(.easeOut(duration: 0.2).delay(isOpen ? 0 : 0.35), value: isOpen)
                     .accessibilityHidden(isOpen)
             }
         }
@@ -80,7 +83,7 @@ struct ProfileStringPage<Portrait: View, Sections: View>: View {
         let distance = max(0, -y)
         if pull != distance { pull = distance }
         if isOpen {
-            if held, y > 36 { setOpen(false) }
+            if held, y > 36 + overflow { setOpen(false) }
             return
         }
         guard !returning, !disabled else { return }
@@ -95,12 +98,17 @@ struct ProfileStringPage<Portrait: View, Sections: View>: View {
         guard open != isOpen else { return }
         commits += 1
         settling?.cancel()
-        // Pulling used to refresh the page. It still does.
-        if open { Task { await refresh() } }
+        // Pulling used to refresh the page. It still does, once the photo has landed.
+        if open {
+            Task {
+                try? await Task.sleep(for: .seconds(1))
+                await refresh()
+            }
+        }
         returning = !open
         if reduceMotion {
             withAnimation(.easeOut(duration: 0.12)) { dimmed = true } completion: {
-                progress = isOpen ? 1 : 0
+                progress = isOpen ? ProfileStringLayout<Portrait, Sections>.open : 0
                 if !isOpen { position.scrollTo(edge: .top) }
                 withAnimation(.easeIn(duration: 0.18)) { dimmed = false }
             }
@@ -111,15 +119,15 @@ struct ProfileStringPage<Portrait: View, Sections: View>: View {
             }
             return
         }
-        let duration = open ? 1.8 : 0.6
-        withAnimation(open ? .linear(duration: duration) : .easeInOut(duration: duration)) {
+        let duration = open ? 0.75 : 0.55
+        withAnimation(open ? .linear(duration: duration) : .timingCurve(0.3, 0.45, 0.35, 1, duration: duration)) {
             isOpen = open
-            progress = open ? 1 : 0
+            progress = open ? ProfileStringLayout<Portrait, Sections>.open : 0
             if !open { position.scrollTo(edge: .top) }
         }
         if open {
             // The weight drops onto the string as the photo reaches its full size.
-            let landing = Date.now.addingTimeInterval(duration * 0.27)
+            let landing = Date.now.addingTimeInterval(duration * 0.6)
             swing = StringSwing(landing: landing)
         }
         settling = Task {
@@ -303,6 +311,8 @@ private struct Reveal: Layout {
 private struct ProfileStringLayout<Portrait: View, Sections: View>: View, Animatable {
     /// How far the morph follows the finger before it commits.
     static var preview: CGFloat { 0.13 }
+    /// Fully open. Every ramp below ends by here, so closing moves on its first frame.
+    static var open: CGFloat { 0.5 }
 
     var progress: CGFloat
     let pull: CGFloat
@@ -314,11 +324,14 @@ private struct ProfileStringLayout<Portrait: View, Sections: View>: View, Animat
     let stamps: [Country]
     let visits: Int
     let disabled: Bool
+    let settling: Bool
+    let overflow: CGFloat
     let onSelect: (ProfileStampSide) -> Void
     let onEdit: () -> Void
     let onLogVisit: () -> Void
     let setOpen: (Bool) -> Void
     let flick: (CGFloat) -> Void
+    let measured: (CGFloat) -> Void
     let portrait: Portrait
     let sections: Sections
 
@@ -334,7 +347,10 @@ private struct ProfileStringLayout<Portrait: View, Sections: View>: View, Animat
 
     var body: some View {
         let grow = ramp(progress, Self.preview, 0.42)
-        let detail = ramp(progress, 0.42, 0.62)
+        let detail = ramp(progress, 0.36, Self.open)
+        let landed = isOpen && progress >= 0.42
+        // Beside the photo, the page steps out of the way instead of sliding across it.
+        let aside = space.column > 0 ? ramp(progress, Self.preview, 0.19) * (1 - ramp(progress, 0.38, Self.open)) : 0
         VStack(spacing: 24) {
             VStack(spacing: 0) {
                 Color.clear.frame(height: mix(space.shelfHeight, space.header, grow) + 14 * ramp(progress, 0, Self.preview) * (1 - grow))
@@ -374,20 +390,24 @@ private struct ProfileStringLayout<Portrait: View, Sections: View>: View, Animat
             }
             .foregroundStyle(Palette.pine)
             .disabled(disabled)
+            .onGeometryChange(for: CGFloat.self) { proxy in
+                landed ? max(0, (proxy.size.height + 12 - space.size.height).rounded()) : 0
+            } action: { measured($0) }
             sections
         }
+        .opacity(1 - aside)
         .padding(.bottom, 24)
         .frame(maxWidth: 650)
         .frame(maxWidth: .infinity)
         .padding(.leading, space.column * grow)
         .background(alignment: .topLeading) {
-            ProfileStringStage(progress: progress, pull: pull, space: space, isOpen: isOpen, swing: swing,
+            ProfileStringStage(progress: progress, pull: pull, space: space, isOpen: isOpen, settling: settling, swing: swing,
                                countries: countries, stamps: stamps, onSelect: onSelect, onEdit: onEdit,
                                setOpen: setOpen, flick: flick, portrait: portrait)
                 .disabled(disabled)
         }
         // A short page can still scroll far enough to close the photo.
-        .frame(minHeight: isOpen ? space.size.height + 60 : nil, alignment: .top)
+        .frame(minHeight: isOpen ? space.size.height + 60 + overflow : nil, alignment: .top)
     }
 }
 
@@ -398,6 +418,7 @@ private struct ProfileStringStage<Portrait: View>: View {
     let pull: CGFloat
     let space: ProfileStringSpace
     let isOpen: Bool
+    let settling: Bool
     let swing: StringSwing
     let countries: [Country]
     let stamps: [Country]
@@ -409,6 +430,8 @@ private struct ProfileStringStage<Portrait: View>: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var appeared = false
     @State private var dragged: CGFloat?
+    @State private var flickEnded = Date.distantPast
+    @GestureState private var dragging = false
 
     private static var twine: Color { Color(red: 0.95, green: 0.87, blue: 0.72) }
     private static var trail: Color { Color(red: 0.73, green: 0.47, blue: 0.33) }
@@ -416,6 +439,8 @@ private struct ProfileStringStage<Portrait: View>: View {
     private var swell: CGFloat { ramp(progress, 0, 0.13) }
     private var grow: CGFloat { ramp(progress, 0.13, 0.42) }
     private var isShelf: Bool { progress == 0 }
+    /// Lifting a finger after a flick is not a tap, and neither is the second half of a double tap.
+    private var acceptsTap: Bool { !settling && dragged == nil && Date.now.timeIntervalSince(flickEnded) > 0.25 }
 
     var body: some View {
         ZStack(alignment: .topLeading) {
@@ -435,12 +460,18 @@ private struct ProfileStringStage<Portrait: View>: View {
             }
         }
         .frame(width: space.size.width, alignment: .topLeading)
-        .simultaneousGesture(DragGesture(minimumDistance: 14).onChanged { value in
+        .simultaneousGesture(DragGesture(minimumDistance: 8).updating($dragging) { _, state, _ in state = true }.onChanged { value in
             // Up and down belong to the page. Sideways swings the stamps.
             guard dragged != nil || abs(value.translation.width) > abs(value.translation.height) else { return }
             if let dragged { flick(value.translation.width - dragged) }
             dragged = value.translation.width
-        }.onEnded { _ in dragged = nil }, isEnabled: isOpen)
+        }, isEnabled: isOpen)
+        .onChange(of: dragging) { _, active in
+            // Also runs when the system cancels the drag.
+            guard !active, dragged != nil else { return }
+            dragged = nil
+            flickEnded = .now
+        }
         .onAppear { appeared = true }
     }
 
@@ -458,6 +489,7 @@ private struct ProfileStringStage<Portrait: View>: View {
         let shape = RoundedRectangle(cornerRadius: corner, style: corner * 2 >= min(width, height) - 1 ? .circular : .continuous)
         let frame = 1 - grow
         return Button.haptic {
+            guard acceptsTap else { return }
             if isOpen { setOpen(false) } else { onEdit() }
         } label: {
             portrait
@@ -522,7 +554,8 @@ private struct ProfileStringStage<Portrait: View>: View {
 
     private func line(through points: [CGPoint]) -> some View {
         let start = CGPoint(x: space.string.lowerBound - 8, y: mix(space.face.y, space.line, grow))
-        let end = CGPoint(x: space.string.upperBound + 8, y: mix(space.face.y - 8, space.line - 12 * space.unit, grow))
+        let right = mix(space.size.width + space.insets.trailing, space.string.upperBound, grow)
+        let end = CGPoint(x: right + 8, y: mix(space.face.y - 8, space.line - 12 * space.unit, grow))
         let path = Path { path in
             path.move(to: start)
             var last = start
@@ -539,15 +572,13 @@ private struct ProfileStringStage<Portrait: View>: View {
         }
         .mask(alignment: .topLeading) {
             // The string ends where the photo does when it shares the screen with the page.
-            Rectangle().frame(width: run, height: space.size.height + 400)
+            Rectangle().frame(width: right - space.string.lowerBound, height: space.size.height + 400)
                 .offset(x: space.string.lowerBound, y: -200)
         }
         .opacity(ramp(progress, 0.1, 0.22))
         .allowsHitTesting(false)
         .accessibilityHidden(true)
     }
-
-    private var run: CGFloat { space.string.upperBound - space.string.lowerBound }
 
     @ViewBuilder private func clips(_ pegs: [Peg]) -> some View {
         let unit = space.unit * (stamps.count == 1 ? 1.1 : 0.95)
@@ -601,7 +632,9 @@ private struct ProfileStringStage<Portrait: View>: View {
             let center = mix(CGPoint(x: rest.x + (side == .left ? -8 : 8) * swell, y: rest.y + 8 * swell), hung, grow)
             // Draw at the size it settles at, so the artwork is sharp at both ends.
             let drawn = isShelf ? shelfWidth : openWidth
-            Button.haptic { onSelect(side) } label: {
+            Button.haptic {
+                if acceptsTap { onSelect(side) }
+            } label: {
                 StampBookArtwork(country: country, index: countries.count { $0.id < country.id }).frame(width: drawn)
             }
             .buttonStyle(.plain)

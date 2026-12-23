@@ -15,6 +15,7 @@ struct ProfilePhotoAvatar: View {
     @State private var remoteData: Data?
     @State private var photoLoadID: UUID?
     @State private var retryGeneration = 0
+    @State private var decoded = DecodedPhoto()
 
     private var canReadRemote: Bool {
         guard social.isSignedIn, !social.deletionPending, let path else { return false }
@@ -31,9 +32,17 @@ struct ProfilePhotoAvatar: View {
 
     var body: some View {
         Group {
-            if let imageData, let image = UIImage(data: imageData) {
+            if let imageData, let image = decoded.image(from: imageData) {
                 if fills {
-                    Color.clear.overlay { Image(uiImage: image).resizable().scaledToFill() }
+                    GeometryReader { bounds in
+                        let scale = max(bounds.size.width / image.size.width, bounds.size.height / image.size.height)
+                        // Faces sit above the middle, so a wide frame gives up less of the top.
+                        Image(uiImage: image).resizable()
+                            .frame(width: image.size.width * scale, height: image.size.height * scale)
+                            .offset(x: (bounds.size.width - image.size.width * scale) / 2,
+                                    y: (bounds.size.height - image.size.height * scale) * 0.25)
+                    }
+                    .transaction { $0.animation = nil }
                 } else {
                     Image(uiImage: image).resizable().scaledToFill()
                         .frame(width: size, height: size).clipShape(Circle())
@@ -76,5 +85,20 @@ struct ProfilePhotoAvatar: View {
         guard scenePhase == .active, canReadRemote, remoteData == nil,
               previewData == nil, localID == nil, photoLoadID == nil else { return }
         retryGeneration += 1
+    }
+}
+
+/// Returns the same image for the same data. A new instance would decode again and
+/// cross-fade with itself when a refresh lands during an animation.
+@MainActor private final class DecodedPhoto {
+    private var data: Data?
+    private var image: UIImage?
+
+    func image(from data: Data) -> UIImage? {
+        if data != self.data {
+            self.data = data
+            image = UIImage(data: data)
+        }
+        return image
     }
 }

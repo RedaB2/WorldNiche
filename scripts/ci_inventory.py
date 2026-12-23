@@ -77,6 +77,8 @@ def inventory(root: Path) -> dict[str, set[str]]:
         "testStampShelfCancelAndSingleVisit",
         "testPullHangsBothStampsAndClosesAgain",
         "testPullWithOneStampAndNoVisits",
+        "testFlickingStampsAndDoubleTapNeverOpenTheEditor",
+        "testLargeTextKeepsOpenProfileActionsReachable",
         "testEmptyStampShelfAtLargeText",
         "testChooseFromAllVisitedStamps",
         "testAddFriendShowsPersonalInvitationPreview",

@@ -369,6 +369,42 @@ final class ProfileSetupUITests: XCTestCase {
     }
 
     @MainActor
+    func testFlickingStampsAndDoubleTapNeverOpenTheEditor() {
+        let app = openShelf("passports-shelf")
+        let portrait = app.buttons["editProfilePortrait"], left = app.buttons["profileStamp_left"]
+        XCTAssertTrue(left.waitForExistence(timeout: 8))
+        pullProfile(app)
+        for (item, distance) in [(portrait, 120.0), (left, 45.0), (left, 130.0)] {
+            let start = item.coordinate(withNormalizedOffset: CGVector(dx: 0.4, dy: 0.45))
+            start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: distance, dy: 4)))
+            XCTAssertFalse(app.buttons["saveProfile"].waitForExistence(timeout: 1.5))
+            XCTAssertEqual(portrait.label, "Close portrait")
+        }
+        portrait.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.4)).doubleTap()
+        waitForPortrait("Edit portrait", in: app)
+        XCTAssertFalse(app.buttons["saveProfile"].exists)
+        XCTAssertTrue(left.isHittable)
+    }
+
+    @MainActor
+    func testLargeTextKeepsOpenProfileActionsReachable() {
+        let app = openShelf("passports-empty", largeText: true)
+        pullProfile(app)
+        for id in ["logFirstVisit", "editProfile"] {
+            let button = app.buttons[id]
+            let page = app.scrollViews.firstMatch
+            for _ in 0..<8 where !button.isHittable {
+                page.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.6))
+                    .press(forDuration: 0.05, thenDragTo: page.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.5)),
+                           withVelocity: .slow, thenHoldForDuration: 0.2)
+            }
+            XCTAssertTrue(button.isHittable, id)
+            XCTAssertEqual(app.buttons["editProfilePortrait"].label, "Close portrait")
+        }
+        capture("Large text open profile", app)
+    }
+
+    @MainActor
     private func pullProfile(_ app: XCUIApplication) {
         let page = app.scrollViews.firstMatch
         page.coordinate(withNormalizedOffset: CGVector(dx: 0.6, dy: 0.45))
