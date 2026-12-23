@@ -75,6 +75,8 @@ def inventory(root: Path) -> dict[str, set[str]]:
     add("ProfileSetupUITests", "full friends",
         "testStampShelfUpdatesPreviewAndSaves",
         "testStampShelfCancelAndSingleVisit",
+        "testPullHangsBothStampsAndClosesAgain",
+        "testPullWithOneStampAndNoVisits",
         "testEmptyStampShelfAtLargeText",
         "testChooseFromAllVisitedStamps",
         "testAddFriendShowsPersonalInvitationPreview",

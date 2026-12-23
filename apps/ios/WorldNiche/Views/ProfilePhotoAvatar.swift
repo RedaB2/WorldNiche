@@ -10,6 +10,8 @@ struct ProfilePhotoAvatar: View {
     var localID: String? = nil
     var previewData: Data? = nil
     var size: CGFloat = 44
+    /// Fill whatever frame and shape the caller animates, without decoding the photo again.
+    var fills = false
     @State private var remoteData: Data?
     @State private var photoLoadID: UUID?
     @State private var retryGeneration = 0
@@ -30,8 +32,21 @@ struct ProfilePhotoAvatar: View {
     var body: some View {
         Group {
             if let imageData, let image = UIImage(data: imageData) {
-                Image(uiImage: image).resizable().scaledToFill()
-                    .frame(width: size, height: size).clipShape(Circle())
+                if fills {
+                    Color.clear.overlay { Image(uiImage: image).resizable().scaledToFill() }
+                } else {
+                    Image(uiImage: image).resizable().scaledToFill()
+                        .frame(width: size, height: size).clipShape(Circle())
+                }
+            } else if fills {
+                Palette.pine.opacity(0.08).overlay {
+                    GeometryReader { bounds in
+                        Text(ProfileIdentity.initials(for: displayName))
+                            .font(.system(size: min(bounds.size.width, bounds.size.height) * 0.34, weight: .medium, design: .rounded))
+                            .foregroundStyle(Palette.pine)
+                            .frame(width: bounds.size.width, height: bounds.size.height)
+                    }
+                }
             } else {
                 Text(ProfileIdentity.initials(for: displayName))
                     .font(.system(size: size * 0.34, weight: .medium, design: .rounded))

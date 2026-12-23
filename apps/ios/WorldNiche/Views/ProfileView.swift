@@ -45,6 +45,7 @@ struct ProfileView: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var editing: ProfileStampSide?
     @State private var showSettings = false
+    @State private var loggingVisit = false
     @State private var selectedFriend: ExplorerFriend?
     @State private var directory = FriendPassports()
     @State private var showPostcards = false
@@ -85,48 +86,27 @@ struct ProfileView: View {
 
     private var profileContent: some View {
         NavigationStack {
-            ScrollView {
-                VStack(spacing: 24) {
-                    if let profile = social.profile {
-                        profileHeader(profile)
-                        VStack(alignment: .leading, spacing: 16) {
-                            if social.isSignedIn, profile.needsProfileAttention {
-                                ProfileModerationNotice(profile: profile)
-                                    .editorialCard()
-                            } else if let message = social.profileSaveMessage {
-                                Label(message, systemImage: "checkmark.circle")
-                                    .font(.subheadline).foregroundStyle(Palette.muted)
-                                    .accessibilityIdentifier("profileSaveConfirmation")
-                            }
-                            friendsSection.tourTarget(.profile)
-                            if !journal.visitedIDs.isEmpty || !journal.savedIDs.isEmpty {
-                                let layout = dynamicTypeSize.isAccessibilitySize
-                                    ? AnyLayout(VStackLayout(alignment: .leading))
-                                    : AnyLayout(HStackLayout())
-                                layout {
-                                    Label("Your library", systemImage: "book.closed")
-                                    if !dynamicTypeSize.isAccessibilitySize { Spacer() }
-                                    HStack(spacing: 4) {
-                                        Text(journal.visitedIDs.count, format: .number)
-                                        Text("read")
-                                    }
-                                    HStack(spacing: 4) {
-                                        Text(journal.savedIDs.count, format: .number)
-                                        Text("saved")
-                                    }
-                                }
-                                .font(.footnote).foregroundStyle(Palette.muted)
-                            }
+            Group {
+                if let profile = social.profile {
+                    let travel = PassportSummary(social.travel.visits)
+                    ProfileStringPage(name: profile.ownerDisplayName, countries: travel.stamps.map(\.country),
+                                      stamps: social.profileStamps, visits: travel.visits.count,
+                                      disabled: social.deletionPending,
+                                      onSelect: { editing = $0 }, onEdit: { editing = .left },
+                                      onLogVisit: { loggingVisit = true }, refresh: refresh) {
+                        ProfilePhotoAvatar(symbol: profile.avatar, displayName: profile.ownerDisplayName,
+                                           path: profile.ownerAvatarPath, localID: profile.localAvatarID, fills: true)
+                    } sections: {
+                        profileSections(profile)
+                    }
+                } else {
+                    ScrollView {
+                        if let message = social.errorMessage {
+                            ProfileStatusMessage(message: message).padding(23)
                         }
-                        .padding(.horizontal, 23)
                     }
-                    if let message = social.errorMessage {
-                        ProfileStatusMessage(message: message).padding(.horizontal, 23)
-                    }
+                    .refreshable { await refresh() }
                 }
-                .padding(.bottom, 24)
-                .frame(maxWidth: 650)
-                .frame(maxWidth: .infinity)
             }
             .background(Palette.paper)
             .navigationTitle("Profile")
@@ -150,43 +130,54 @@ struct ProfileView: View {
             }
             .sheet(isPresented: $showPostcards) { FriendsPostcardsView() }
             .sheet(item: $sharedItem) { item in ProfileShareSheet(url: item.url, invitationTitle: item.invitationTitle) }
-            .refreshable {
-                await social.refresh()
-                await social.refreshProfileStamps()
-                await directory.refresh(social)
-            }
-            .watchPassports(directory, enabled: selectedFriend == nil && !showPostcards && editing == nil && !showSettings)
+            .sheet(isPresented: $loggingVisit) { VisitEditor() }
+            .watchPassports(directory, enabled: selectedFriend == nil && !showPostcards && editing == nil && !showSettings && !loggingVisit)
             .task { await social.refresh() }
             .task(id: social.profile?.id) { await social.refreshProfileStamps() }
-            .refreshSocialProfiles(enabled: editing == nil && !showSettings && selectedFriend == nil)
+            .refreshSocialProfiles(enabled: editing == nil && !showSettings && !loggingVisit && selectedFriend == nil)
         }
     }
 
-    private func profileHeader(_ profile: ExplorerProfile) -> some View {
-        let countries = PassportSummary(social.travel.visits).stamps.map(\.country)
-        return VStack(spacing: 0) {
-            ProfileStampShelf(countries: countries, stamps: social.profileStamps,
-                              onSelect: { editing = $0 }, onEdit: { editing = .left }) { size in
-                ProfilePhotoAvatar(symbol: profile.avatar, displayName: profile.ownerDisplayName,
-                                   path: profile.ownerAvatarPath, localID: profile.localAvatarID, size: size)
+    private func refresh() async {
+        await social.refresh()
+        await social.refreshProfileStamps()
+        await directory.refresh(social)
+    }
+
+    private func profileSections(_ profile: ExplorerProfile) -> some View {
+        VStack(alignment: .leading, spacing: 16) {
+            if social.isSignedIn, profile.needsProfileAttention {
+                ProfileModerationNotice(profile: profile)
+                    .editorialCard()
+            } else if let message = social.profileSaveMessage {
+                Label(message, systemImage: "checkmark.circle")
+                    .font(.subheadline).foregroundStyle(Palette.muted)
+                    .accessibilityIdentifier("profileSaveConfirmation")
             }
-            Text(profile.ownerDisplayName)
-                .scaledFont(size: 38, weight: .semibold, design: .serif)
-                .multilineTextAlignment(.center)
-                .padding(.horizontal, 24)
-                .accessibilityIdentifier("profileName")
-            Button.haptic { editing = .left } label: {
-                Label("Customize profile", image: "ProfileCustomize")
-                    .font(.callout.weight(.semibold))
-                    .frame(minHeight: 28)
+            friendsSection.tourTarget(.profile)
+            if !journal.visitedIDs.isEmpty || !journal.savedIDs.isEmpty {
+                let layout = dynamicTypeSize.isAccessibilitySize
+                    ? AnyLayout(VStackLayout(alignment: .leading))
+                    : AnyLayout(HStackLayout())
+                layout {
+                    Label("Your library", systemImage: "book.closed")
+                    if !dynamicTypeSize.isAccessibilitySize { Spacer() }
+                    HStack(spacing: 4) {
+                        Text(journal.visitedIDs.count, format: .number)
+                        Text("read")
+                    }
+                    HStack(spacing: 4) {
+                        Text(journal.savedIDs.count, format: .number)
+                        Text("saved")
+                    }
+                }
+                .font(.footnote).foregroundStyle(Palette.muted)
             }
-            .buttonStyle(.glass)
-            .padding(.top, 12)
-            .padding(.horizontal, 16)
-            .accessibilityIdentifier("editProfile")
+            if let message = social.errorMessage {
+                ProfileStatusMessage(message: message)
+            }
         }
-        .foregroundStyle(Palette.pine)
-        .disabled(social.deletionPending)
+        .padding(.horizontal, 23)
     }
 
     private var friendsSection: some View {
