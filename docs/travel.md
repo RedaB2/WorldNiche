@@ -1,6 +1,6 @@
 # Travel journal and Passport
 
-The 2.0 backend adds ten migrations after the original ten. Profile stamp choices add a separate migration after those. Public Passport links require separate activation. See [deployment](deployment.md) for the existing release process.
+The 2.0 backend adds ten migrations after the original ten. Profile stamp choices and country stars each add a separate migration after those. Public Passport links require separate activation. See [deployment](deployment.md) for the existing release process.
 
 ## Local setup
 
@@ -21,6 +21,7 @@ The local PostgreSQL harness applies the existing ten migrations through `202611
 | `20261213173042_connected_passports.sql` | Single-use friend invitations, shared country stamps and exploration totals |
 | `20261214032533_where_next_spend_guards.sql` | [Where next](where-next.md#cost-and-limits) burst limits, cost reservations and ranking refreshes |
 | `20261217204600_profile_stamps.sql` | Ordered profile stamps from existing visits, visible only to the owner and connected Passports |
+| `20261223230000_country_stars.sql` | One star rating per traveler and country, and anonymous averages from at least three travelers |
 
 Run these checks from the repository root. The backend suite creates a disposable local database. Never run its bootstrap or fixtures against a hosted project.
 
