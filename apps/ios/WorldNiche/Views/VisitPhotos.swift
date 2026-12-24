@@ -29,6 +29,7 @@ struct PhotoChoice {
 
 /// Opens the photo picker for one visit.
 struct AddPhotosButton: View {
+    @Environment(SocialStore.self) private var social
     let visit: TravelVisit
     let limit: Int
     var title: LocalizedStringKey = "Add photos"
@@ -41,7 +42,7 @@ struct AddPhotosButton: View {
             Button.haptic(title, systemImage: "photo.badge.plus") { choice = PhotoChoice(isOpen: true) }
                 .accessibilityIdentifier(identifier)
                 .sheet(isPresented: $choice.isOpen) {
-                    LibraryPhotoPicker(trip: visit.photoDates, tripTitle: "From this trip", limit: limit,
+                    LibraryPhotoPicker(trip: TripPhotoSearch(visit, among: social.travel.visits), limit: limit,
                                        chosen: $choice.chosen, accept: accept)
                 }
         }

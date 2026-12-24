@@ -11,7 +11,7 @@ UI = "apps/ios/WorldNicheUITests/"
 # The PostHog crash probe requires a disposable local simulator and is never a logic suite.
 LOGIC = {"globe", "intro", "replay", "journal", "avatars", "readings", "feeds", "social"}
 FEATURE_LOGIC = {"analytics", "guest_import", "travel", "ratings", "suggestions", "photos",
-                 "photo_countries", "photo_scan", "post_visits", "post_visit_queue", "reminder_offers"}
+                 "photo_countries", "photo_scan", "trip_photos", "post_visits", "post_visit_queue", "reminder_offers"}
 
 
 def swift_suites(root):
@@ -30,7 +30,8 @@ LOGIC_INPUTS = {
     "Models/IntroProgress.swift": "intro social",
     "Models/GlobeInteraction.swift": "globe",
     "Models/PhotoCountryIndex.swift": "photo_countries photo_scan",
-    "Models/PhotoCountryScan.swift": "photo_scan travel replay social",
+    "Models/PhotoCountryScan.swift": "photo_scan trip_photos travel replay social",
+    "Models/TripPhotoSearch.swift": "trip_photos",
     "Models/PhotoVisitReview.swift": "travel replay social",
     "Models/JournalCountry.swift": "travel replay social",
     "Models/JournalStrings.swift": "travel",
@@ -98,6 +99,7 @@ AREAS = {
     "Views/CountryStars.swift": "journal travel",
     "Views/LibraryPhotoPicker.swift": "photo travel",
     "Services/PhotoLibrarySource.swift": "photo travel",
+    "Services/TripPhotoLibrary.swift": "photo travel",
     "Services/Social/JournalUIFixture.swift": "journal travel photo",
     "Views/FriendsPostcardsView.swift": "travel friends",
     "Views/PostcardComposer.swift": "travel friends",
@@ -107,7 +109,7 @@ SWIFT_FOR_AREA = {
     "reading": "readings feeds", "globe": "globe", "onboarding": "intro replay", "replay": "replay", "account": "social guest_import", "journal": "journal social",
     "profile": "avatars social", "friends": "social", "settings": "social", "quiz": "social reminder_offers",
     "permission": "social reminder_offers post_visits post_visit_queue", "travel": "travel ratings suggestions",
-    "photo": "avatars photos photo_scan photo_countries", "analytics": "analytics",
+    "photo": "avatars photos photo_scan photo_countries trip_photos", "analytics": "analytics",
 }
 TEST_AREAS = {
     "AdaptiveLayoutUITests": "globe reading profile", "ReplayUITests": "replay onboarding",

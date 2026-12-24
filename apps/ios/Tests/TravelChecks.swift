@@ -655,7 +655,6 @@ struct TravelChecks {
         defer { try? FileManager.default.removeItem(at: root) }
         checkStrings()
         checkStationaryHolds()
-        checkPhotoDates()
         try await checkCountryStars(in: root)
         try await checkStarsInEditor(in: root)
         try await checkStarsAreAtomic(in: root)

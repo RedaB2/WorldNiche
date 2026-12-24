@@ -10,9 +10,7 @@ struct LibraryPhotoPicker: View {
     @Environment(\.scenePhase) private var phase
     @Environment(\.dynamicTypeSize) private var type
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    /// The trip's dates, when known, and how to name them.
-    let trip: DateInterval?
-    let tripTitle: String
+    let trip: TripPhotoSearch
     let limit: Int
     /// Kept by whoever opens the picker, because unfolding the phone replaces it.
     @Binding var chosen: [String]
@@ -23,6 +21,7 @@ struct LibraryPhotoPicker: View {
     @State private var access = PhotoCountryAccess.undecided
     @State private var tripPhotos = PhotoShelf.empty
     @State private var allPhotos = PhotoShelf.empty
+    @State private var search: Task<Void, Never>?
     /// The photos being added. They stay marked while each one leaves the selection.
     @State private var batch: [String] = []
     @State private var work: Task<Void, Never>?
@@ -63,7 +62,8 @@ struct LibraryPhotoPicker: View {
         }
         .interactiveDismissDisabled(isAdding)
         .task {
-            library.changed = { load() }
+            // Changes tend to arrive in bursts, such as while iCloud catches up.
+            library.changed = { load(after: .milliseconds(350)) }
             access = await library.requestAccess()
             load()
         }
@@ -76,18 +76,26 @@ struct LibraryPhotoPicker: View {
         .onChange(of: social.travel.workspaceID) { dismiss() }
         .onDisappear {
             work?.cancel()
+            search?.cancel()
             library.changed = nil
         }
         .sensoryFeedback(.selection, trigger: marked)
         .privacySensitive()
     }
 
-    private func load() {
+    private func load(after pause: Duration = .zero) {
         access = library.access
-        let shelves = library.load(during: trip)
-        tripPhotos = shelves.trip
-        allPhotos = shelves.all
+        allPhotos = library.load()
         dropMissing()
+        search?.cancel()
+        search = Task {
+            try? await Task.sleep(for: pause)
+            guard !Task.isCancelled else { return }
+            let found = await library.photos(for: trip)
+            guard !Task.isCancelled else { return }
+            tripPhotos = found
+            search = nil
+        }
     }
 
     /// A chosen photo can be deleted, or taken away in Settings, while the grid is open.
@@ -120,9 +128,14 @@ struct LibraryPhotoPicker: View {
                                                description: Text(access == .limited ? "Choose which photos to show." : "Photos you take will appear here."))
                             .padding(.top, 60)
                     }
-                    if tripPhotos.count > 0 {
-                        heading(tripTitle)
-                        cells(tripPhotos, columns: columns, side: side, section: "trip")
+                    if allPhotos.count > 0, tripPhotos.count > 0 || search != nil {
+                        heading(trip.isCertain ? "From this trip" : "May be from this trip")
+                        if tripPhotos.count > 0 {
+                            cells(tripPhotos, columns: columns, side: side, section: "trip")
+                        } else {
+                            ProgressView().frame(maxWidth: .infinity).frame(height: side)
+                                .accessibilityLabel("Finding photos from this trip")
+                        }
                         heading("All photos").padding(.top, 14)
                     }
                     cells(allPhotos, columns: columns, side: side, section: "all")

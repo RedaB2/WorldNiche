@@ -16,8 +16,18 @@ enum JournalUIFixture {
         var ranking: CountryRanking?
     }
 
-    /// `journal-60` and `journal-195`, or nil for every other mode.
+    /// `journal-60`, `journal-195` and `trips`, or nil for every other mode.
     static func seed(for mode: String, startingAt revision: inout Int) -> Seed? {
+        if mode == "trips" {
+            // As saved by an import: the last day with photos, or no date at all.
+            var seed = Seed()
+            for visit in [TravelVisit(countryId: "FR", year: 2024, month: 6, day: 10), TravelVisit(countryId: "FR", year: 2026, month: 5, day: 18),
+                          TravelVisit(countryId: "GB")] {
+                revision += 1
+                seed.visits.append(VisitChange(id: visit.id, revision: Int64(revision), operation: UUID(), deleted: false, payload: visit))
+            }
+            return seed
+        }
         guard mode.hasPrefix("journal-"), let count = Int(mode.dropFirst(8)) else { return nil }
         // Keep the longest names in every size of journal.
         let all = CountryRepository.countries.sorted { $0.id < $1.id }
