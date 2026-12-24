@@ -80,6 +80,8 @@ Run `node --test backend/tests/moderate_profile.mjs` for isolated Edge-handler t
 
 ## Travel reviews on the travel branch
 
+App versions with the string Journal no longer show, write or report written reviews. They send only a country's stars, which carry no text and need no review. The queue below still serves reviews written by installed 2.0 apps.
+
 Migration `20261211000200_travel_reviews.sql` adds a human queue separate from profile consent and automatic profile checks. The migration and queue are local development changes. Before any authorized rollout, arrange operator coverage for this queue, review the customer disclosures and refresh the existing retention job from `backend/supabase/maintenance.sql` to cover resolved travel reports.
 
 Each account can review a country once, linked to its own synced, self-reported visit. The app shows the traveler’s selected rating, trip type, highlight and optional year and cost after publication. It does not display a profile name, photo or exact trip date. Free-form tips stay private until approved. A new edit gets a new revision and requires a fresh decision. The profile moderation worker receives no review or journal content.
