@@ -1,5 +1,13 @@
 # TestFlight
 
+## December 24, 2026 internal and external TestFlight
+
+[WorldNiche 2.0.1 (29)](https://github.com/RedaB2/WorldNiche/commit/b55faab822f5294c1042fadd7a8b91ee34159e40) is in beta testing for **Release Checks**. It was submitted to beta review for **WorldNiche Public Beta** at 9:50 a.m. Pacific and was waiting for review at the last check. After approval Apple notifies that group automatically. Its previous build was 1.0 (8). The App Store version stays 2.0.
+
+The archive changes only the build number on top of [`f9a9dd7`](https://github.com/RedaB2/WorldNiche/commit/f9a9dd7da0adece80a119fa86e644041dca37642). Since 2.0 it adds the [star Journal](travel.md), the [travel replay](travel-replay.md) and [photo suggestions for the whole trip](https://github.com/RedaB2/WorldNiche/pull/68). The replay, Journal and photo import UI suites passed on a phone and an unfolded Duo: 40 of 40 on the Duo, 39 of 40 on the phone with one wide-screen test skipped. The signed archive and IPA passed release checks. IPA SHA-256: `81689670bc857130c8c43af3e06ce42eef1dfdf4a7df7cb050a57ae4fcdff876`.
+
+The beta review notes now describe 2.0.1 and Sign in with Apple. They contain no friend invitation, because the earlier ones expire. Reviewers are asked to use the contact details to request one. Packages, test results and both versions of the notes are in ignored `outputs/testflight/2.0.1-29/`.
+
 ## December 15, 2026 internal TestFlight
 
 [WorldNiche 2.0 (24)](https://github.com/RedaB2/WorldNiche/commit/00e4a42a97160b04e35fdd8e67c484a3a5d1db66) is valid and in beta testing for **Release Checks** only. The archive includes the [upgrade welcome](https://github.com/RedaB2/WorldNiche/pull/52) and [Passport event link](../metadata/events/2.0/README.md). The signed archive and IPA passed release checks. Six focused UI scenarios passed on each of iPhone and unfolded Duo. The [full hosted suite](https://github.com/RedaB2/WorldNiche/actions/runs/49648366164) runs against the archive commit.

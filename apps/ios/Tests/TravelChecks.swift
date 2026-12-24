@@ -25,10 +25,13 @@ actor SyntheticTravelServer: TravelSyncing, CountryStarsSending {
 
     struct Unavailable: Error {}
     private(set) var ratings: [(country: String, stars: Int?, visited: Bool)] = []
+    /// Every request for stars, also the ones that fail.
+    private(set) var starRequests = 0
     private var refusal: (any Error)?
     func refuseStars(_ error: (any Error)?) { refusal = error }
 
     func rateCountry(owner: UUID, country: String, stars: Int?) async throws {
+        starRequests += 1
         precondition(owner == self.owner)
         if behavior == .offline { throw URLError(.notConnectedToInternet) }
         if let refusal { throw refusal }
