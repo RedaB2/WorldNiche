@@ -6,17 +6,22 @@ final class PhotoImportUITests: XCTestCase {
     @MainActor
     private func launch(_ mode: String, large: Bool = false) -> XCUIApplication {
         let app = XCUIApplication()
-        app.launchArguments = ["-worldniche-intro-fixture", "fresh",
+        app.launchArguments = ["-worldniche-skip-intro",
                                "-worldniche-journal-fixture", "reading-reset",
                                "-worldniche-reading-fixture", "ready",
                                "-worldniche-photo-hints", mode]
         if large { app.launchArguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXL"] }
         app.launch()
-        XCTAssertTrue(app.buttons["introFindVisits"].waitForExistence(timeout: 16))
+        let passport = app.buttons["Passport"].firstMatch
+        XCTAssertTrue(passport.wait(for: \.isHittable, toEqual: true, timeout: 16))
         if ProcessInfo.processInfo.environment["WORLDNICHE_UI_TEST_DISPLAY_ID"] == "3" {
             XCTAssertGreaterThan(min(app.frame.width, app.frame.height), 600)
         }
-        app.buttons["introFindVisits"].tap()
+        passport.tap()
+        let find = app.buttons["passportFindVisits"]
+        XCTAssertTrue(find.waitForExistence(timeout: 8))
+        for _ in 0..<6 where !find.isHittable { app.scrollViews.firstMatch.swipeUp() }
+        find.tap()
         XCTAssertTrue(app.staticTexts["photoReviewTitle"].waitForExistence(timeout: 6))
         return app
     }
@@ -248,7 +253,6 @@ final class PhotoImportUITests: XCTestCase {
             XCTAssertTrue(app.buttons["pickVisitCountry"].waitForExistence(timeout: 6))
             app.buttons["cancelVisit"].tap()
             app.buttons["cancelPhotoReview"].tap()
-            app.buttons["introSkip"].tap()
             app.buttons["Journal"].firstMatch.tap()
             XCTAssertTrue(app.buttons["journalFindVisits"].waitForExistence(timeout: 5))
             app.terminate()
@@ -263,7 +267,6 @@ final class PhotoImportUITests: XCTestCase {
             XCTAssertTrue(app.staticTexts[text].waitForExistence(timeout: 6))
             XCTAssertFalse(app.buttons["addPhotoCountries"].exists)
             app.buttons["cancelPhotoReview"].tap()
-            app.buttons["introSkip"].tap()
             app.buttons["Passport"].firstMatch.tap()
             XCTAssertTrue(app.staticTexts["passportVisits"].waitForExistence(timeout: 6))
             XCTAssertEqual(app.staticTexts["passportVisits"].label, "0")

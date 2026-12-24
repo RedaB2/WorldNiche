@@ -5,7 +5,7 @@ final class AnalyticsUITests: XCTestCase {
     func testOptionalConsentPersistsAndCanBeWithdrawn() throws {
         continueAfterFailure = false
         let app = XCUIApplication()
-        app.launchArguments = ["-worldniche-social-fixture", "signup", "-worldniche-intro-previews-fixture", "ready",
+        app.launchArguments = ["-worldniche-social-fixture", "signup",
                                "-worldniche-intro-fixture", "fresh", "-worldniche-analytics-fixture"]
         app.launch()
         let choice = app.switches["analyticsConsent"].firstMatch
@@ -22,7 +22,7 @@ final class AnalyticsUITests: XCTestCase {
         let profile = app.buttons.matching(NSPredicate(format: "label == %@", "Profile")).firstMatch
         XCTAssertTrue(profile.waitForExistence(timeout: 8))
         app.terminate()
-        app.launchArguments = ["-worldniche-social-fixture", "signup", "-worldniche-intro-previews-fixture", "ready",
+        app.launchArguments = ["-worldniche-social-fixture", "signup",
                                "-worldniche-intro-fixture", "resume", "-worldniche-analytics-fixture"]
         try withdrawConsent(in: app)
         let restored = openUsageSettings(in: app)
@@ -96,7 +96,7 @@ final class AnalyticsUITests: XCTestCase {
     @MainActor
     func testOrdinaryDebugBuildCannotEnableCollection() {
         let app = XCUIApplication()
-        app.launchArguments = ["-worldniche-social-fixture", "signup", "-worldniche-intro-previews-fixture", "ready",
+        app.launchArguments = ["-worldniche-social-fixture", "signup",
                                "-worldniche-intro-fixture", "fresh"]
         app.launch()
         XCTAssertTrue(app.buttons["introSkip"].waitForExistence(timeout: 10))

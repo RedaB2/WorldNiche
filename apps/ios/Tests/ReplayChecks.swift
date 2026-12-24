@@ -1,0 +1,250 @@
+import Foundation
+
+nonisolated(unsafe) private var checks = 0
+private func check(_ condition: @autoclosure () -> Bool, _ message: String, line: Int = #line) {
+    checks += 1
+    if !condition() { fatalError("\(message) (line \(line))") }
+}
+
+private func day(_ value: String) -> Date { try! Date(value + "T12:00:00Z", strategy: .iso8601) }
+
+@main struct ReplayChecks {
+    static let world: ReplayWorld = {
+        let url = Bundle.main.url(forResource: "GlobeCountries", withExtension: "geojson")!
+        let centers = Dictionary(uniqueKeysWithValues: CountryRepository.countries.map { ($0.id, (latitude: $0.latitude, longitude: $0.longitude)) })
+        return try! ReplayWorld(geography: Data(contentsOf: url), centers: centers)
+    }()
+
+    static func trips(_ count: Int, countries: Int = 195, seed: Int = 37) -> [ReplayTrip] {
+        (0..<count).map { index in
+            ReplayTrip(country: CountryRepository.countries[(index * seed) % countries].id,
+                       year: index % 11 == 5 ? nil : 1960 + index * 66 / max(count, 1), month: 1 + index % 12, day: 1 + index % 28)
+        }
+    }
+
+    @MainActor static func main() async {
+        geography()
+        lengths()
+        motion()
+        featured()
+        finding()
+        await journal()
+        print("Replay checks passed (\(checks))")
+    }
+
+    static func geography() {
+        let points = world.lands.flatMap(\.rings).reduce(0) { $0 + $1.points.count }
+        check((10_000...30_000).contains(points), "The outlines stay light enough to draw every frame")
+        check(world.places.count == 195, "Every country has a place")
+        let drawn = Set(world.lands.filter { !$0.rings.isEmpty }.map(\.country))
+        for country in CountryRepository.countries {
+            check(drawn.contains(country.id), "\(country.id) can light up")
+            check(world.places[country.id]!.extent > 0, "\(country.id) has a size")
+        }
+        for ring in world.lands.flatMap(\.rings) {
+            check(ring.points.count == ring.drawn.count && ring.points.allSatisfy { $0.x.isFinite && $0.y.isFinite && $0.z.isFinite }, "Rings are complete")
+        }
+    }
+
+    static func lengths() {
+        check(ReplayStory([], cut: .full, places: world.places) == nil, "Nothing to replay without trips")
+        check(ReplayStory([ReplayTrip(country: "XX")], cut: .share, places: world.places) == nil, "An unknown country is not a story")
+        for count in [1, 2, 3, 4, 5, 8, 9, 10, 11, 25, 60, 200, 1000, 3000] {
+            for countries in [1, 2, 7, 195] {
+                let list = trips(count, countries: countries)
+                let full = ReplayStory(list, cut: .full, places: world.places)!, share = ReplayStory(list, cut: .share, places: world.places)!
+                check(full.duration <= 31, "\(count) trips fit in the app’s length")
+                check(share.duration <= 15.0001, "\(count) trips fit in the video")
+                if count >= 4, countries > 7 { check(share.duration > 13, "A longer history still fills the video") }
+                for story in [full, share] {
+                    check(story.trips.count == count && story.tripsReached(at: story.duration) == count, "No trip is lost")
+                    check(story.stops.count == min(count, story.cut.closeUps), "Every close-up is used")
+                    check(story.stops.first!.index == 0 && story.stops.last!.index == count - 1, "The first and latest trips have close-ups")
+                    check(story.countries == Set(list.map(\.country)).count, "Each country is counted once")
+                    check(Set(story.stamps.map(\.country)).count == story.countries, "One stamp per country")
+                    check(zip(story.stops, story.stops.dropFirst()).allSatisfy { $0.leaves == $1.departs && $0.index < $1.index }, "Close-ups follow each other")
+                    check(story.stops.allSatisfy { $0.arrives - $0.departs > 0.3 && $0.leaves - $0.arrives > 0.75 }, "Nothing flashes past")
+                    check((0..<count).allSatisfy { story.reached($0) <= story.finale }, "Everything is reached before the end")
+                    check((1...100).contains(story.worldShare), "The share of the world is a percentage")
+                }
+            }
+        }
+        let everywhere = CountryRepository.countries.map { ReplayTrip(country: $0.id, year: 2020) }
+        check(ReplayStory(everywhere, cut: .share, places: world.places)!.worldShare == 100, "Everywhere is 100 percent")
+        check(ReplayStory(everywhere, cut: .share, places: world.places)!.singleYear == 2020, "One year is recognized")
+        let undated = ReplayStory([ReplayTrip(country: "FR"), ReplayTrip(country: "JP")], cut: .full, places: world.places)!
+        check(undated.years.isEmpty && undated.singleYear == nil && undated.year(at: 5) == nil, "Undated trips never invent a year")
+    }
+
+    static func motion() {
+        for list in [trips(1), trips(9), trips(400), trips(30, countries: 1), [ReplayTrip(country: "FJ", year: 2020), ReplayTrip(country: "WS", year: 2021), ReplayTrip(country: "NZ", year: 2022)]] {
+            for cut in [ReplayStory.Cut.full, .share] {
+                let story = ReplayStory(list, cut: cut, places: world.places, startLongitude: -735)!
+                var last = story.camera(at: 0), year = 0, reached = 0
+                for frame in 1...Int(story.duration * 60) {
+                    let time = Double(frame) / 60, camera = story.camera(at: time)
+                    check([camera.latitude, camera.longitude, camera.radius].allSatisfy(\.isFinite), "The camera stays on the globe")
+                    check((100...460).contains(camera.radius) && (-90...90).contains(camera.latitude), "The globe stays in frame")
+                    check(abs(camera.longitude - last.longitude) < 14 && abs(camera.latitude - last.latitude) < 5
+                          && abs(log(camera.radius / last.radius)) < 0.12, "The camera never jumps, \(time) of \(story.duration)")
+                    let count = story.tripsReached(at: time), now = story.year(at: time) ?? year
+                    check(count >= reached && now >= year, "Time only runs forward")
+                    last = camera; year = now; reached = count
+                }
+                // Tapping always gets to the end, and back to the start.
+                var time = 0.0, taps = 0
+                while time < story.finale { time = story.jump(from: time, forward: true); taps += 1; check(taps < 12, "Skipping ends") }
+                while time > story.stops[0].departs { time = story.jump(from: time, forward: false); taps += 1; check(taps < 30, "Going back ends") }
+            }
+        }
+        let pacific = ReplayStory([ReplayTrip(country: "FJ", year: 2020), ReplayTrip(country: "WS", year: 2021)], cut: .full, places: world.places)!
+        check(pacific.stops[1].angle < 20, "Flights cross the date line the short way")
+    }
+
+    static func featured() {
+        // A resident of one country with a few places in between.
+        var list = (0..<60).map { ReplayTrip(country: "FR", year: 2000 + $0 / 3, month: 1 + $0 % 12) }
+        for (index, code) in ["JP", "PE", "KE"].enumerated() { list.append(ReplayTrip(country: code, year: 2004 + index * 5, month: 6, day: 2)) }
+        let story = ReplayStory(list, cut: .full, places: world.places)!
+        check(Set(["JP", "PE", "KE"]).isSubset(of: story.stops.map(\.trip.country)), "New countries come before repeats")
+        check(story.stops.last!.visit > 1, "A return knows its number")
+        let home = ReplayStory([ReplayTrip(country: "CA", isHome: true), ReplayTrip(country: "MX", year: 2020)], cut: .full, places: world.places)!
+        check(home.tripCount == 1 && home.countries == 2 && home.stops[0].trip.isHome, "Home opens the story without counting as a trip")
+    }
+
+    static func report(_ photos: [(String, String)], total: Int? = nil) -> PhotoCountryReport {
+        let samples = photos.map { PhotoCountryScan.Sample(country: $0.0, creationDate: day($0.1)) }
+        let count = total ?? samples.count
+        return try! PhotoCountryScan.collect(total: count, excluding: [], permission: .full, now: day("2026-12-01"), gap: 90, access: { .full }, progress: { _, _ in }) {
+            samples.indices.contains($0) ? samples[$0] : PhotoCountryScan.Sample(country: samples[0].country, creationDate: samples[0].creationDate)
+        }
+    }
+
+    static func finding() {
+        let now = day("2026-12-01"), calendar = Calendar(identifier: .gregorian)
+        let life = (0..<120).map { index -> (String, String) in
+            ("CA", calendar.date(byAdding: .day, value: index * 10, to: day("2023-01-01"))!.formatted(.iso8601.year().month().day()))
+        }
+        let away = [("JP", "2024-04-05"), ("JP", "2024-04-07"), ("JP", "2024-04-09"), ("PT", "2025-08-03"), ("PT", "2025-08-08")]
+        let found = ReplayTrips.find(in: report(life + away), now: now)
+        check(found.trips.map(\.country) == ["JP", "PT"], "Living somewhere is not a trip")
+        check(found.home?.country == "CA" && found.home?.year == nil, "Home is offered without a date")
+        check(ReplayTrips.find(in: report(away), now: now).home == nil, "A holiday is never home")
+        check(ReplayTrips.find(in: report([]), now: now) == ReplayTrips(), "An empty library is empty")
+        let layover = ReplayTrips.find(in: report(life + away + [("QA", "2024-04-04")], total: 700), now: now)
+        check(layover.stopovers.map(\.country) == ["QA"] && !layover.trips.contains { $0.country == "QA" }, "A single airport photo is only suggested")
+        // Whatever is shown must be possible to save in one batch.
+        for list in [found, layover] {
+            let all = list.trips + list.stopovers + [list.home].compactMap { $0 }
+            for (index, trip) in all.enumerated() {
+                check(trip.visit.isValid(asOf: now), "Every trip can be saved")
+                check(!all[..<index].contains { $0.country == trip.country && PhotoVisitWindow.mayOverlap($0.visit.photoWindow, trip.visit.photoWindow) }, "No trip is a duplicate")
+            }
+        }
+        let undated = PhotoCountryReport(hints: [.init(country: "MA", count: 3, dates: [])], total: 3, located: 3)
+        check(ReplayTrips.find(in: undated, now: now).trips.first?.dateLabel == "Sometime", "Photos without dates still count once")
+    }
+
+    /// The moments before and after an account exists.
+    @MainActor static func journal() async {
+        func device() -> UserDefaults {
+            let name = "replay-checks-\(UUID().uuidString)"
+            return UserDefaults(suiteName: name)!
+        }
+        let owner = UUID(), found = [ReplayTrip(country: "JP", year: 2024, month: 4, day: 9), ReplayTrip(country: "PT", year: 2025, month: 8, day: 8),
+                                      ReplayTrip(country: "JP", year: 2025, month: 11, day: 2)]
+        func synced(_ defaults: UserDefaults, _ owner: UUID, _ rows: [TravelVisit] = []) async -> TravelStore {
+            let store = TravelStore(defaults: defaults)
+            let transport = Server(owner: owner, rows: rows)
+            store.activate(owner, transport: transport)
+            await store.synchronize()
+            check(store.canAddSelectedCountries, "The first sync finishes")
+            return store
+        }
+
+        var defaults = device()
+        var replay = FirstReplay(defaults: defaults)
+        check(!replay.wasWelcomed && replay.trips.isEmpty, "A new device starts fresh")
+        replay.open(); replay.keep(found); replay.close()
+        check(replay.wasWelcomed && !replay.isOpen, "Leaving is remembered")
+        // Close the app before signing in.
+        replay = FirstReplay(defaults: defaults)
+        check(replay.trips == found && replay.wasWelcomed, "Trips survive a relaunch")
+        let waiting = TravelStore(defaults: defaults)
+        waiting.activate(owner)
+        replay.claim(for: owner, in: waiting)
+        check(waiting.visits.isEmpty && replay.trips == found, "Nothing is added before the account is checked")
+        let fresh = await synced(defaults, owner)
+        replay.claim(for: owner, in: fresh)
+        check(fresh.visits.count == 3 && replay.packed(for: owner) == 3, "A new Journal gets every trip at once")
+        check(fresh.visits.allSatisfy { $0.memory.isEmpty && $0.city.isEmpty && $0.rating == nil }, "Only a country and date are saved")
+        replay.claim(for: owner, in: fresh)
+        check(fresh.visits.count == 3 && replay.trips.isEmpty, "Claiming twice adds nothing")
+        check(FirstReplay(defaults: defaults).trips.isEmpty, "The device copy is gone")
+
+        // Reinstall, watch again, then sign in to the account that has them.
+        defaults = device()
+        replay = FirstReplay(defaults: defaults)
+        replay.keep(found + [ReplayTrip(country: "PE", year: 2019, month: 7, day: 1)])
+        let returning = await synced(defaults, owner, found.map(\.visit))
+        replay.claim(for: owner, in: returning)
+        check(returning.visits.count == 3 && replay.packed(for: owner) == nil, "An existing Journal is left alone")
+        check(replay.offer(for: owner).map(\.country) == ["PE"], "Only the missing trip is offered")
+        check(replay.offer(for: UUID()).isEmpty, "Another account never sees the offer")
+        check(replay.accept(replay.offer(for: owner), in: returning) && returning.visits.count == 4, "Accepting adds it")
+        let stranger = await synced(device(), UUID())
+        check(!replay.accept(found, in: stranger), "An offer can’t be used by another account")
+
+        // Someone who deleted all their visits doesn't get them back unasked.
+        defaults = device()
+        replay = FirstReplay(defaults: defaults)
+        replay.keep([found[0]])
+        let emptied = await synced(defaults, owner)
+        let visit = TravelVisit(countryId: "BR", year: 2020)
+        check(emptied.save(visit) && emptied.delete(visit) && emptied.visits.isEmpty && emptied.hasHistory, "A deleted visit is still history")
+        replay.claim(for: owner, in: emptied)
+        check(emptied.visits.isEmpty && replay.offer(for: owner).count == 1, "They are asked first")
+
+        // Decline at the gate, erase, expire, and damaged files.
+        defaults = device()
+        replay = FirstReplay(defaults: defaults)
+        replay.keep(found); replay.keepsTrips = false
+        let declined = await synced(defaults, owner)
+        replay.claim(for: owner, in: declined)
+        check(declined.visits.isEmpty && replay.trips.isEmpty && replay.offer(for: owner).isEmpty, "Declining is final")
+        replay.keep(found); replay.erase()
+        check(FirstReplay(defaults: defaults).trips.isEmpty, "Deleting an account clears the device copy")
+        replay.keep(found, now: .now.addingTimeInterval(-8 * 86400))
+        check(FirstReplay(defaults: defaults).trips.isEmpty, "A copy lasts a week")
+        replay.keep(found, now: .now.addingTimeInterval(86400))
+        check(FirstReplay(defaults: defaults).trips.isEmpty, "A copy from the future is not trusted")
+        replay.keep(found)
+        let file = TravelStore.directory(for: defaults).appending(path: "first-replay.json")
+        let text = try! String(contentsOf: file, encoding: .utf8)
+        check(!text.contains("latitude") && !text.contains("photo"), "The copy has no coordinates or photos")
+        try! Data("broken".utf8).write(to: file)
+        check(FirstReplay(defaults: defaults).trips.isEmpty, "A damaged copy is ignored")
+
+        // A very large library still saves in one step.
+        defaults = device()
+        replay = FirstReplay(defaults: defaults)
+        let many = (0..<1200).map { ReplayTrip(country: CountryRepository.countries[$0 % 195].id, year: 2000 + $0 / 60, month: 1 + $0 / 5 % 12, day: 10) }
+        replay.keep(many)
+        let large = await synced(defaults, owner), start = Date.now
+        replay.claim(for: owner, in: large)
+        check(large.visits.count == 1200, "Every trip of a large library is saved")
+        check(Date.now.timeIntervalSince(start) < 3, "Saving them doesn’t freeze the app")
+    }
+}
+
+private actor Server: TravelSyncing {
+    let owner: UUID
+    let rows: [TravelVisit]
+    init(owner: UUID, rows: [TravelVisit]) { self.owner = owner; self.rows = rows }
+
+    func syncVisits(owner: UUID, since: Int64, changes: [VisitChange], ranking: CountryRanking?) async throws -> VisitPage {
+        guard changes.isEmpty else { throw URLError(.notConnectedToInternet) }
+        let saved = since > 0 ? [] : rows.enumerated().map { VisitChange(id: $1.id, revision: Int64($0 + 1), operation: UUID(), deleted: false, payload: $1) }
+        return VisitPage(owner: owner, rows: saved, receipts: [], more: false)
+    }
+}

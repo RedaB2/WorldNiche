@@ -18,6 +18,7 @@ final class SocialStore {
     }
     let introProgress: IntroProgress
     let guestImport: GuestImport
+    let firstReplay: FirstReplay
     private(set) var hasLoadedProfile = false
     private(set) var isBusy = false
     private(set) var isCheckingProfile = false
@@ -129,6 +130,7 @@ final class SocialStore {
          quizClock: @escaping () -> Date = Date.init, onLocalErase: @escaping () -> Void = {},
          appleCredentialIsAuthorized: @escaping @Sendable (String) async -> Bool? = { _ in nil }) {
         self.guestImport = GuestImport(defaults: defaults)
+        self.firstReplay = FirstReplay(defaults: defaults)
         self.introProgress = IntroProgress.appProgress(defaults: defaults)
         self.onLocalErase = onLocalErase
         self.travel = TravelStore(defaults: defaults, startSuspended: true)
@@ -784,7 +786,21 @@ final class SocialStore {
               let api, await api.currentUserID() == owner, travel.workspaceID == workspace,
               isSignedIn, !deletionPending else { return }
         await travel.synchronize()
+        // The first completed sync decides whether this Journal is new. Trips
+        // found before sign-in can only join it after that.
+        guard activeOwner == owner, travel.workspaceID == workspace else { return }
+        firstReplay.claim(for: owner, in: travel)
     }
+
+    /// Only someone who has never used this device sees the replay first. A
+    /// link, a notice or an earlier journal goes straight to the account gate.
+    var offersFirstReplay: Bool {
+        !firstReplay.wasWelcomed && !hasPendingInvitation && !deletionPending && errorMessage == nil
+            && !appleRevocationNeedsManualAction && !introProgress.hasSignedInBefore && !guestImport.hasLegacyData
+    }
+
+    /// Shared files live in one folder that is emptied with the account.
+    var replayVideoURL: URL { exportDirectory.appendingPathComponent("WorldNiche travels.mp4") }
 
     func synchronizeExploration() async {
         if let journalSyncTask {
@@ -1379,6 +1395,7 @@ final class SocialStore {
             defaults.removeObject(forKey: key)
         }
         introProgress.erase(for: erased)
+        firstReplay.erase()
         journal.erase(erased)
         for key in defaults.dictionaryRepresentation().keys where key.hasPrefix("worldniche.culture.history.")
             || key.hasPrefix("worldniche.culture.reading.") || key.hasPrefix("niche.pendingAppleAuthorizationName.") {

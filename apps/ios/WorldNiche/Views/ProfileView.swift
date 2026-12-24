@@ -4,7 +4,7 @@ import PhotosUI
 import SwiftUI
 import UIKit
 
-private let profileCheckDisclosure = "Allow WorldNiche to send your name and photo to OpenAI for safety checks before sharing with friends? This includes future edits. Change anytime in Settings."
+let profileCheckDisclosure = "Allow WorldNiche to send your name and photo to OpenAI for safety checks before sharing with friends? This includes future edits. Change anytime in Settings."
 
 extension View {
     func refreshSocialProfiles(enabled: Bool = true) -> some View {
@@ -989,6 +989,7 @@ struct ProfilePrivacyView: View {
                 DisclosureGroup("Photos") {
                     Text("Find visits in Photos checks dates and locations on this device. Choose selected photos or your library. Change access in iOS Settings.")
                     Text("The scan never opens, uploads or attaches images. Results aren’t saved. Only confirmed countries and optional visit dates become private visits.")
+                    Text("Your travel replay shows some of your pictures on this device. They’re never uploaded. A video leaves only when you share it.")
                     Text("To add a profile or Journal photo, use Apple’s picker. It shares only what you choose and needs no library access.")
                 }
                 DisclosureGroup("Post-visit reminders") {
@@ -1017,7 +1018,7 @@ struct ProfilePrivacyView: View {
     }
 }
 
-private struct ProfileStatusMessage: View {
+struct ProfileStatusMessage: View {
     let message: String
 
     var body: some View {

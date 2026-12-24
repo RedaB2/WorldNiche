@@ -51,7 +51,7 @@ class PlanTests(unittest.TestCase):
     def test_focused_views_select_related_swift_suites_and_build(self):
         for view, expected in [
             ("WorldGlobeView", {"globe"}),
-            ("IntroView", {"intro", "analytics"}),
+            ("Replay/FirstProfile", {"intro", "replay", "analytics", "avatars", "social"}),
             ("FriendInvitationView", {"social", "readings", "feeds"}),
             ("ProfileView", {"social", "avatars", "analytics"}),
             ("PassportView", {"travel", "reviews", "suggestions", "avatars", "photos", "photo_scan", "photo_countries"}),

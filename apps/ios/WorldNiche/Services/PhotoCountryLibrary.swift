@@ -26,7 +26,7 @@ nonisolated enum PhotoCountryLibrary {
     /// Fetch only PhotoKit's visible image records. Never request pixel data.
     @concurrent
     static func scan(
-        excluding: Set<String>, progress: @escaping @Sendable (Int, Int) -> Void
+        excluding: Set<String>, gap: Int = 30, progress: @escaping @Sendable (Int, Int) -> Void
     ) async throws -> PhotoCountryReport {
         try Task.checkCancellation()
         let permission = access
@@ -43,7 +43,7 @@ nonisolated enum PhotoCountryLibrary {
         options.wantsIncrementalChangeDetails = false
         let assets = PHAsset.fetchAssets(with: .image, options: options)
         return try PhotoCountryScan.collect(
-            total: assets.count, excluding: excluding, permission: permission,
+            total: assets.count, excluding: excluding, permission: permission, gap: gap,
             access: { access }, progress: progress
         ) { position in
             let asset = assets.object(at: position)

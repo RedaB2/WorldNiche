@@ -322,7 +322,7 @@ final class AccountGateUITests: XCTestCase {
 
     @MainActor private func assertLocked(_ app: XCUIApplication) {
         XCTAssertTrue(app.buttons["accountApple"].waitForExistence(timeout: 12))
-        let forbidden = ["introSkip", "introFindVisits", "introContinueExploring", "landingCountry",
+        let forbidden = ["introSkip", "journalPacked", "introContinueExploring", "landingCountry",
                          "openSaved", "profileSettings", "guestImport", "journalNote_MA", "editVisit_JP",
                          "passportVisits", "quizQuestion", "saveVisit", "profileName", "invitationError",
                          "signOut", "connectAppleIdentity", "clearLocalData", "deleteAccountAndData", "exportMyData"]

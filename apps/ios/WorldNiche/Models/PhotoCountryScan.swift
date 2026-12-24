@@ -56,10 +56,12 @@ nonisolated enum PhotoCountryScan {
     /// observed day is necessarily abroad. Use UTC only for the ordering
     /// and gaps. A burst counts once, irrespective of the photo count.
     private struct Timeline {
+        let gap: Int
         let days: [Int]
         let positions: [Int: Int]
 
-        init(_ observed: Set<Int>) {
+        init(_ observed: Set<Int>, gap: Int) {
+            self.gap = gap
             days = observed.sorted()
             positions = Dictionary(uniqueKeysWithValues: days.enumerated().map { ($1, $0) })
         }
@@ -76,7 +78,7 @@ nonisolated enum PhotoCountryScan {
                 return .abroad
             }
             // A gap alone is weak evidence. Flag both sides for review.
-            return end - start >= 30 ? .gap : nil
+            return end - start >= gap ? .gap : nil
         }
 
         func hints(for country: String, tally: Tally) throws -> [PhotoCountryHint] {
@@ -109,7 +111,7 @@ nonisolated enum PhotoCountryScan {
     }
 
     static func collect(
-        total: Int, excluding: Set<String>, permission: PhotoCountryAccess, now: Date = .now,
+        total: Int, excluding: Set<String>, permission: PhotoCountryAccess, now: Date = .now, gap: Int = 30,
         access: () -> PhotoCountryAccess, progress: (Int, Int) -> Void,
         sample: (Int) -> Sample?
     ) throws -> PhotoCountryReport {
@@ -156,7 +158,7 @@ nonisolated enum PhotoCountryScan {
             }
         }
         // Logged and excluded countries still provide evidence of travel.
-        let timeline = Timeline(observed)
+        let timeline = Timeline(observed, gap: gap)
         let ordered = tallies.filter { !excluding.contains($0.key) }.sorted {
             $0.value.count == $1.value.count ? $0.key < $1.key : $0.value.count > $1.value.count
         }

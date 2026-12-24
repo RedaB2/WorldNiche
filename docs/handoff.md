@@ -16,7 +16,7 @@ After logging a trip, try **Explore → Where next? → Allow**. Picks automatic
 
 Install over the existing app. If asked, use the same Apple Account. A validated session opens its own workspace. An earlier guest journal requires confirmation on the original device. The bookmark in Explore opens Saved, Notes and Explored. A reading is never counted as a visit.
 
-The 2.0 welcome runs once per account on each device after any guest import decision. It recognizes restored sessions, existing profiles and journal activity, including earlier 2.0 testers. New sign-ins without prior activity get the original intro. A quiz or invitation can interrupt either flow. Finishing or skipping saves the choice. Profile → Settings → Take the tour replays the standard guide.
+The 2.0 welcome runs once per account on each device after any guest import decision. It recognizes restored sessions, existing profiles and journal activity, including earlier 2.0 testers. New sign-ins without prior activity set up a profile, with the trips from their [travel replay](travel-replay.md) already in the Journal. A quiz or invitation can interrupt either flow. Finishing or skipping saves the choice. Profile → Settings → Take the tour replays the standard guide.
 
 For an in-place simulator check, start the tagged 1.1.1 Debug build with `-worldniche-social-fixture marketing` on a fresh simulator. Open Journal and check the Brazil note. Install 2.0 over it and launch with `-worldniche-social-fixture resume`, without intro flags. Both builds simulate the same account. Check the welcome shows ten saved countries, review reminders, take the tour and check Passport starts empty. Relaunch with the same arguments and open Explore’s bookmark to verify the note. Real Apple restoration still needs a consenting test account.
 
@@ -35,6 +35,7 @@ Production includes the invitation metadata RPC. The website uses Vercel runtime
 | Want to change | Edit |
 | --- | --- |
 | Globe, onboarding, country screens, profile, journal | `apps/ios/WorldNiche/` |
+| Travel replay and first launch | `apps/ios/WorldNiche/Views/Replay/`, [guide](travel-replay.md) |
 | Bundled country histories, population figures, initial facts and chart mappings | `apps/ios/WorldNiche/Resources/` |
 | Published fact catalog for installed apps | `apps/web/content/v1/historical-facts.json` |
 | Landing page, demos, friends animation, public policies | `apps/web/landing-site/` |

@@ -42,6 +42,8 @@ struct WorldNicheApp: App {
         !social.resolvingSession && social.activeOwner == nil && !(social.isSignedIn && social.deletionPending)
     }
 
+    private var showReplay: Bool { showWelcome && social.firstReplay.isOpen && !social.hasPendingInvitation }
+
     @ViewBuilder private var sessionContent: some View {
         if !social.resolvingSession, let owner = social.activeOwner {
             if social.guestImport.shouldOffer(to: owner) {
@@ -65,12 +67,18 @@ struct WorldNicheApp: App {
                     .allowsHitTesting(!launching)
                     .accessibilityHidden(launching)
                 if launching || showWelcome {
-                    WorldOpening(launching: launching, showWelcome: showWelcome) {
+                    WorldOpening(launching: launching, showWelcome: showWelcome && !showReplay) {
                         let fade = Animation.easeOut(duration: reduceMotion ? 0.15 : 0.28)
-                        withAnimation(showWelcome ? nil : fade) { launching = false }
+                        let replays = showWelcome && social.offersFirstReplay
+                        withAnimation(showWelcome && !replays ? nil : fade) {
+                            if replays { social.firstReplay.open() }
+                            launching = false
+                        }
                     }
+                    .accessibilityHidden(showReplay)
                     .transition(.opacity)
                 }
+                if showReplay && !launching { ReplayWelcome().transition(.opacity) }
             }
                 .environment(journal)
                 .environment(social)
@@ -93,6 +101,7 @@ struct WorldNicheApp: App {
                     }
                 }
                 .onChange(of: social.activeOwner) { previous, current in
+                    if current != nil { social.firstReplay.close() }
                     if previous != nil && previous != current {
                         sharedPassport = nil
                         pendingPassport = nil

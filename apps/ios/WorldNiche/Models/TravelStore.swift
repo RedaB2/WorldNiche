@@ -215,6 +215,8 @@ final class TravelStore {
     // nil means the account has never completed a pull. Once complete, the
     // last full local history remains usable offline until a partial restore.
     var canAddSelectedCountries: Bool { isAvailable && (owner == nil || log.moreToPull == false) }
+    /// True once this workspace has held anything, including visits since deleted.
+    var hasHistory: Bool { !log.records.isEmpty || !log.drafts.isEmpty || log.importedGuestVisits == true }
     var conflicts: [TravelVisit] { log.drafts.values.sorted(by: TravelVisit.newestFirst) }
     var suggestionSettings: Data? { log.suggestionSettings }
     var whereNextAccount: WhereNextAccount? { log.whereNextAccount }

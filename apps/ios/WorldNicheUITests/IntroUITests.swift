@@ -8,8 +8,7 @@ final class IntroUITests: XCTestCase {
     @MainActor
     func testSkipIntroAfterSignInStaysDismissed() {
         let app = launchIntro()
-        XCTAssertTrue(app.staticTexts["introTitle0"].waitForExistence(timeout: 8))
-        XCTAssertTrue(app.buttons["introSkip"].isHittable)
+        XCTAssertTrue(app.buttons["introSkip"].wait(for: \.isHittable, toEqual: true, timeout: 8))
         app.buttons["introSkip"].tap()
         assertDiscovery(app)
         app.terminate()
@@ -20,53 +19,56 @@ final class IntroUITests: XCTestCase {
     }
 
     @MainActor
-    func testIntroExplainsDiscoveryWithoutRequiringAProfile() {
+    func testFirstProfileWithoutTripsOffersTheTour() {
         let app = launchIntro()
-        XCTAssertTrue(app.buttons["introContinue"].waitForExistence(timeout: 8))
-        app.buttons["introContinue"].tap()
-        XCTAssertTrue(app.staticTexts["introTitle1"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.buttons["introSkip"].isHittable)
+        nameProfile("Mira Sun", in: app)
+        // Without two countries there is nothing to choose from.
+        XCTAssertFalse(app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'favorite_'")).firstMatch.exists)
+        XCTAssertTrue(app.staticTexts["signupProfileConsent"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["signupProfileConsent"].label.contains("OpenAI"))
         app.buttons["introBack"].tap()
-        XCTAssertTrue(app.staticTexts["introTitle0"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.textFields["profileNameField"].waitForExistence(timeout: 5))
+        XCTAssertEqual(app.textFields["profileNameField"].value as? String, "Mira Sun")
         app.buttons["introContinue"].tap()
-        app.buttons["introContinue"].tap()
-        XCTAssertTrue(app.staticTexts["introTitle2"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.buttons["introAccountEntry"].isHittable)
-        XCTAssertTrue(app.buttons["introContinueExploring"].isHittable)
+        app.buttons["completeProfileWithoutChecks"].tap()
+        XCTAssertTrue(app.descendants(matching: .any)["profileReady"].firstMatch.waitForExistence(timeout: 10))
+        // There is no replay to share without a trip.
+        XCTAssertFalse(app.buttons["introShareReplay"].exists)
+        XCTAssertTrue(app.buttons["introExplore"].isHittable)
         app.buttons["introContinueExploring"].tap()
         XCTAssertTrue(app.buttons["tourSkip"].waitForExistence(timeout: 8))
         app.buttons["tourSkip"].tap()
         assertDiscovery(app)
+        app.buttons["Profile"].firstMatch.tap()
+        XCTAssertTrue(app.staticTexts["profileName"].waitForExistence(timeout: 8))
+        XCTAssertEqual(app.staticTexts["profileName"].label, "Mira Sun")
     }
 
     @MainActor
-    func testIntroOpensOptionalProfileWithoutReauthentication() {
+    func testInterruptedFirstProfileResumesWithoutReauthentication() {
         let app = launchIntro()
-        XCTAssertTrue(app.buttons["introContinue"].waitForExistence(timeout: 8))
-        app.buttons["introContinue"].tap()
-        app.buttons["introContinue"].tap()
-        XCTAssertTrue(app.buttons["introAccountEntry"].waitForExistence(timeout: 5))
-        XCTAssertEqual(app.buttons["introAccountEntry"].label, "Set up profile")
-        app.buttons["introAccountEntry"].tap()
-        XCTAssertTrue(app.textFields["profileNameField"].waitForExistence(timeout: 8))
+        nameProfile("Mira", in: app)
+        app.terminate()
+        app.launchArguments = ["-worldniche-social-fixture", "resume", "-worldniche-intro-fixture", "resume"]
+        app.launch()
+        XCTAssertTrue(app.textFields["profileNameField"].waitForExistence(timeout: 12))
         XCTAssertFalse(app.buttons["accountApple"].exists)
-        XCTAssertFalse(app.buttons["introSkip"].exists)
-        discoveryDestination(app).tap()
+        app.buttons["introSkip"].tap()
         assertDiscovery(app)
     }
 
     @MainActor
     func testIntroLargeTextKeepsSkipAndExploreReachable() {
         let app = launchIntro(extra: ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXL"])
-        XCTAssertTrue(app.buttons["introSkip"].waitForExistence(timeout: 8))
-        XCTAssertTrue(app.buttons["introSkip"].isHittable)
-        app.buttons["introContinue"].tap()
-        app.buttons["introContinue"].tap()
-        XCTAssertTrue(app.buttons["introContinueExploring"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["introSkip"].wait(for: \.isHittable, toEqual: true, timeout: 8))
+        nameProfile("Mira", in: app)
+        XCTAssertTrue(app.buttons["completeProfileSetup"].isHittable)
+        XCTAssertTrue(app.buttons["completeProfileWithoutChecks"].isHittable)
+        app.buttons["completeProfileSetup"].tap()
+        let explore = app.buttons["introExplore"]
+        XCTAssertTrue(explore.wait(for: \.isHittable, toEqual: true, timeout: 10))
         XCTAssertTrue(app.buttons["introContinueExploring"].isHittable)
-        app.buttons["introContinueExploring"].tap()
-        XCTAssertTrue(app.buttons["tourSkip"].waitForExistence(timeout: 8))
-        app.buttons["tourSkip"].tap()
+        explore.tap()
         assertDiscovery(app)
     }
 
@@ -192,7 +194,7 @@ final class IntroUITests: XCTestCase {
     func testWelcomeAndGuidedTour() {
         let app = XCUIApplication()
         app.launchArguments = ["-worldniche-social-fixture", "gate", "-worldniche-intro-fixture", "fresh",
-                               "-worldniche-reading-fixture", "ready", "-worldniche-intro-previews-fixture", "ready"]
+                               "-worldniche-reading-fixture", "ready"]
         app.launch()
         if ProcessInfo.processInfo.environment["WORLDNICHE_UI_TEST_DISPLAY_ID"] == "3" {
             XCTAssertGreaterThan(min(app.frame.width, app.frame.height), 600, "Use the unfolded Duo")
@@ -208,12 +210,12 @@ final class IntroUITests: XCTestCase {
         let apple = app.buttons.matching(NSPredicate(format: "identifier == 'accountApple' AND value == 'simulated'")).firstMatch
         XCTAssertTrue(apple.waitForExistence(timeout: 5))
         apple.tap()
-        let photos = app.buttons["introFindVisits"]
-        XCTAssertTrue(photos.waitForExistence(timeout: 12))
-        XCTAssertLessThan(photos.frame.midY, app.buttons["introContinue"].frame.midY)
-        XCTAssertTrue(photos.isHittable)
-        app.buttons["introContinue"].tap()
-        app.buttons["introContinue"].tap()
+        // This account already chose a name and automatic checks.
+        let ready = app.buttons["introContinue"]
+        XCTAssertTrue(ready.wait(for: \.isEnabled, toEqual: true, timeout: 12))
+        ready.tap()
+        app.buttons["completeProfileSetup"].tap()
+        XCTAssertTrue(app.buttons["introContinueExploring"].wait(for: \.isHittable, toEqual: true, timeout: 10))
         app.buttons["introContinueExploring"].tap()
         finishGuidedTour(app)
         assertDiscovery(app)
@@ -272,10 +274,22 @@ final class IntroUITests: XCTestCase {
     @MainActor
     private func launchIntro(extra: [String] = []) -> XCUIApplication {
         let app = XCUIApplication()
-        app.launchArguments = ["-worldniche-social-fixture", "signup", "-worldniche-intro-fixture", "fresh",
-                               "-worldniche-intro-previews-fixture", "ready"] + extra
+        app.launchArguments = ["-worldniche-social-fixture", "signup", "-worldniche-intro-fixture", "fresh"] + extra
         app.launch()
         return app
+    }
+
+    @MainActor
+    private func nameProfile(_ name: String, in app: XCUIApplication) {
+        let field = app.textFields["profileNameField"]
+        XCTAssertTrue(field.waitForExistence(timeout: 10))
+        XCTAssertFalse(app.buttons["introContinue"].isEnabled)
+        for _ in 0..<5 where !field.isHittable { app.scrollViews.firstMatch.swipeUp() }
+        field.tap()
+        field.typeText(name + "\n")
+        XCTAssertTrue(app.buttons["introContinue"].wait(for: \.isEnabled, toEqual: true, timeout: 5))
+        app.buttons["introContinue"].tap()
+        XCTAssertTrue(app.buttons["completeProfileSetup"].waitForExistence(timeout: 5))
     }
 
     @MainActor

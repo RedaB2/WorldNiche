@@ -44,7 +44,7 @@ Every live refresh verifies the key holder against the sole organization owner, 
 
 ## What a configured build sends
 
-Collection is off until an approved build is configured **and** the user opts in. On onboarding page one or in **Profile → Settings → Usage & diagnostics**, the person can review what is sent and change the switch. Declining leaves every other feature available. Profile moderation, reminder and friend-sharing choices give no analytics permission.
+Collection is off until an approved build is configured **and** the user opts in. While setting up a first profile or in **Profile → Settings → Usage & diagnostics**, the person can review what is sent and change the switch. Declining leaves every other feature available. Profile moderation, reminder and friend-sharing choices give no analytics permission.
 
 - The typed allowlist covers selected screens, actions and results. There is no generic tap logger. Events include UTC timing, a random pseudonym and session, signed-in status, app version and build, iOS version, device class, event order, schema and environment. The device model is reduced locally to phone, tablet or Duo.
 - No account identifiers, email, Apple IDs, journal contents, countries, search text, answers, media, invitation URLs, prompts, location, ad identifiers or screen recordings. Error reports contain fixed categories. Fatal reports also have sanitized machine stack and image data. See the [crash guide](analytics-crashes.md) for transient local reports, loss modes and purge behavior.

@@ -35,4 +35,4 @@ Session restoration runs alongside the globe. Restored accounts fade straight in
 
 Reduce Motion, VoiceOver, accessibility text sizes and pending invitations skip the sequence. The welcome screen uses example trips. Opening a Passport link while signed out queues it until sign-in. A sign-out clears both the presented Passport and the previous account’s pending links.
 
-After sign-in, a new user can find visits in Photos on the first page. Continue through the interactive country previews and friends introduction to take the tour. Skip goes straight to Explore. Each tip highlights a real control on the current tab. Profile → Settings → Take the tour replays the guide on demand. An incoming invitation or daily quiz notification takes priority.
+A new user sees the [travel replay](travel-replay.md) before this screen. After sign-in, their trips are in the Journal and they set up a profile. Later goes straight to Explore, and the last page offers the tour. Each tip highlights a real control on the current tab. Profile → Settings → Take the tour replays the guide on demand. An incoming invitation or daily quiz notification takes priority.

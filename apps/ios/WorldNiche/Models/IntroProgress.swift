@@ -15,6 +15,11 @@ struct IntroProgress {
     // decide which welcome to show, including on a shared device.
     private func key(_ owner: UUID) -> String { "niche.intro.v2.\(owner.uuidString)" }
 
+    /// Someone has signed in on this device since it was set up or restored.
+    var hasSignedInBefore: Bool {
+        defaults.dictionaryRepresentation().keys.contains { $0.hasPrefix("niche.intro.v2.") }
+    }
+
     func begin(for owner: UUID, restoredSession: Bool, hasProfile: Bool, hasJournal: Bool,
                interrupted: Bool) -> Presentation {
         guard !skipsPresentation else { return .finished }
