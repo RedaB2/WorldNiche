@@ -38,6 +38,11 @@ struct CountryPage: View {
     @State private var cover: UUID?
     @State private var insets = EdgeInsets()
     private var top: CGFloat { insets.top }
+    /// A closed Duo on its side keeps room at one edge only. Match it at the other so the page stays centered.
+    private var balance: EdgeInsets {
+        guard !isPane else { return EdgeInsets() }
+        return EdgeInsets(top: 0, leading: max(0, insets.trailing - insets.leading), bottom: 0, trailing: max(0, insets.leading - insets.trailing))
+    }
     /// Added while the picker covered the page. They land once it is gone.
     @State private var arriving: Set<UUID> = []
     @State private var arrivals = 0
@@ -51,8 +56,6 @@ struct CountryPage: View {
         ScrollView {
             VStack(spacing: 0) {
                 cover(photos, visits: visits)
-                    // On a closed Duo held sideways the photos still reach the edge of the sheet.
-                    .padding(.leading, isPane ? 0 : -insets.leading).padding(.trailing, isPane ? 0 : -insets.trailing)
                 VStack(spacing: 0) {
                     Text(country.name)
                         .scaledFont(size: 34, design: .serif).tracking(-0.8)
@@ -73,11 +76,12 @@ struct CountryPage: View {
                 }
                 .padding(.horizontal, isPane ? 32 : 24).padding(.top, 16).padding(.bottom, 36)
                 .frame(maxWidth: 620)
+                .padding(.horizontal, isPane ? 0 : max(insets.leading, insets.trailing))
             }
             .frame(maxWidth: .infinity)
         }
-        .scrollClipDisabled(!isPane)
-        .ignoresSafeArea(edges: .top)
+        // On a closed Duo held sideways the photos still reach both edges of the sheet.
+        .ignoresSafeArea(edges: isPane ? .top : [.top, .horizontal])
         .scrollIndicators(.hidden)
         .background(Palette.paper)
         .foregroundStyle(Palette.pine)
@@ -184,7 +188,7 @@ struct CountryPage: View {
         }
         .font(.system(size: 15, weight: .semibold))
         .buttonStyle(.glass).buttonBorderShape(.circle).controlSize(.large)
-        .padding(.horizontal, 14).padding(.top, 14)
+        .padding(.horizontal, 14).padding(.top, 14).padding(balance)
     }
 
     @ViewBuilder private var rating: some View {

@@ -14,6 +14,7 @@ struct TravelJournalView: View {
     @State private var selected: String?
     /// Whether the person opened this page. Beside the strings one always shows.
     @State private var opened = false
+    @State private var showsSheet = false
     /// Where an editor or album is open. Folding the phone waits for it, so nothing half written is lost.
     @State private var busy: Host?
     @State private var page: PresentationDetent = .fraction(0.65)
@@ -43,7 +44,10 @@ struct TravelJournalView: View {
                     strings(space, showsPage: showsPage)
                 }
                 // Opening or closing the phone moves the page between the two. Only the person closes it.
-                .sheet(isPresented: Binding { showsPage } set: { if !$0, !beside { opened = false } }) { sheet(space) }
+                .sheet(isPresented: $showsSheet) { sheet(space) }
+                .onChange(of: showsPage, initial: true) { showsSheet = showsPage }
+                // Unfolding also takes the sheet down, but by then the page belongs beside the strings.
+                .onChange(of: showsSheet) { if !showsSheet, showsPage { opened = false } }
                 .onChange(of: beside) { pin(beside) }
                 .onChange(of: space.detent) { if page != .large { page = space.detent } }
                 .onChange(of: showsPage ? space.sheet - bounds.safeAreaInsets.bottom : 0, initial: true) { _, covered in
