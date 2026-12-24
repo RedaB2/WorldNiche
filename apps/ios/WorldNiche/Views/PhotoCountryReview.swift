@@ -16,16 +16,8 @@ struct PhotoCountryReview: View {
     private var travel: TravelStore { social.travel }
     private var reviewing: Bool { session.stage == .review && !session.review.hints.isEmpty }
 
-    @State private var invitation: TravelStore.RankingInvitation?
-
     var body: some View {
-        Group {
-            if let invitation {
-                RankNewCountries(invitation) { finish() }
-            } else {
-                content
-            }
-        }
+        content
         .onChange(of: social.travel.workspaceID) { dismiss() }
         .onChange(of: social.deletionPending) { if social.deletionPending { dismiss() } }
     }
@@ -316,10 +308,8 @@ struct PhotoCountryReview: View {
         VStack(spacing: 6) {
             if let error = session.errorMessage { Text(error).foregroundStyle(.red).font(.footnote) }
             Button {
-                let additions = session.review.newCountries
                 guard !social.deletionPending, session.confirm(travel) else { return }
-                if let next = travel.beginRankingInvitation(for: additions) { invitation = next }
-                else { finish() }
+                finish()
             } label: {
                 Label(confirmationTitle, systemImage: "checkmark")
                     .font(.headline).foregroundStyle(session.review.chosen.isEmpty ? Palette.pine : .white)

@@ -58,7 +58,7 @@ struct ShareWithFriendsView: View {
                           let profile = social.profile, profile.id == owner, let api = social.api {
                     if sent {
                         ContentUnavailableView("Postcard shared", systemImage: "checkmark.circle",
-                            description: Text("Stop sharing in Journal → Postcards → Sent."))
+                            description: Text("Stop sharing in Profile → Postcards → Sent."))
                     } else {
                         editor(country: country, profile: profile, owner: owner, api: api)
                     }
@@ -67,7 +67,7 @@ struct ShareWithFriendsView: View {
             .background(Palette.paper)
             .navigationTitle("Share with a friend").navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) {
-                Button.haptic("Close") { dismiss() }.disabled(sending)
+                Button.haptic("Close") { dismiss() }.disabled(sending).accessibilityIdentifier("closeFriendShare")
             } }
             .interactiveDismissDisabled(sending)
             .onChange(of: social.travel.owner) { dismiss() }
@@ -99,7 +99,7 @@ struct ShareWithFriendsView: View {
                     .accessibilityAddTraits(friend.id == selected ? .isSelected : [])
                     .accessibilityIdentifier("chooseFriend-\(friend.id.uuidString)")
                 }
-                Text("Only this friend can open the card. Revoke access in Journal → Postcards → Sent.")
+                Text("Only this friend can open the card. Revoke access in Profile → Postcards → Sent.")
                     .font(.footnote).foregroundStyle(Palette.muted)
                 if let error { Text(error).font(.callout).foregroundStyle(.red) }
                 if !social.travel.isSynced(visit) {
@@ -188,7 +188,7 @@ private struct PostcardMailbox: View {
                         if visible.isEmpty {
                             ContentUnavailableView(sent ? "No shared postcards" : "Your inbox is empty",
                                 systemImage: "envelope.open",
-                                description: Text(sent ? "Choose Share on a Journal visit to send one." :
+                                description: Text(sent ? "Open a country in Journal and share a visit to send one." :
                                     "Cards from friends will appear here."))
                         } else {
                             LazyVGrid(columns: [GridItem(.adaptive(minimum: 310), spacing: 16, alignment: .top)], spacing: 16) {

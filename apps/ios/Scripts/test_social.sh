@@ -7,7 +7,8 @@ cp "$project_dir"/WorldNiche/Resources/{countries,daily-quiz,where-next-discover
 swiftc -swift-version 6 \
   "$project_dir/WorldNiche/Models/TravelVisit.swift" \
   "$project_dir/WorldNiche/Models/TravelSuggestions.swift" \
-  "$project_dir/WorldNiche/Models/ReviewModels.swift" \
+  "$project_dir/WorldNiche/Models/CountryRatings.swift" \
+  "$project_dir/WorldNiche/Models/JournalCountry.swift" \
   "$project_dir/WorldNiche/Models/TravelPhotoStore.swift" \
   "$project_dir/WorldNiche/Models/TravelStore.swift" \
   "$project_dir/WorldNiche/Models/TravelStyleCatalog.swift" \
@@ -25,6 +26,7 @@ swiftc -swift-version 6 \
   "$project_dir/WorldNiche/Models/Social/SocialModels.swift" \
   "$project_dir/WorldNiche/Services/Social/SocialAPI.swift" \
   "$project_dir/WorldNiche/Services/Social/SocialAPI+Passports.swift" \
+  "$project_dir/WorldNiche/Services/Social/SocialAPI+Ratings.swift" \
   "$project_dir/WorldNiche/Services/Social/AvatarPhotoFiles.swift" \
   "$project_dir/WorldNiche/Services/Social/SocialStore.swift" \
   "$project_dir/Tests/SocialChecks.swift" -o "$check_dir/social-checks"

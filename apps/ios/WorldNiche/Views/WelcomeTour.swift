@@ -19,7 +19,7 @@ enum TourStop: Int, CaseIterable {
         case .search: "Start anywhere"
         case .spin: "Let the globe choose"
         case .passport: "Collect your stamps"
-        case .journal: "Rank your trips"
+        case .journal: "Hang your favorites"
         case .profile: "Find your people"
         }
     }
@@ -27,9 +27,9 @@ enum TourStop: Int, CaseIterable {
     var upgradeDetail: String {
         switch self {
         case .search: "Discover and Atlas now live in Explore. Tap the bookmark for your saved countries, private notes and reading history."
-        case .spin: "Try Where next? for a trip idea. In Travel style, choose Personalize to use your visits and rankings."
+        case .spin: "Try Where next? for a trip idea. In Travel style, choose Personalize to use your visits and stars."
         case .passport: "Log a country you’ve visited or find trips in Photos. Reading about a country doesn’t give it a stamp."
-        case .journal: "Journal now shows your trips. Add a memory to a visit or open Rank countries to put your favorites first."
+        case .journal: "Your countries now hang by their stars. Tap a stamp to rate it, or hold it and move it to another string."
         case .profile: "Compare Passports with friends. Open Settings to change reminders or replay the tour."
         }
     }
@@ -37,9 +37,9 @@ enum TourStop: Int, CaseIterable {
     var detail: String {
         switch self {
         case .search: "Look up a country or capital to hear local music and explore its history."
-        case .spin: "Tap Where next? for a destination. Your travel style and rankings can shape future picks."
+        case .spin: "Tap Where next? for a destination. Your travel style and stars can shape future picks."
         case .passport: "Log a visit or look for trips in Photos. Each country gets a stamp on your map."
-        case .journal: "Open Rank countries to put your favorites first. Swipe left on a visit to remove it."
+        case .journal: "Tap a stamp to give it stars and add photos. Hold it to move it to another string."
         case .profile: "Add a friend to compare Passports. You can replay this tour in Settings."
         }
     }

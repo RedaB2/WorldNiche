@@ -31,7 +31,6 @@ struct CountryDetailView: View {
     @State private var musicRefreshID = 0
     @State private var showCompanion = false
     @State private var showVisit = false
-    @State private var showReviews = false
     @State private var showNote = false
     @State private var share = false
     @State private var refreshID = 0
@@ -129,14 +128,13 @@ struct CountryDetailView: View {
                 .padding(.horizontal, 24).padding(.bottom, 8)
             }
             .sheet(isPresented: $showVisit) { VisitEditor(country: country) }
-            .sheet(isPresented: $showReviews) { CountryReviewsView(country: country) }
             .sheet(isPresented: $showNote) { JournalNoteView(country: country) }
+            .task { await social.refreshCountryRatings() }
             .fullScreenCover(isPresented: $share) {
                 CountryShareStudio(country: country, fact: displayedFact)
             }
             .onChange(of: social.travel.workspaceID) {
                 showVisit = false
-                showReviews = false
                 showNote = false
                 showCompanion = false
                 dismiss()
@@ -307,6 +305,7 @@ struct CountryDetailView: View {
                     .foregroundStyle(Palette.clay).font(.footnote.weight(.semibold))
                     .accessibilityIdentifier("countryVisitCount")
             }
+            travelerStars
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 12) { actions(hasVisited: count > 0, hasNote: !note.isEmpty) }.fixedSize(horizontal: true, vertical: false)
                 VStack(alignment: .leading, spacing: 6) { actions(hasVisited: count > 0, hasNote: !note.isEmpty) }
@@ -314,13 +313,37 @@ struct CountryDetailView: View {
         }.font(.subheadline.weight(.medium))
     }
 
+    /// What travelers think, and what you thought if you have been.
+    @ViewBuilder private var travelerStars: some View {
+        let average = social.countryRatings[country.id]
+        let mine = social.travel.countries.first { $0.id == country.id }?.stars
+        if average != nil || mine != nil {
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 14) { stars(average, mine) }.fixedSize(horizontal: true, vertical: false)
+                VStack(alignment: .leading, spacing: 4) { stars(average, mine) }
+            }
+            .font(.footnote).foregroundStyle(Palette.muted)
+        }
+    }
+
+    @ViewBuilder private func stars(_ average: CountryRating?, _ mine: Int?) -> some View {
+        if let average { CountryAverage(rating: average) }
+        if let mine {
+            HStack(spacing: 5) {
+                Text("You").accessibilityHidden(true)
+                StarLevel(stars: mine, size: 11.5)
+            }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("You gave it \(CountryStars.spoken(mine))")
+            .accessibilityIdentifier("countryOwnStars")
+        }
+    }
+
     @ViewBuilder
     private func actions(hasVisited: Bool, hasNote: Bool) -> some View {
         Button.haptic(hasVisited ? "Log again" : "Log visit", systemImage: "plus") { showVisit = true }
             .buttonStyle(.borderedProminent).tint(Palette.forest).foregroundStyle(.white).buttonBorderShape(.capsule)
             .frame(minHeight: 44).accessibilityIdentifier("countryLogVisit")
-        Button.haptic("Reviews", systemImage: "star.bubble") { showReviews = true }
-            .frame(minHeight: 44).accessibilityIdentifier("countryReviews")
         Button.haptic(hasNote ? "Edit note" : "Note", systemImage: "square.and.pencil") { showNote = true }
             .frame(minHeight: 44).accessibilityIdentifier("countryNote")
     }

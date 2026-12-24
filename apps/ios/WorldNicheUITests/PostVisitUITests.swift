@@ -310,8 +310,6 @@ final class PostVisitUITests: XCTestCase {
         }
         Thread.sleep(forTimeInterval: 1)
         app.buttons["saveVisit"].tap()
-        XCTAssertTrue(app.buttons["skipNewRanking"].waitForExistence(timeout: 6))
-        app.buttons["skipNewRanking"].tap()
         if app.buttons["Done"].firstMatch.exists { app.buttons["Done"].firstMatch.tap() }
         if app.buttons["introSkip"].exists { app.buttons["introSkip"].tap() }
         app.buttons["Passport"].firstMatch.tap()

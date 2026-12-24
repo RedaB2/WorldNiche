@@ -84,7 +84,9 @@ PGUSER=wn_test python3 "$project_root/tests/automatic_check_race.py" --psql "$pg
   -f "$project_root/tests/connected_passports.sql" \
   -f "$project_root/supabase/migrations/20261214032533_where_next_spend_guards.sql" \
   -f "$project_root/supabase/migrations/20261217204600_profile_stamps.sql" \
-  -f "$project_root/tests/profile_stamps.sql"
+  -f "$project_root/tests/profile_stamps.sql" \
+  -f "$project_root/supabase/migrations/20261223230000_country_stars.sql" \
+  -f "$project_root/tests/country_stars.sql"
 PGUSER=wn_test python3 "$project_root/tests/travel_visit_race.py" --psql "$pg_bin/psql" --socket "$scratch"
 node "$project_root/tests/where_next_database.mjs" "$pg_bin/psql" "$scratch"
 PGUSER=wn_test python3 "$project_root/tests/invitation_race.py" --psql "$pg_bin/psql" --socket "$scratch" --connected

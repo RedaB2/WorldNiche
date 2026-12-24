@@ -5,13 +5,13 @@ struct PassportView: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     @State private var year: Int?
     @State private var selected: Country?
+    @State private var work = CountryPage.Work()
     @State private var log = false
     @State private var findingVisits = false
     @State private var preview = false
     @State private var map = false
     @State private var manageLinks = false
     @State private var removal: TravelStore.Removal?
-    @State private var ranking = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
@@ -46,24 +46,12 @@ struct PassportView: View {
             .foregroundStyle(Palette.pine).background(Palette.paper)
             .toolbar(.hidden, for: .navigationBar)
             .confirmVisitRemoval($removal)
-            .sheet(isPresented: $ranking) {
-                NavigationStack {
-                    VStack(spacing: 0) {
-                        TravelSyncNotice()
-                        CountryRankingView()
-                    }
-                    .frame(maxWidth: .infinity)
-                    .background(Palette.paper)
-                    .navigationTitle("Rank countries").navigationBarTitleDisplayMode(.inline)
-                    .toolbar { Button("Done") { ranking = false } }
-                }
-            }
             .sheet(isPresented: $log) { VisitEditor() }
             .fullScreenCover(isPresented: $findingVisits) {
                 PhotoCountryReview { year = nil; findingVisits = false }
             }
             .sheet(item: $selected) { country in
-                PassportCountryView(country: country, year: summary.year)
+                CountrySheet(country: country, work: work, year: summary.year)
             }
             .fullScreenCover(isPresented: $preview) {
                 PassportStudio(summary: summary)
@@ -76,6 +64,11 @@ struct PassportView: View {
                 if let year, !years.contains(year) { self.year = nil }
             }
         }
+    }
+
+    private func open(_ country: Country) {
+        work.clear()
+        selected = country
     }
 
     private func heading(_ summary: PassportSummary) -> some View {
@@ -179,13 +172,6 @@ struct PassportView: View {
         .accessibilityIdentifier("passportFindVisits")
     }
 
-    @ViewBuilder private var stampHeading: some View {
-        Text("Country stamps").scaledFont(size: 26, design: .serif)
-        Button("Rank countries", systemImage: "list.number") { ranking = true }
-            .font(.subheadline.weight(.medium)).buttonStyle(.bordered)
-            .accessibilityIdentifier("passportRanking")
-    }
-
     private func stamps(_ summary: PassportSummary) -> some View {
         VStack(alignment: .leading, spacing: 16) {
             if summary.stamps.isEmpty {
@@ -197,24 +183,21 @@ struct PassportView: View {
                     PostVisitOffer()
                 }.frame(maxWidth: .infinity).padding(.vertical, 16)
             } else {
-                ViewThatFits(in: .horizontal) {
-                    HStack { stampHeading }.fixedSize(horizontal: true, vertical: false)
-                    VStack(alignment: .leading) { stampHeading }
-                }
+                Text("Country stamps").scaledFont(size: 26, design: .serif).accessibilityAddTraits(.isHeader)
                 // Match the Studio’s country-code order for color and tilt, while keeping recent visits first.
                 let codes = summary.stamps.map(\.id).sorted()
                 let positions = Dictionary(uniqueKeysWithValues: zip(codes, codes.indices))
                 let minimum: CGFloat = typeSize.isAccessibilitySize ? 280 : 145
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: minimum), spacing: 14, alignment: .top)], spacing: 20) {
                     ForEach(summary.stamps) { stamp in
-                        Button { selected = stamp.country } label: {
+                        Button { open(stamp.country) } label: {
                             CountryStamp(stamp: stamp, index: positions[stamp.id] ?? 0)
                                 .id(stamp.visits.map(\.id))
                                 .transition(reduceMotion ? .opacity : .scale(scale: 0.75).combined(with: .opacity))
                         }
                         .buttonStyle(.plain).accessibilityIdentifier("stamp_\(stamp.id)")
                         .contextMenu {
-                            Button("View visits", systemImage: "book") { selected = stamp.country }
+                            Button("Open", systemImage: "book") { open(stamp.country) }
                             Button(role: .destructive) {
                                 removal = social.travel.removal(ofCountry: stamp.id, year: summary.year)
                             } label: {
@@ -321,6 +304,7 @@ private struct PassportMapDetail: View {
     @Environment(SocialStore.self) private var social
     @State var year: Int?
     @State private var focus: Country?
+    @State private var work = CountryPage.Work()
     var body: some View {
         let visits = social.travel.visits.filter { year == nil || $0.year == year }
         let summary = PassportSummary(visits, year: year)
@@ -333,7 +317,10 @@ private struct PassportMapDetail: View {
                     ForEach(summary.regions, id: \.self) { region in
                         Eyebrow(text: region)
                         ForEach(summary.stamps.filter { $0.country.travelRegion == region }) { stamp in
-                            Button { focus = stamp.country } label: {
+                            Button {
+                                work.clear()
+                                focus = stamp.country
+                            } label: {
                                 HStack {
                                     Text(stamp.country.flag)
                                     Text(stamp.country.name)
@@ -346,37 +333,24 @@ private struct PassportMapDetail: View {
                 }.padding(20)
             }.background(Palette.paper).navigationTitle(summary.period).navigationBarTitleDisplayMode(.inline)
                 .toolbar { Button("Done") { dismiss() } }
-                .sheet(item: $focus) { PassportCountryView(country: $0, year: year) }
+                .sheet(item: $focus) { CountrySheet(country: $0, work: work, year: year) }
                 .onChange(of: visits.isEmpty) { if visits.isEmpty { dismiss() } }
         }
     }
 }
 
-private struct PassportCountryView: View {
-    @Environment(SocialStore.self) private var social
+/// The same country page as in Journal.
+private struct CountrySheet: View {
     @Environment(\.dismiss) private var dismiss
     let country: Country
+    let work: CountryPage.Work
     // Keep the opened period fixed if deleting its last visit resets Passport to Lifetime.
     @State var year: Int?
-    @State private var logging = false
-    @State private var removal: TravelStore.Removal?
+
     var body: some View {
-        let visits = social.travel.visits.filter { $0.countryId == country.id && (year == nil || $0.year == year) }
-        NavigationStack {
-            List {
-                ForEach(visits) { visit in
-                    SwipeableVisit(visit: visit, group: visits, year: year, removal: $removal)
-                }
-                Button("Log another visit", systemImage: "plus") { logging = true }
-                    .buttonStyle(.bordered).listRowSeparator(.hidden).listRowBackground(Color.clear)
-            }
-            .listStyle(.insetGrouped).scrollContentBackground(.hidden)
-            .refreshable { await social.syncTravel() }
-            .confirmVisitRemoval($removal)
-            .onChange(of: visits.isEmpty) { if visits.isEmpty { dismiss() } }
-            .background(Palette.paper).navigationTitle(country.name).navigationBarTitleDisplayMode(.inline)
-                .toolbar { Button("Done") { dismiss() } }
-                .sheet(isPresented: $logging) { VisitEditor(country: country) }
-        }
+        CountryPage(country: country, year: year, work: work) { dismiss() }
+            .presentationDragIndicator(.visible)
+            .presentationCornerRadius(32)
+            .presentationBackground(Palette.paper)
     }
 }

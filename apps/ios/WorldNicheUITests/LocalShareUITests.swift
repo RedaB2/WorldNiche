@@ -76,6 +76,7 @@ final class LocalShareUITests: XCTestCase {
     @MainActor func testPostcardUsesOnlySelectedMemoryText() {
         let app = launch("travel")
         app.buttons["Journal"].firstMatch.tap()
+        Stamps.open("JP", in: app)
         app.buttons["visitShare_JP"].tap()
         app.buttons["makePostcard"].tap()
         let preview = app.images["postcardPreview"]
@@ -90,7 +91,10 @@ final class LocalShareUITests: XCTestCase {
         let memory = app.descendants(matching: .any)["journalSelection"].firstMatch
 
         func openPicker() {
-            app.buttons["chooseExcerpt"].tap()
+            // The button starts under the share bar on an unfolded phone.
+            let choose = app.buttons["chooseExcerpt"], bar = app.buttons["copyCard"]
+            for _ in 0..<4 where choose.frame.maxY > bar.frame.minY - 8 { app.swipeUp(velocity: .slow) }
+            choose.tap()
             XCTAssertTrue(add.waitForExistence(timeout: 6))
             XCTAssertFalse(add.isEnabled)
             XCTAssertFalse(selected.exists)

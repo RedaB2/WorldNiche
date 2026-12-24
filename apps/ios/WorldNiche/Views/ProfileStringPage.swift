@@ -150,33 +150,6 @@ struct ProfileStringPage<Portrait: View, Sections: View>: View {
 
 // MARK: - Motion
 
-/// A damped spring solved for any moment, so a dropped frame never changes the motion.
-struct DampedSpring: Equatable {
-    var stiffness: Double
-    var damping: Double
-    var value = 0.0
-    var velocity = 0.0
-    var start = Date.distantPast
-
-    func state(at date: Date) -> (value: Double, velocity: Double) {
-        let t = date.timeIntervalSince(start)
-        guard t > 0 else { return (value, 0) }
-        let decay = damping / 2
-        let rate = (stiffness - decay * decay).squareRoot()
-        let b = (velocity + decay * value) / rate
-        let fade = exp(-decay * t), c = cos(rate * t), s = sin(rate * t)
-        let x = fade * (value * c + b * s)
-        return (x, fade * ((b * rate - decay * value) * c - (value * rate + decay * b) * s))
-    }
-
-    mutating func push(_ change: Double, limit: Double, at date: Date) {
-        let now = state(at: date)
-        value = now.value
-        velocity = min(limit, max(-limit, now.velocity + change))
-        start = date
-    }
-}
-
 struct StringSwing: Equatable {
     private(set) var moving = false
     /// Vertical give of the string in points, then the angle of each stamp in degrees.
@@ -220,14 +193,8 @@ struct ProfileStringSpace: Equatable {
     let line: CGFloat
 
     init(_ bounds: GeometryProxy, stamps: Int, largeText: Bool) {
-        var fold: CGRect?
-        var bent = false
-        if #available(iOS 27.1, *) {
-            let region = bounds.reservedRegions(kind: .division, options: .includeInactive).first
-            fold = region?.frame
-            bent = region?.isActive == true
-        }
-        self.init(size: bounds.size, insets: bounds.safeAreaInsets, fold: fold, bent: bent,
+        let hinge = ScreenHinge(bounds)
+        self.init(size: bounds.size, insets: bounds.safeAreaInsets, fold: hinge.fold, bent: hinge.isBent,
                   stamps: stamps, largeText: largeText)
     }
 
@@ -437,9 +404,6 @@ private struct ProfileStringStage<Portrait: View>: View {
     @State private var lastTap = Date.distantPast
     @GestureState private var dragging = false
 
-    private static var twine: Color { Color(red: 0.95, green: 0.87, blue: 0.72) }
-    private static var trail: Color { Color(red: 0.73, green: 0.47, blue: 0.33) }
-
     private var swell: CGFloat { ramp(progress, 0, 0.13) }
     private var grow: CGFloat { ramp(progress, 0.13, 0.42) }
     private var isShelf: Bool { progress == 0 }
@@ -583,7 +547,7 @@ private struct ProfileStringStage<Portrait: View>: View {
         let width = 2 * min(1.3, space.unit)
         return ZStack {
             path.stroke(.black.opacity(0.3), style: StrokeStyle(lineWidth: width, lineCap: .round)).offset(y: 2.5).blur(radius: 1)
-            path.stroke(Self.trail.mix(with: Self.twine, by: grow), style: StrokeStyle(lineWidth: width, lineCap: .round))
+            path.stroke(Twine.trail.mix(with: Twine.light, by: grow), style: StrokeStyle(lineWidth: width, lineCap: .round))
         }
         .mask(alignment: .topLeading) {
             // The string ends where the photo does when it shares the screen with the page.
@@ -602,12 +566,7 @@ private struct ProfileStringStage<Portrait: View>: View {
     @ViewBuilder private func clips(_ pegs: [Peg]) -> some View {
         let unit = space.unit * (stamps.count == 1 ? 1.1 : 0.95)
         ForEach(pegs.indices, id: \.self) { i in
-            RoundedRectangle(cornerRadius: 2)
-                .fill(LinearGradient(colors: [Color(red: 0.86, green: 0.68, blue: 0.42), Color(red: 0.74, green: 0.54, blue: 0.28)],
-                                     startPoint: .leading, endPoint: .trailing))
-                .overlay { Rectangle().fill(Color(white: 0.55)).frame(height: 2) }
-                .frame(width: 8 * unit, height: 23 * unit)
-                .shadow(color: .black.opacity(0.3), radius: 1, y: 1)
+            StringPeg(width: 8 * unit, height: 23 * unit)
                 .rotationEffect(.degrees(pegs[i].angle * (stamps.isEmpty ? 0.6 : 1)), anchor: UnitPoint(x: 0.5, y: 0.25))
                 .position(x: pegs[i].point.x, y: pegs[i].point.y + 5.5 * unit)
         }
@@ -615,15 +574,7 @@ private struct ProfileStringStage<Portrait: View>: View {
         .allowsHitTesting(false)
         .accessibilityHidden(true)
         if stamps.isEmpty, pegs.count == 2 {
-            Text("First stop?")
-                .font(.custom("Baskerville", fixedSize: 17 * space.unit))
-                .foregroundStyle(Color(red: 0.48, green: 0.29, blue: 0.16))
-                .frame(width: 112 * space.unit, height: 46 * space.unit)
-                .background(Color(red: 0.95, green: 0.89, blue: 0.75), in: RoundedRectangle(cornerRadius: 5))
-                .overlay(alignment: .top) {
-                    Circle().fill(Color(red: 0.43, green: 0.35, blue: 0.23)).frame(width: 6, height: 6).padding(.top, 4)
-                }
-                .shadow(color: .black.opacity(0.25), radius: 4, y: 3)
+            FirstStopTag(unit: space.unit)
                 .rotationEffect(.degrees(pegs[0].angle * 0.5), anchor: UnitPoint(x: 0.5, y: -0.2))
                 .position(x: (pegs[0].point.x + pegs[1].point.x) / 2,
                           y: (pegs[0].point.y + pegs[1].point.y) / 2 + 36 * space.unit)

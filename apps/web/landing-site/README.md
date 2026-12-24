@@ -13,7 +13,8 @@ The screens and recordings come from the simulator build of `f4fe5aa` (PR #52). 
 | Assets under `assets/` | Source and use |
 | --- | --- |
 | `passport.webp`, `worldniche.jpg` | Passport replaces the Explore and quiz cover. The 1200 × 630 social card uses the same screen and coastal artwork. |
-| `log.webp`, `journal.webp`, `ranking.webp`, `postcard.webp` | Log visit, timeline, private ranking and photo postcard in the travel fixture. |
+| `log.webp`, `journal.webp`, `postcard.webp` | Log visit, timeline and photo postcard in the travel fixture. |
+| `ranking.webp` | Country stamps on the Journal strings in 2.0.1, from `-worldniche-journal-fixture travel` on an iPhone 18 Pro simulator. |
 | `discover.webp`, `country.webp` | Explore with Where next? and Morocco’s country guide. Source links are in the story and credits. |
 | `friends.webp` | Jun’s country stamps and totals from the passports fixture. No invitation is redeemed. |
 | `duo-passport.webp`, `duo-journal.webp`, `duo.webp` | Separate captures of the unfolded 2853 × 2007 inner display. |
