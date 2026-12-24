@@ -92,6 +92,7 @@ struct WorldNicheApp: App {
                 }
                 .onChange(of: scenePhase, initial: true) { previous, phase in
                     social.updateInvitationScene(phase == .active ? .active : phase == .background ? .background : .inactive)
+                    if phase == .active { social.firstReplay.expire() }
                     if phase != .inactive { Telemetry.shared.setForeground(phase == .active) }
                     if phase == .active && previous != phase {
                         Task {

@@ -19,6 +19,7 @@ final class SocialStore {
     let introProgress: IntroProgress
     let guestImport: GuestImport
     let firstReplay: FirstReplay
+    private var friendsLoaded = false
     private(set) var hasLoadedProfile = false
     private(set) var isBusy = false
     private(set) var isCheckingProfile = false
@@ -267,6 +268,8 @@ final class SocialStore {
             let remoteFriends = try await api.friends()
             guard generation == current, !Task.isCancelled, !deletionPending else { return }
             friends = remoteFriends
+            friendsLoaded = true
+            claimFirstReplay()
             profilePhotoRefreshID = UUID()
             lastVisibleProfileRefresh = Date()
             if !presentsInvitation { errorMessage = nil }
@@ -691,6 +694,7 @@ final class SocialStore {
                 return
             }
             startedWithApple = true
+            firstReplay.bind(to: userID)
             switchWorkspace(to: userID)
             current = generation
             isSignedIn = true
@@ -718,6 +722,8 @@ final class SocialStore {
             let remoteFriends = try await api.friends()
             guard generation == current, !Task.isCancelled, !deletionPending else { return }
             friends = remoteFriends
+            friendsLoaded = true
+            claimFirstReplay()
             await resumeInvitation(allowWhileBusy: true)
             await synchronizeExploration()
             await visitSync
@@ -786,10 +792,16 @@ final class SocialStore {
               let api, await api.currentUserID() == owner, travel.workspaceID == workspace,
               isSignedIn, !deletionPending else { return }
         await travel.synchronize()
-        // The first completed sync decides whether this Journal is new. Trips
-        // found before sign-in can only join it after that.
         guard activeOwner == owner, travel.workspaceID == workspace else { return }
-        firstReplay.claim(for: owner, in: travel)
+        claimFirstReplay()
+    }
+
+    /// Trips found before sign-in join a new Journal by themselves. That needs a
+    /// completed sync, which shows whether it is new, a settled decision about an
+    /// earlier guest journal, and nobody else who would see the countries.
+    func claimFirstReplay() {
+        guard let owner = activeOwner, friendsLoaded, !guestImport.shouldOffer(to: owner) else { return }
+        firstReplay.claim(for: owner, in: travel, asking: !friends.isEmpty || guestImport.canImport(for: owner))
     }
 
     /// Only someone who has never used this device sees the replay first. A
@@ -1301,6 +1313,7 @@ final class SocialStore {
         pendingProfileSetup = owner.map { defaults.bool(forKey: profileSetupKey($0)) } ?? false
         defaults.set(owner?.uuidString, forKey: "niche.localOwnerID")
         friends = []
+        friendsLoaded = false
         invitationURL = nil
         if let owner {
             let workspace = archivedWorkspace(owner)

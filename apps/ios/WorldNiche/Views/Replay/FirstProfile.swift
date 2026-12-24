@@ -129,9 +129,9 @@ struct FirstProfile: View {
     private func unpack() async {
         guard step == .packing else { return }
         name = social.suggestedProfileName
-        let expects = !social.firstReplay.trips.isEmpty && social.firstReplay.keepsTrips
+        let expects = owner.map(social.firstReplay.isWaiting) ?? false
         if expects || packed > 0 {
-            for _ in 0..<100 where countries.isEmpty {
+            for _ in 0..<100 where countries.isEmpty && owner.map({ social.firstReplay.offer(for: $0).isEmpty }) == true {
                 do { try await Task.sleep(for: .milliseconds(100)) } catch { return }
             }
         }
@@ -277,6 +277,8 @@ struct FirstProfile: View {
             defer { saving = false }
             await social.completeProfileSetup(name: trimmedName, sharing: nil, photoData: photoData, automaticChecks: checks)
             guard workspace == social.travel.workspaceID, social.hasLoadedProfile, !social.needsProfileSetup, social.errorMessage == nil else { return }
+            // Closing the app from here on doesn't start the setup over.
+            if let owner { social.introProgress.complete(for: owner) }
             if favorites.count == 2 {
                 stampsPending = await !social.saveProfileStamps(favorites.map(\.id))
                 // Stamps can be chosen again in Profile. Don't hold up the rest.

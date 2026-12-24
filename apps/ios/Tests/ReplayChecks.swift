@@ -29,6 +29,7 @@ private func day(_ value: String) -> Date { try! Date(value + "T12:00:00Z", stra
         featured()
         finding()
         await journal()
+        await recovery()
         print("Replay checks passed (\(checks))")
     }
 
@@ -126,12 +127,17 @@ private func day(_ value: String) -> Date { try! Date(value + "T12:00:00Z", stra
             ("CA", calendar.date(byAdding: .day, value: index * 10, to: day("2023-01-01"))!.formatted(.iso8601.year().month().day()))
         }
         let away = [("JP", "2024-04-05"), ("JP", "2024-04-07"), ("JP", "2024-04-09"), ("PT", "2025-08-03"), ("PT", "2025-08-08")]
-        let found = ReplayTrips.find(in: report(life + away), now: now)
+        let found = ReplayTrips.find(in: report(life + away), now: now, region: nil)
         check(found.trips.map(\.country) == ["JP", "PT"], "Living somewhere is not a trip")
         check(found.home?.country == "CA" && found.home?.year == nil, "Home is offered without a date")
-        check(ReplayTrips.find(in: report(away), now: now).home == nil, "A holiday is never home")
-        check(ReplayTrips.find(in: report([]), now: now) == ReplayTrips(), "An empty library is empty")
-        let layover = ReplayTrips.find(in: report(life + away + [("QA", "2024-04-04")], total: 700), now: now)
+        check(ReplayTrips.find(in: report(away), now: now, region: nil).home == nil, "A holiday is never home")
+        let atHome = report((1...6).map { ("CA", "2026-11-0\($0)") })
+        check(ReplayTrips.find(in: atHome, now: now, region: "CA").trips.isEmpty, "A new phone that never left home has no trips")
+        check(ReplayTrips.find(in: atHome, now: now, region: "US").trips.count == 1, "The same photos abroad are a trip")
+        let abroad = report([("CA", "2026-11-01"), ("PT", "2026-11-08"), ("PT", "2026-11-09")])
+        check(ReplayTrips.find(in: abroad, now: now, region: "CA").trips.count == 2, "The region alone never hides a place that is not the main one")
+        check(ReplayTrips.find(in: report([]), now: now, region: nil) == ReplayTrips(), "An empty library is empty")
+        let layover = ReplayTrips.find(in: report(life + away + [("QA", "2024-04-04")], total: 700), now: now, region: nil)
         check(layover.stopovers.map(\.country) == ["QA"] && !layover.trips.contains { $0.country == "QA" }, "A single airport photo is only suggested")
         // Whatever is shown must be possible to save in one batch.
         for list in [found, layover] {
@@ -142,7 +148,109 @@ private func day(_ value: String) -> Date { try! Date(value + "T12:00:00Z", stra
             }
         }
         let undated = PhotoCountryReport(hints: [.init(country: "MA", count: 3, dates: [])], total: 3, located: 3)
-        check(ReplayTrips.find(in: undated, now: now).trips.first?.dateLabel == "Sometime", "Photos without dates still count once")
+        check(ReplayTrips.find(in: undated, now: now, region: nil).trips.first?.dateLabel == "Sometime", "Photos without dates still count once")
+    }
+
+    @MainActor static func recovery() async {
+        let domain = "replay-recovery-\(UUID())"
+        let defaults = UserDefaults(suiteName: domain)!
+        defer { defaults.removePersistentDomain(forName: domain) }
+        let owner = UUID(), start = day("2026-10-01"), week = 7.0 * 86400
+        let trip = ReplayTrip(country: "JP", year: 2024, month: 4, day: 8)
+        let initial = FirstReplay(defaults: defaults)
+        initial.keep([trip], now: start)
+        let file = TravelStore.directory(for: defaults).appending(path: "first-replay.json")
+        let values = try? file.resourceValues(forKeys: [.isExcludedFromBackupKey])
+        check(values?.isExcludedFromBackup == true, "The draft stays out of backups")
+        check(FirstReplay(defaults: defaults, now: start + week - 1).trips == [trip], "The last second is usable")
+        check(FirstReplay(defaults: defaults, now: start + week).trips.isEmpty, "Expire at exactly seven days")
+        check(!FileManager.default.fileExists(atPath: file.path), "Opening an expired draft removes the file")
+
+        var failures = [String]()
+        func expect(_ condition: Bool, _ message: String) {
+            checks += 1
+            if !condition { failures.append(message) }
+        }
+        // Simulate a file system that temporarily refuses removal. Only the
+        // synthetic test directory is changed, never the app's real storage.
+        let directory = file.deletingLastPathComponent()
+        initial.keep([trip])
+        do {
+            let manager = FileManager.default
+            let mode = try manager.attributesOfItem(atPath: directory.path)[.posixPermissions] as! NSNumber
+            try manager.setAttributes([.posixPermissions: 0o500], ofItemAtPath: directory.path)
+            defer { try? manager.setAttributes([.posixPermissions: mode], ofItemAtPath: directory.path) }
+            initial.erase()
+        } catch { check(false, "The file protection fixture could not be prepared") }
+        expect(FirstReplay(defaults: defaults).trips.isEmpty, "A failed removal must not revive an erased draft")
+        initial.discard()
+
+        for count in [0, 1, 2, 195] {
+            let visits = CountryRepository.countries.prefix(count).map { TravelVisit(countryId: $0.id) }
+            let ids = PassportSummary(visits + visits).stamps.map(\.id)
+            check(ids.count == count && Set(ids).count == count, "Each visited country is eligible exactly once")
+        }
+
+        let partial = TravelStore(defaults: defaults)
+        let partialOwner = UUID()
+        partial.activate(partialOwner, transport: InterruptedPull())
+        await partial.synchronize()
+        check(partial.visits.count == 1 && !partial.canAddSelectedCountries, "A partial pull is not a complete history")
+        initial.keep([trip])
+        initial.bind(to: partialOwner); initial.claim(for: partialOwner, in: partial)
+        check(initial.isWaiting(for: partialOwner) && initial.offer(for: partialOwner).isEmpty, "Wait for the missing page")
+        partial.activate(partialOwner, transport: Server(owner: partialOwner, rows: []))
+        await partial.synchronize()
+        initial.bind(to: partialOwner); initial.claim(for: partialOwner, in: partial)
+        check(initial.offer(for: partialOwner) == [trip], "Offer missing trips once all pages arrive")
+        let store = TravelStore(defaults: defaults)
+        store.activate(owner, transport: Server(owner: owner, rows: []))
+        await store.synchronize()
+        let live = FirstReplay(defaults: defaults)
+        live.keep([trip], now: Date.now - week - 1)
+        live.bind(to: owner, now: Date.now - week - 1); check(live.isWaiting(for: owner), "It was current at sign-in"); live.claim(for: owner, in: store)
+        expect(store.visits.isEmpty, "An open app must not import a draft older than seven days")
+        store.suspend()
+
+        let existing = TravelStore(defaults: defaults)
+        let returning = UUID()
+        let arrival = TravelVisit(countryId: "JP", year: 2024, month: 4, day: 1)
+        existing.activate(returning, transport: Server(owner: returning, rows: [arrival]))
+        await existing.synchronize()
+        let stay = ReplayTrips.find(in: report([("JP", "2024-04-01"), ("JP", "2024-04-08")]), region: nil)
+        check(stay.trips.count == 1, "Two photo days belong to a single stay")
+        expect(FirstReplay.missing(from: existing, stay.trips).isEmpty,
+               "An existing arrival inside the photographed stay must not be offered as a second trip")
+
+        let pending = FirstReplay(defaults: defaults)
+        let missing = ReplayTrip(country: "PT", year: 2024)
+        pending.keep([missing])
+        pending.bind(to: returning); pending.claim(for: returning, in: existing)
+        check(pending.offer(for: returning) == [missing], "A missing country needs a decision")
+        let reopened = FirstReplay(defaults: defaults)
+        reopened.bind(to: returning); reopened.claim(for: returning, in: existing)
+        expect(reopened.offer(for: returning) == [missing], "A pending offer must survive a restart for its owner")
+        check(reopened.offer(for: owner).isEmpty, "Another account must not see the pending offer")
+
+        // Two isolated US photos can each have only month precision across time zones.
+        let samples = ["2024-05-12T06:30:00Z", "2024-05-21T06:30:00Z"].map {
+            PhotoCountryScan.Sample(country: "US", creationDate: try! Date($0, strategy: .iso8601))
+        }
+        let report = try! PhotoCountryScan.collect(total: 500, excluding: [], permission: .limited, gap: 90,
+            access: { .limited }, progress: { _, _ in }) { index in
+                index < samples.count ? samples[index] : .init(country: "JP", creationDate: day("2024-05-16"))
+            }
+        let found = ReplayTrips.find(in: report, region: nil)
+        let selected = found.trips + found.stopovers
+        let fresh = UUID()
+        existing.activate(fresh, transport: Server(owner: fresh, rows: []))
+        await existing.synchronize()
+        expect(existing.addSelectedCountries(selected.map(\.visit), for: fresh) == selected.count,
+               "Selecting every offered stopover must produce a savable batch (\(existing.errorMessage ?? "unknown"))")
+        if !failures.isEmpty {
+            print(failures.map { "FAIL: " + $0 }.joined(separator: "\n"))
+            exit(1)
+        }
     }
 
     /// The moments before and after an account exists.
@@ -172,13 +280,13 @@ private func day(_ value: String) -> Date { try! Date(value + "T12:00:00Z", stra
         check(replay.trips == found && replay.wasWelcomed, "Trips survive a relaunch")
         let waiting = TravelStore(defaults: defaults)
         waiting.activate(owner)
-        replay.claim(for: owner, in: waiting)
-        check(waiting.visits.isEmpty && replay.trips == found, "Nothing is added before the account is checked")
+        replay.bind(to: owner); replay.claim(for: owner, in: waiting)
+        check(waiting.visits.isEmpty && replay.isWaiting(for: owner), "Nothing is added before the account is checked")
         let fresh = await synced(defaults, owner)
-        replay.claim(for: owner, in: fresh)
+        replay.bind(to: owner); replay.claim(for: owner, in: fresh)
         check(fresh.visits.count == 3 && replay.packed(for: owner) == 3, "A new Journal gets every trip at once")
         check(fresh.visits.allSatisfy { $0.memory.isEmpty && $0.city.isEmpty && $0.rating == nil }, "Only a country and date are saved")
-        replay.claim(for: owner, in: fresh)
+        replay.bind(to: owner); replay.claim(for: owner, in: fresh)
         check(fresh.visits.count == 3 && replay.trips.isEmpty, "Claiming twice adds nothing")
         check(FirstReplay(defaults: defaults).trips.isEmpty, "The device copy is gone")
 
@@ -187,7 +295,7 @@ private func day(_ value: String) -> Date { try! Date(value + "T12:00:00Z", stra
         replay = FirstReplay(defaults: defaults)
         replay.keep(found + [ReplayTrip(country: "PE", year: 2019, month: 7, day: 1)])
         let returning = await synced(defaults, owner, found.map(\.visit))
-        replay.claim(for: owner, in: returning)
+        replay.bind(to: owner); replay.claim(for: owner, in: returning)
         check(returning.visits.count == 3 && replay.packed(for: owner) == nil, "An existing Journal is left alone")
         check(replay.offer(for: owner).map(\.country) == ["PE"], "Only the missing trip is offered")
         check(replay.offer(for: UUID()).isEmpty, "Another account never sees the offer")
@@ -202,7 +310,7 @@ private func day(_ value: String) -> Date { try! Date(value + "T12:00:00Z", stra
         let emptied = await synced(defaults, owner)
         let visit = TravelVisit(countryId: "BR", year: 2020)
         check(emptied.save(visit) && emptied.delete(visit) && emptied.visits.isEmpty && emptied.hasHistory, "A deleted visit is still history")
-        replay.claim(for: owner, in: emptied)
+        replay.bind(to: owner); replay.claim(for: owner, in: emptied)
         check(emptied.visits.isEmpty && replay.offer(for: owner).count == 1, "They are asked first")
 
         // Decline at the gate, erase, expire, and damaged files.
@@ -210,7 +318,7 @@ private func day(_ value: String) -> Date { try! Date(value + "T12:00:00Z", stra
         replay = FirstReplay(defaults: defaults)
         replay.keep(found); replay.keepsTrips = false
         let declined = await synced(defaults, owner)
-        replay.claim(for: owner, in: declined)
+        replay.bind(to: owner); replay.claim(for: owner, in: declined)
         check(declined.visits.isEmpty && replay.trips.isEmpty && replay.offer(for: owner).isEmpty, "Declining is final")
         replay.keep(found); replay.erase()
         check(FirstReplay(defaults: defaults).trips.isEmpty, "Deleting an account clears the device copy")
@@ -225,15 +333,46 @@ private func day(_ value: String) -> Date { try! Date(value + "T12:00:00Z", stra
         try! Data("broken".utf8).write(to: file)
         check(FirstReplay(defaults: defaults).trips.isEmpty, "A damaged copy is ignored")
 
+        // The list belongs to whoever signs in first, and a choice is remembered.
+        defaults = device()
+        replay = FirstReplay(defaults: defaults)
+        let other = UUID()
+        replay.keep(found); replay.bind(to: owner)
+        check(replay.trips.isEmpty && FirstReplay(defaults: defaults).isWaiting(for: owner), "Signing in claims the list right away")
+        replay = FirstReplay(defaults: defaults)
+        replay.bind(to: other)
+        check(!replay.isWaiting(for: other) && !FirstReplay(defaults: defaults).isWaiting(for: owner), "A second person deletes it")
+        replay.keep(found); replay.keepsTrips = false
+        check(!FirstReplay(defaults: defaults).keepsTrips, "Declining survives a relaunch")
+        replay.bind(to: owner)
+        check(!FirstReplay(defaults: defaults).isWaiting(for: owner), "A declined list is gone before any sync")
+        replay.keep([found[0], ReplayTrip(country: found[0].country, year: found[0].year, month: found[0].month)])
+        check(replay.trips.count == 1, "Two entries that may be the same trip never block the rest")
+        let watched = await synced(defaults, owner)
+        replay.bind(to: owner)
+        replay.claim(for: owner, in: watched, asking: true)
+        check(watched.visits.isEmpty && replay.offer(for: owner).count == 1, "Nothing is added unasked when friends can see it")
+        replay.decline()
+        check(!FirstReplay(defaults: defaults).isWaiting(for: owner), "Declining an offer deletes the list")
+
         // A very large library still saves in one step.
         defaults = device()
         replay = FirstReplay(defaults: defaults)
         let many = (0..<1200).map { ReplayTrip(country: CountryRepository.countries[$0 % 195].id, year: 2000 + $0 / 60, month: 1 + $0 / 5 % 12, day: 10) }
         replay.keep(many)
         let large = await synced(defaults, owner), start = Date.now
-        replay.claim(for: owner, in: large)
+        replay.bind(to: owner); replay.claim(for: owner, in: large)
         check(large.visits.count == 1200, "Every trip of a large library is saved")
         check(Date.now.timeIntervalSince(start) < 3, "Saving them doesn’t freeze the app")
+    }
+}
+
+private actor InterruptedPull: TravelSyncing {
+    func syncVisits(owner: UUID, since: Int64, changes: [VisitChange], ranking: CountryRanking?) async throws -> VisitPage {
+        guard since == 0 else { throw URLError(.notConnectedToInternet) }
+        let visit = TravelVisit(countryId: "PT", year: 2023)
+        let row = VisitChange(id: visit.id, revision: 1, operation: UUID(), deleted: false, payload: visit)
+        return VisitPage(owner: owner, rows: [row], receipts: [], more: true)
     }
 }
 

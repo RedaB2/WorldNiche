@@ -49,6 +49,7 @@ struct ReplayPlayer<Ending: View>: View {
     @State private var player: AVAudioPlayer?
     @State private var beat = 0
     @State private var touch: Date?
+    @GestureState private var holding = false
     @State private var dragStart = ReplayPainter.Spin()
 
     var body: some View {
@@ -97,6 +98,9 @@ struct ReplayPlayer<Ending: View>: View {
             hear()
         }
         .onChange(of: cueID) { hear() }
+        // A call, a fold or leaving the app can end a touch without telling the gesture.
+        .onChange(of: holding) { _, held in if !held { release() } }
+        .onChange(of: scene) { _, phase in if phase == .active, !holding { release() } }
         .onDisappear { player?.stop() }
     }
 
@@ -132,10 +136,16 @@ struct ReplayPlayer<Ending: View>: View {
         }
     }
 
+    private func release() {
+        touch = nil
+        clock.pause(false)
+    }
+
     /// Tap the right side for the next trip and the left for the one before.
     /// Hold to pause. Once the story is over, drag to turn the globe.
     private func touches(_ layout: ReplayLayout) -> some Gesture {
         DragGesture(minimumDistance: 0)
+            .updating($holding) { _, held, _ in held = true }
             .onChanged { value in
                 if touch == nil {
                     touch = .now
@@ -148,8 +158,7 @@ struct ReplayPlayer<Ending: View>: View {
             }
             .onEnded { value in
                 let quick = touch.map { Date.now.timeIntervalSince($0) < 0.3 } ?? false
-                touch = nil
-                clock.pause(false)
+                release()
                 guard quick, !clock.ended, hypot(value.translation.width, value.translation.height) < 12 else { return }
                 clock.seek(clock.story.jump(from: clock.time(), forward: value.startLocation.x > layout.size.width * 0.3))
             }

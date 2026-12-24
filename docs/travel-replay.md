@@ -19,28 +19,30 @@ A pending invitation always comes first. Someone who has signed in on the device
 | --- | --- |
 | No access, no trips or a failed search | A short message, then sign-in |
 | App closed before sign-in | Trips stay on the device for seven days. They are excluded from backups. |
-| **Add my trips to my Journal** turned off at sign-in | The list is deleted and nothing is saved |
+| Someone signs in | The list belongs to that account from then on. If another person signs in, it is deleted. |
+| **Add my trips to my Journal** turned off at sign-in | The list is deleted at once and nothing is saved |
 | New account, or an account with an empty Journal | Every trip is saved after the first completed sync |
-| Account that already has trips | Only trips that aren't there yet are offered. Nothing is added without a tap. |
-| Offline at sign-in | Trips wait for the next completed sync |
+| Account that already has trips, connected friends or an earlier guest journal | Only trips that aren't there yet are offered. Nothing is added without a tap. The offer survives closing the app. |
+| Guest journal waiting on this device | That decision comes first |
+| Offline at sign-in | Trips wait for the next completed sync of the same account |
 | App deleted and installed again | The welcome returns if the device has no session. Signing in restores the Journal and nothing is added twice. |
 | Account or local data deleted | The trip list and any exported video are deleted |
 
 ## Trips and length
 
-`ReplayTrips.find` turns photo days into trips. Two stays in one country count separately after 90 days without photos there. A country is treated as home only with at least 45 photo days, more than half of all photo days, and a span of 180 days or longer. Home and very short stops can be added in **Edit trips**.
+`ReplayTrips.find` turns photo days into trips. Two stays in one country count separately after 90 days without photos there. A country is treated as home only with at least 45 photo days, more than half of all photo days, and a span of 180 days or longer. The country the phone is set to counts as home as soon as it has the most photo days, so a new phone with only photos from home doesn't invent a trip. Home and very short stops can be added in **Edit trips**.
 
 The replay never grows with the number of trips. It stops at up to nine places and passes the others in flight, with a counter and every country lit. The full version lasts at most about 31 seconds. The shared video lasts at most 15 seconds, with up to four stops. Short lists end sooner.
 
 ## Video
 
-`ReplayVideo` draws the same frames as the screen into a 1080 by 1920 H.264 file at 30 frames per second with synthesized sound. The WorldNiche mark stays under the year and moves to the top at the end. **Show my photos** removes the pictures from the video. The file is replaced on each export and deleted on sign-out.
+`ReplayVideo` draws the same frames as the screen into a 1080 by 1920 H.264 file at 30 frames per second with synthesized sound. The WorldNiche mark stays under the year and moves to the top at the end. The share screen names every stop and counts the pictures. **Show my photos** removes the pictures and the speaker button removes the sound. The file is replaced on each export and deleted on sign-out.
 
 Drawing uses Core Graphics. There are no shaders, so no Metal toolchain is needed.
 
 ## Privacy
 
-Photos are read on the device. The replay shows pictures only from the trips it stops at, never screenshots, and doesn't download originals from iCloud. Coordinates, capture times and photo identifiers are not saved. Before sign-in, countries and dates stay on the device. Afterward they are ordinary private visits. See [app privacy](app-privacy.md).
+Photos are read on the device. The replay shows pictures from the trips it stops at. The opening uses a few recent pictures that have a location. Neither uses screenshots or downloads originals from iCloud. Coordinates, capture times and photo identifiers are not saved. Before sign-in, countries and dates stay on the device. Afterward they are ordinary private visits. See [app privacy](app-privacy.md).
 
 ## Checks
 

@@ -10,6 +10,10 @@ nonisolated struct ReplayTrip: Codable, Identifiable, Equatable, Sendable {
     var day: Int?
     var city = ""
     var isHome = false
+    /// First and last day with photos, counted from 1970. A stay is one trip,
+    /// whichever of its days the Journal already has.
+    var firstDay: Int?
+    var lastDay: Int?
 
     /// Oldest first. A trip without a year opens the story, since it can't be placed in it.
     static func chronological(_ lhs: Self, _ rhs: Self) -> Bool {

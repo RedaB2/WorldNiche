@@ -14,7 +14,7 @@ nonisolated enum ReplayVideo {
     }
 
     @concurrent
-    static func render(_ painter: ReplayPainter, to url: URL, size: CGSize = size, progress: @escaping @Sendable (Double) -> Void) async throws {
+    static func render(_ painter: ReplayPainter, to url: URL, size: CGSize = size, sound: Bool = true, progress: @escaping @Sendable (Double) -> Void) async throws {
         try? FileManager.default.removeItem(at: url)
         try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         let writer = try AVAssetWriter(outputURL: url, fileType: .mp4)
@@ -38,20 +38,22 @@ nonisolated enum ReplayVideo {
             kCVPixelBufferIOSurfacePropertiesKey as String: [:] as [String: Any]
         ])
         writer.add(video)
-        writer.add(audio)
+        if sound { writer.add(audio) }
         guard writer.startWriting() else { throw writer.error ?? CocoaError(.fileWriteUnknown) }
         writer.startSession(atSourceTime: .zero)
         do {
-            let total = Int((painter.story.duration * frames).rounded()), sound = ReplaySound(painter.story)
+            let total = Int((painter.story.duration * frames).rounded())
             func wait(_ input: AVAssetWriterInput) async throws {
                 while !input.isReadyForMoreMediaData {
                     guard writer.status == .writing else { throw writer.error ?? CocoaError(.fileWriteUnknown) }
                     try await Task.sleep(for: .milliseconds(4))
                 }
             }
-            try await wait(audio)
-            guard audio.append(try sound.buffer(seconds: Double(total) / frames)) else { throw writer.error ?? CocoaError(.fileWriteUnknown) }
-            audio.markAsFinished()
+            if sound {
+                try await wait(audio)
+                guard audio.append(try ReplaySound(painter.story).buffer(seconds: Double(total) / frames)) else { throw writer.error ?? CocoaError(.fileWriteUnknown) }
+                audio.markAsFinished()
+            }
 
             // Draw a few frames at a time and write them in order. Leave a core
             // for the interface, and never hold more than one small batch.

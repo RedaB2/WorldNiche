@@ -461,7 +461,7 @@ private final class SocialUIResponses: @unchecked Sendable {
                 friend["country_ids"] = ["MA"]
                 friend["explored_count"] = 1
             }
-            value = mode.hasPrefix("signup") ? [] : [friend]
+            value = mode.hasPrefix("signup") || ["gate-new", "gate-again"].contains(mode) ? [] : [friend]
         case "/storage/v1/object/authenticated/profile-photos/\(PassportUIFixture.linaPhoto)":
             return (200, Self.portrait("ProfilePenguin"), 0)
         case "/storage/v1/object/authenticated/profile-photos/\(PassportUIFixture.samPhoto)":

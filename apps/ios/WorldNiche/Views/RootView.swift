@@ -64,8 +64,11 @@ struct RootView: View {
             if let stop = tour.stop { TourOverlay(stop: stop) }
         }
         .environment(tour)
-        .sheet(isPresented: Binding(get: { offersTrips }, set: { if !$0 { social.firstReplay.decline() } })) {
-            ReplayOfferView(trips: social.firstReplay.offer(for: owner)) {
+        .sheet(isPresented: Binding(get: { offersTrips }, set: {
+            // Something that takes over the screen closes this too. Only a person can decline.
+            if !$0, offersTrips { social.firstReplay.decline() }
+        })) {
+            ReplayOfferView(trips: social.firstReplay.offer(for: owner), seen: !social.friends.isEmpty) {
                 selectedTab = .journal
             }
         }
@@ -76,6 +79,7 @@ struct RootView: View {
                 if tour.isUpgrade, social.activeOwner == owner { social.introProgress.complete(for: owner) }
             }
         }
+        .task { social.claimFirstReplay() }
         .task(id: social.whereNextRefreshID) { social.scheduleWhereNextRefresh() }
         .task(id: scenePhase) {
             if scenePhase == .active { social.scheduleWhereNextRefresh() }

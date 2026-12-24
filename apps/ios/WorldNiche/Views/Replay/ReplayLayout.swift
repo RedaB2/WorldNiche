@@ -30,7 +30,8 @@ nonisolated struct ReplayLayout: Sendable, Equatable {
     }
     /// Radius against the one the camera was designed for.
     var zoom: CGFloat { wide ? 1.12 : 1 }
-    var bars: CGFloat { wide ? 30 : 60 }
+    /// A short screen has Skip where the bars would be, so they move to the bottom.
+    var bars: CGFloat { wide ? 30 : unit < 0.92 ? 828 : 60 }
     /// A wide screen has Skip on the same line.
     var barHalf: CGFloat { wide ? 136 : 176 }
     var year: CGFloat { wide ? 84 : 112 }

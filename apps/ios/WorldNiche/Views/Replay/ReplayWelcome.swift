@@ -13,6 +13,7 @@ struct ReplayWelcome: View {
     @State private var clock: ReplayClock?
     @State private var opened = Date.now
     @State private var editing = false
+    @Environment(\.verticalSizeClass) private var height
 
     var body: some View {
         ZStack {
@@ -46,7 +47,9 @@ struct ReplayWelcome: View {
             ReplayTripEditor(found: builder.found, chosen: Set(builder.show?.trips.map(\.id) ?? [])) { trips in
                 editing = false
                 clock = nil
-                builder.change(to: trips)
+                // Leaving while it rebuilds must not bring back what was removed.
+                social.firstReplay.keep(trips)
+                builder.change(to: ReplayTrips.settled(trips))
             }
         }
         .onDisappear { builder.cancel() }
@@ -135,9 +138,10 @@ struct ReplayWelcome: View {
     // MARK: After
 
     private var signIn: some View {
-        VStack(spacing: 6) {
+        let short = height == .compact
+        return VStack(spacing: short ? 2 : 6) {
             AppleAccountButton(dark: true)
-                .frame(height: 50)
+                .frame(height: short ? 44 : 50)
                 .clipShape(Capsule())
                 .accessibilityIdentifier("replayApple")
             if let message = social.errorMessage {
@@ -162,7 +166,7 @@ struct ReplayWelcome: View {
         .dynamicTypeSize(...DynamicTypeSize.xLarge)
     }
 
-    private var tripCount: Int { social.firstReplay.trips.count { !$0.isHome } }
+    private var tripCount: Int { builder.show?.trips.count { !$0.isHome } ?? 0 }
 
     private var dead: some View {
         let words: (String, String, String) = switch builder.stage {
@@ -215,14 +219,17 @@ struct ReplayTripEditor: View {
     let found: ReplayTrips
     var title = "Your trips"
     var action = "Update replay"
+    var note: String?
     let done: ([ReplayTrip]) -> Void
     @State private var chosen: Set<UUID>
     @Environment(\.dismiss) private var dismiss
 
-    init(found: ReplayTrips, chosen: Set<UUID>, title: String = "Your trips", action: String = "Update replay", done: @escaping ([ReplayTrip]) -> Void) {
+    init(found: ReplayTrips, chosen: Set<UUID>, title: String = "Your trips", action: String = "Update replay",
+         note: String? = nil, done: @escaping ([ReplayTrip]) -> Void) {
         self.found = found
         self.title = title
         self.action = action
+        self.note = note
         self.done = done
         _chosen = State(initialValue: chosen)
     }
@@ -232,7 +239,7 @@ struct ReplayTripEditor: View {
     var body: some View {
         NavigationStack {
             List {
-                Section { ForEach(found.trips.reversed()) { row($0) } }
+                Section { ForEach(found.trips.reversed()) { row($0) } } footer: { if let note { Text(note) } }
                 if !found.stopovers.isEmpty {
                     Section("Maybe just passing through") { ForEach(found.stopovers.reversed()) { row($0) } }
                 }
@@ -281,13 +288,16 @@ struct ReplayTripEditor: View {
 /// For an account that already has a Journal. Nothing is added without a tap.
 struct ReplayOfferView: View {
     let trips: [ReplayTrip]
+    /// Connected friends see the countries in this Journal.
+    var seen = false
     let added: () -> Void
     @Environment(SocialStore.self) private var social
     @State private var failed = false
 
     var body: some View {
         ReplayTripEditor(found: ReplayTrips(trips: trips), chosen: Set(trips.map(\.id)),
-                         title: trips.count == 1 ? "1 trip isn’t in your Journal" : "\(trips.count) trips aren’t in your Journal", action: "Add") { chosen in
+                         title: trips.count == 1 ? "1 trip isn’t in your Journal" : "\(trips.count) trips aren’t in your Journal", action: "Add",
+                         note: seen ? "Connected friends see the countries you add." : nil) { chosen in
             if social.firstReplay.accept(chosen, in: social.travel) { added() } else { failed = true }
         }
         .alert("Couldn’t add these trips", isPresented: $failed) { Button("OK", role: .cancel) {} } message: {

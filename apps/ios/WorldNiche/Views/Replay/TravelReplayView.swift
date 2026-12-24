@@ -103,6 +103,7 @@ struct ReplayShareView: View {
     @Environment(SocialStore.self) private var social
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @AppStorage("niche.replay.sound") private var sound = true
     @State private var photos = true
     @State private var progress: Double?
     @State private var file: SharedVideo?
@@ -116,6 +117,8 @@ struct ReplayShareView: View {
         NavigationStack {
             VStack(spacing: 18) {
                 preview
+                Text(contents).font(.footnote).foregroundStyle(Palette.muted).multilineTextAlignment(.center)
+                    .frame(maxWidth: 360).accessibilityHidden(true)
                 if !show.art.photos.isEmpty {
                     Toggle("Show my photos", isOn: $photos).font(.body.weight(.medium))
                         .tint(Palette.forest).frame(maxWidth: 360)
@@ -141,7 +144,13 @@ struct ReplayShareView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .foregroundStyle(Palette.pine).background(Palette.paper)
             .navigationTitle("Your video").navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close") { dismiss() } } }
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Close") { dismiss() } }
+                ToolbarItem(placement: .primaryAction) {
+                    Button(sound ? "Remove sound" : "Add sound", systemImage: sound ? "speaker.wave.2" : "speaker.slash") { sound.toggle() }
+                        .disabled(progress != nil).accessibilityIdentifier("replayShareSound")
+                }
+            }
         }
         .alert("Couldn’t make the video", isPresented: $failed) { Button("OK", role: .cancel) {} } message: {
             Text("Check that this device has free space, then try again.")
@@ -150,19 +159,33 @@ struct ReplayShareView: View {
         .onDisappear { work?.cancel() }
     }
 
+    /// The places and photos in the video, in words, before it goes anywhere.
+    private var contents: String {
+        guard let painter = show.painter(.share, photos: photos) else { return "" }
+        let stops = painter.story.stops.map(\.trip)
+        let places = stops.map { trip in
+            let city = trip.city.trimmingCharacters(in: .whitespacesAndNewlines)
+            return city.isEmpty ? CountryRepository.country(id: trip.country)?.name ?? trip.country : city
+        }
+        let pictures = photos ? stops.count { show.art.photos[$0.id] != nil } : 0
+        return "Stops in " + places.formatted(.list(type: .and)) + (pictures == 0 ? ", without photos" : pictures == 1 ? ", with 1 photo" : ", with \(pictures) photos")
+    }
+
     @ViewBuilder private var preview: some View {
         if let painter = show.painter(.share, photos: photos) {
-            TimelineView(.animation(minimumInterval: 1 / 30, paused: reduceMotion || progress != nil)) { timeline in
+            // With less motion, every stop is still shown, one picture at a time.
+            let stills = painter.story.stops.map { min($0.leaves - 0.25, $0.arrives + 1) } + [painter.story.duration]
+            TimelineView(.animation(minimumInterval: reduceMotion ? 0.5 : 1 / 30, paused: progress != nil)) { timeline in
                 let length = painter.story.duration + 1
-                let time = reduceMotion ? painter.story.duration : min(painter.story.duration, timeline.date.timeIntervalSince(started).truncatingRemainder(dividingBy: length))
+                let time = reduceMotion ? stills[Int(max(0, timeline.date.timeIntervalSince(started)) / 2.5) % stills.count] : min(painter.story.duration, timeline.date.timeIntervalSince(started).truncatingRemainder(dividingBy: length))
                 Canvas(opaque: true) { graphics, size in
-                    graphics.withCGContext { painter.draw(time, spin: painter.drift(time), twinkle: time, in: $0, size: size) }
+                    graphics.withCGContext { painter.draw(time, spin: painter.drift(time), twinkle: reduceMotion ? 0 : time, in: $0, size: size) }
                 }
             }
             .aspectRatio(9 / 16, contentMode: .fit)
             .clipShape(RoundedRectangle(cornerRadius: 22))
             .shadow(color: .black.opacity(0.18), radius: 14, y: 6)
-            .accessibilityElement().accessibilityLabel("Preview of your video").accessibilityIdentifier("replaySharePreview")
+            .accessibilityElement().accessibilityLabel("Preview of your video. " + contents).accessibilityIdentifier("replaySharePreview")
         }
     }
 
@@ -173,7 +196,7 @@ struct ReplayShareView: View {
         work = Task {
             defer { progress = nil }
             do {
-                try await ReplayVideo.render(painter, to: url) { value in Task { @MainActor in if progress != nil { progress = value } } }
+                try await ReplayVideo.render(painter, to: url, sound: sound) { value in Task { @MainActor in if progress != nil { progress = value } } }
                 guard !Task.isCancelled, social.activeOwner == owner else { return }
                 file = SharedVideo(url: url)
             } catch { if !Task.isCancelled { failed = true } }

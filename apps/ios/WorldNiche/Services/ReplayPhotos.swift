@@ -21,18 +21,19 @@ nonisolated enum ReplayPhotos {
         return result
     }
 
-    /// A handful of recent pictures for the opening.
+    /// A handful of recent pictures for the opening. Only ones taken somewhere,
+    /// so receipts, saved images and other clutter never float past.
     @concurrent
     static func recent(_ count: Int = 12) async -> [CGImage] {
         guard isReadable else { return [] }
         let options = PHFetchOptions()
-        options.fetchLimit = count * 2
+        options.fetchLimit = 400
         options.includeAssetSourceTypes = .typeUserLibrary
         options.sortDescriptors = [NSSortDescriptor(key: "creationDate", ascending: false)]
         var result = [CGImage]()
         PHAsset.fetchAssets(with: .image, options: options).enumerateObjects { asset, _, stop in
             if Task.isCancelled || result.count == count { stop.pointee = true; return }
-            guard !asset.mediaSubtypes.contains(.photoScreenshot) else { return }
+            guard asset.location != nil, !asset.mediaSubtypes.contains(.photoScreenshot) else { return }
             autoreleasepool { if let image = image(asset, CGSize(width: 160, height: 160)) { result.append(image) } }
         }
         return result
