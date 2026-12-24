@@ -76,6 +76,7 @@ final class LocalShareUITests: XCTestCase {
     @MainActor func testPostcardUsesOnlySelectedMemoryText() {
         let app = launch("travel")
         app.buttons["Journal"].firstMatch.tap()
+        Stamps.open("JP", in: app)
         app.buttons["visitShare_JP"].tap()
         app.buttons["makePostcard"].tap()
         let preview = app.images["postcardPreview"]

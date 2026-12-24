@@ -108,15 +108,31 @@ def inventory(root: Path) -> dict[str, set[str]]:
             "testEmptyJournalAllowsManualVisitWhenTravelSyncIsUnavailable",
             "testPassportCountsRepeatVisitsAndUnknownDates",
             "testReadingIsSeparateFromVisitsAndLogEditDelete",
-            "testSwipeDeletesOneVisitOrTheWholeCountry",
+            "testDeleteOneVisitOrTheWholeCountry",
             "testStampDeletionOnlyAffectsSelectedYear",
-            "testJournalRankingAndPhotoPrivacy",
-            "testJournalSearchAndPersonalSuggestions",
-            "testJournalReviewAndSelectedFriendPostcard",
+            "testPostcardSharesOnlyChosenPhotos",
+            "testStarsSetInPassportShowOnTheStrings",
+            "testPersonalSuggestionLeavesOutVisitedCountries",
+            "testSelectedFriendPostcardCanBeStopped",
             "testWhereNextFromAnEmptyPassport",
             "testWhereNextOfflineFeedbackRequiresConsent",
             "testWhereNextDeclineKeepsSpinsShared",
             "testWhereNextCloudIsSeparateAndRevocable")
+        add("JournalLineUITests", "full journal travel",
+            "testTapStarsMovesTheStampAndTappingAgainClears",
+            "testDragToAnotherLevel",
+            "testDragToReorderWithinALevel",
+            "testDragToNotRatedAndBackUp",
+            "testEmptyJournalOpensPassportToLog",
+            "testLargeTextListKeepsEveryActionReachable",
+            "testRatingWithoutTheAverageServiceStaysQuiet")
+        add("JournalLineUITests", "full photo", "testAddPhotosToAVisitAndRemoveOne")
+        # Long journals, held drags near an edge and three launches in a row stay local.
+        add("JournalLineUITests", "local",
+            "testScrollingNeverLiftsAStamp",
+            "testBusyJournalMovesAStampFarAway",
+            "testPhotoAccessStatesAndRetry",
+            "testReducedMotionStillMovesStamps")
         add("PhotoImportUITests", "full photo", "testConfirmOnlySelectedVisitsAndRescan")
         add("PhotoImportUITests", "photo",
             "testReturnVisitsShareOneStampAndRescanCleanly",

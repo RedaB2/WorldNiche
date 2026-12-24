@@ -226,8 +226,8 @@ final class AccountGateUITests: XCTestCase {
         let other = launch("gate-other")
         assertPassport(0, in: other)
         tap(other.buttons["Journal"].firstMatch)
-        XCTAssertTrue(other.staticTexts["Where have you been?"].waitForExistence(timeout: 5))
-        XCTAssertFalse(other.buttons["editVisit_JP"].exists)
+        XCTAssertTrue(other.descendants(matching: .any)["emptyTravelJournal"].firstMatch.waitForExistence(timeout: 5))
+        XCTAssertFalse(other.buttons["hang_JP"].exists)
         tap(other.buttons["Explore"].firstMatch)
         tap(other.buttons["openSaved"])
         XCTAssertTrue(other.buttons["closeLibrary"].waitForExistence(timeout: 5))
@@ -323,7 +323,7 @@ final class AccountGateUITests: XCTestCase {
     @MainActor private func assertLocked(_ app: XCUIApplication) {
         XCTAssertTrue(app.buttons["accountApple"].waitForExistence(timeout: 12))
         let forbidden = ["introSkip", "introFindVisits", "introContinueExploring", "landingCountry",
-                         "openSaved", "profileSettings", "guestImport", "journalNote_MA", "editVisit_JP",
+                         "openSaved", "profileSettings", "guestImport", "journalNote_MA", "editVisit_JP", "hang_JP",
                          "passportVisits", "quizQuestion", "saveVisit", "profileName", "invitationError",
                          "signOut", "connectAppleIdentity", "clearLocalData", "deleteAccountAndData", "exportMyData"]
         let controls = app.descendants(matching: .any).matching(NSPredicate(format: "identifier IN %@", forbidden))

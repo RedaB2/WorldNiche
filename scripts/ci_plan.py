@@ -10,7 +10,7 @@ APP = "apps/ios/WorldNiche/"
 UI = "apps/ios/WorldNicheUITests/"
 # The PostHog crash probe requires a disposable local simulator and is never a logic suite.
 LOGIC = {"globe", "intro", "journal", "avatars", "readings", "feeds", "social"}
-FEATURE_LOGIC = {"analytics", "guest_import", "travel", "reviews", "suggestions", "photos",
+FEATURE_LOGIC = {"analytics", "guest_import", "travel", "ratings", "suggestions", "photos",
                  "photo_countries", "photo_scan", "post_visits", "post_visit_queue", "reminder_offers"}
 
 
@@ -32,6 +32,9 @@ LOGIC_INPUTS = {
     "Models/PhotoCountryIndex.swift": "photo_countries photo_scan",
     "Models/PhotoCountryScan.swift": "photo_scan travel",
     "Models/PhotoVisitReview.swift": "travel",
+    "Models/JournalCountry.swift": "travel",
+    "Models/JournalStrings.swift": "travel",
+    "Models/CountryRatings.swift": "ratings travel social",
     "Models/TravelSuggestions.swift": "suggestions social",
     "Models/TravelStyleCatalog.swift": "suggestions social",
 }
@@ -76,7 +79,13 @@ AREAS = {
     "Views/VisitPhotos.swift": "travel photo",
     "Views/PhotoCountryReview.swift": "travel photo",
     "Views/SuggestionsView.swift": "travel",
-    "Views/CountryReviewsView.swift": "travel reading",
+    "Views/JournalLine.swift": "journal travel",
+    "Views/StringParts.swift": "journal profile friends travel",
+    "Views/CountryPage.swift": "journal travel photo",
+    "Views/CountryStars.swift": "journal travel",
+    "Views/LibraryPhotoPicker.swift": "photo travel",
+    "Services/PhotoLibrarySource.swift": "photo travel",
+    "Services/Social/JournalUIFixture.swift": "journal travel photo",
     "Views/FriendsPostcardsView.swift": "travel friends",
     "Views/PostcardComposer.swift": "travel friends",
     "Views/PostVisitSettings.swift": "travel settings permission",
@@ -84,13 +93,14 @@ AREAS = {
 SWIFT_FOR_AREA = {
     "reading": "readings feeds", "globe": "globe", "onboarding": "intro", "journal": "journal social",
     "profile": "avatars social", "friends": "social", "settings": "social", "quiz": "social reminder_offers",
-    "permission": "social reminder_offers post_visits post_visit_queue", "travel": "travel reviews suggestions",
+    "permission": "social reminder_offers post_visits post_visit_queue", "travel": "travel ratings suggestions",
     "photo": "avatars photos photo_scan photo_countries", "analytics": "analytics",
 }
 TEST_AREAS = {
     "AdaptiveLayoutUITests": "globe reading profile", "IntroInteractionUITests": "onboarding",
     "CountryLocationUITests": "globe", "WorldNicheUITests": "settings profile friends",
     "PostVisitUITests": "permission travel", "RankingSyncUITests": "travel",
+    "JournalLineUITests": "journal travel photo",
 }
 # Linux still runs secret, site, listing and backend security/contract checks on every event.
 LINUX = ("docs/", "licenses/", "marketing/", "metadata/", "tools/analytics/",

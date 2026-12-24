@@ -54,7 +54,7 @@ class PlanTests(unittest.TestCase):
             ("IntroView", {"intro", "analytics"}),
             ("FriendInvitationView", {"social", "readings", "feeds"}),
             ("ProfileView", {"social", "avatars", "analytics"}),
-            ("PassportView", {"travel", "reviews", "suggestions", "avatars", "photos", "photo_scan", "photo_countries"}),
+            ("PassportView", {"travel", "ratings", "suggestions", "avatars", "photos", "photo_scan", "photo_countries"}),
         ]:
             with self.subTest(view=view):
                 result = self.select("docs/a.md", APP + f"Views/{view}.swift", UI + "JournalUITests.swift")
