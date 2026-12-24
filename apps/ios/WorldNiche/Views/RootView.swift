@@ -13,6 +13,7 @@ struct RootView: View {
     @State private var intro: IntroProgress.Presentation?
     @State private var notificationQuiz = false
     @State private var notificationNavigationID = 0
+    @State private var openPage = OpenCountryPage()
     private let notifications = QuizNotifications.shared
 
     var body: some View {
@@ -37,7 +38,7 @@ struct RootView: View {
             case .finished:
                 TabView(selection: $selectedTab) {
                     Tab("Explore", systemImage: "globe.europe.africa", value: RootTab.discover) { ExploreView(showQuiz: $notificationQuiz) }
-                    Tab("Journal", systemImage: "book.closed", value: RootTab.journal) { privateJournal { TravelJournalView() } }
+                    Tab("Journal", systemImage: "book.closed", value: RootTab.journal) { privateJournal { TravelJournalView { selectedTab = .passport } } }
                     Tab("Passport", systemImage: "person.text.rectangle", value: RootTab.passport) { privateJournal { PassportView() } }
                     Tab("Profile", systemImage: "person.crop.circle", value: RootTab.profile) { ProfileView() }
                 }
@@ -49,6 +50,8 @@ struct RootView: View {
                 .task(id: selectedTab) {
                     // A failed first sync remounts the empty journal. Refresh on tab entry only.
                     if selectedTab == .journal { await social.syncTravel() }
+                    // Where next should know the new favorites by the time someone spins.
+                    if selectedTab == .discover { social.travel.finishChangingStars() }
                 }
                 .onChange(of: selectedTab, initial: true) { _, tab in
                     switch tab {
@@ -64,6 +67,7 @@ struct RootView: View {
             if let stop = tour.stop { TourOverlay(stop: stop) }
         }
         .environment(tour)
+        .environment(openPage)
         .sheet(isPresented: Binding(get: { offersTrips }, set: {
             // Something that takes over the screen closes this too. Only a person can decline.
             if !$0, offersTrips { social.firstReplay.decline() }
@@ -123,6 +127,7 @@ struct RootView: View {
                   notifications.openQuiz == nil, !notificationQuiz, !hasOpenEditor else { return }
             tour.interrupt(destination: .passport)
             intro = .finished
+            openPage.close?()
             selectedTab = .passport
         }
     }
@@ -137,7 +142,9 @@ struct RootView: View {
         // Profile setup is inline. Other editors use sheets or full-screen covers.
         if selectedTab == .profile && social.needsProfileSetup && tour.stop == nil { return true }
         return UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.contains {
-            $0.keyWindow?.rootViewController?.presentedViewController != nil
+            guard let presented = $0.keyWindow?.rootViewController?.presentedViewController else { return false }
+            // The Journal's country page has nothing to lose, unless something is open on top of it.
+            return openPage.close == nil || presented.presentedViewController != nil
         }
     }
 
@@ -718,4 +725,10 @@ struct ExploreView: View {
             }
         }
     }
+}
+
+/// The country page open over the Journal strings, so a link can close it.
+@MainActor @Observable
+final class OpenCountryPage {
+    @ObservationIgnored var close: (() -> Void)?
 }

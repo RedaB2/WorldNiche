@@ -147,8 +147,7 @@ struct ReplayWelcome: View {
             if let message = social.errorMessage {
                 Text(message).font(.footnote).lineLimit(3).minimumScaleFactor(0.8).accessibilityIdentifier("accountError")
             } else {
-                Text(tripCount == 1 ? "Your trip goes straight into your private Journal."
-                     : "All \(tripCount) trips go straight into your private Journal.")
+                Text(journalMessage)
                     .font(.footnote).foregroundStyle(.white.opacity(0.75))
                     .accessibilityIdentifier("replayKeep")
             }
@@ -165,7 +164,13 @@ struct ReplayWelcome: View {
         .dynamicTypeSize(...DynamicTypeSize.xLarge)
     }
 
-    private var tripCount: Int { builder.show?.trips.count { !$0.isHome } ?? 0 }
+    private var journalMessage: String {
+        guard social.firstReplay.keepsTrips else { return "Nothing from this replay will be added to your Journal." }
+        let tripCount = builder.show?.trips.count { !$0.isHome } ?? 0
+        if tripCount == 0 { return "Your home stamp goes into your private Journal." }
+        return tripCount == 1 ? "Your trip goes straight into your private Journal."
+            : "All \(tripCount) trips go straight into your private Journal."
+    }
 
     private var dead: some View {
         let words: (String, String, String) = switch builder.stage {

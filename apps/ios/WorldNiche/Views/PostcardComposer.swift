@@ -1,35 +1,40 @@
 import SwiftUI
 
 struct PostcardComposer: View {
+    struct Draft {
+        var selection: [(id: UUID, image: UIImage)] = []
+        var greeting = ""
+        var excerpt = ""
+        var includeDate = false
+    }
+
     @Environment(SocialStore.self) private var social
     @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var type
     let visit: TravelVisit
     let country: Country
-    @State private var selection: [(id: UUID, image: UIImage)] = []
-    @State private var greeting = ""
-    @State private var excerpt = ""
-    @State private var includeDate = false
+    /// Kept by the country page, because unfolding the phone replaces this screen.
+    @Binding var draft: Draft
     @State private var choosingExcerpt = false
     @State private var photoFailed = false
 
     private var photos: TravelPhotoStore { social.travel.photos }
-    private var caption: String { [greeting, excerpt].filter { !$0.isEmpty }.joined(separator: "\n") }
-    private var excerptLimit: Int { max(0, 160 - greeting.count - (greeting.isEmpty ? 0 : 1)) }
+    private var caption: String { [draft.greeting, draft.excerpt].filter { !$0.isEmpty }.joined(separator: "\n") }
+    private var excerptLimit: Int { max(0, 160 - draft.greeting.count - (draft.greeting.isEmpty ? 0 : 1)) }
 
     var body: some View {
         let available = photos.items(for: visit.id)
         let current = social.travel.visits.first { $0.id == visit.id }
-        LocalShareStudio(card: .postcard(country, selection.map(\.image), includeDate ? visit.travelDate : nil, caption)) {
+        LocalShareStudio(card: .postcard(country, draft.selection.map(\.image), draft.includeDate ? visit.travelDate : nil, caption)) {
             if !available.isEmpty { photoPicker(available) }
             VStack(alignment: .leading, spacing: 8) {
-                TextField(type.isAccessibilitySize ? "Greeting" : "Write a greeting (optional)", text: $greeting, axis: .vertical)
+                TextField(type.isAccessibilitySize ? "Greeting" : "Write a greeting (optional)", text: $draft.greeting, axis: .vertical)
                     .lineLimit(1...4).padding(14).background(Palette.card, in: RoundedRectangle(cornerRadius: 12))
                     .accessibilityLabel("Greeting, optional")
                     .accessibilityIdentifier("postcardGreeting")
                 if !visit.memory.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                    if !excerpt.isEmpty {
-                        Text(verbatim: excerpt).font(.body.italic()).fixedSize(horizontal: false, vertical: true)
+                    if !draft.excerpt.isEmpty {
+                        Text(verbatim: draft.excerpt).font(.body.italic()).fixedSize(horizontal: false, vertical: true)
                     }
                     ViewThatFits(in: .horizontal) {
                         HStack { excerptButtons }.fixedSize(horizontal: true, vertical: false)
@@ -43,7 +48,7 @@ struct PostcardComposer: View {
                 }
             }
             if visit.year != nil {
-                Toggle("Include \(visit.travelDate)", isOn: $includeDate)
+                Toggle("Include \(visit.travelDate)", isOn: $draft.includeDate)
                     .accessibilityIdentifier("postcardDate")
             }
             Text("Only this image leaves WorldNiche. You can’t revoke copies once shared.")
@@ -51,12 +56,12 @@ struct PostcardComposer: View {
         }
         // A sheet over the full-screen studio dismisses itself on iOS 27.2.
         .fullScreenCover(isPresented: $choosingExcerpt) {
-            JournalExcerptPicker(memory: visit.memory, limit: excerptLimit) { excerpt = $0 }
+            JournalExcerptPicker(memory: visit.memory, limit: excerptLimit) { draft.excerpt = $0 }
         }
         .onChange(of: social.travel.workspaceID) { dismiss() }
         .onChange(of: current) { dismiss() }
         .onChange(of: available) {
-            selection.removeAll { item in !available.contains { $0.id == item.id } }
+            draft.selection.removeAll { item in !available.contains { $0.id == item.id } }
         }
         .alert("Couldn’t load this photo", isPresented: $photoFailed) {
             Button("OK", role: .cancel) {}
@@ -64,11 +69,11 @@ struct PostcardComposer: View {
     }
 
     @ViewBuilder private var excerptButtons: some View {
-        Button.haptic(excerpt.isEmpty ? "Choose a journal excerpt" : "Change excerpt", systemImage: "text.quote") {
+        Button.haptic(draft.excerpt.isEmpty ? "Choose a journal excerpt" : "Change excerpt", systemImage: "text.quote") {
             choosingExcerpt = true
         }.disabled(excerptLimit == 0).frame(minHeight: 44).accessibilityIdentifier("chooseExcerpt")
-        if !excerpt.isEmpty {
-            Button.haptic("Remove", systemImage: "xmark.circle") { excerpt = "" }
+        if !draft.excerpt.isEmpty {
+            Button.haptic("Remove", systemImage: "xmark.circle") { draft.excerpt = "" }
                 .frame(minHeight: 44).accessibilityLabel("Remove excerpt").accessibilityIdentifier("removeExcerpt")
         }
     }
@@ -79,15 +84,15 @@ struct PostcardComposer: View {
             ScrollView(.horizontal) {
                 HStack {
                     ForEach(Array(available.enumerated()), id: \.element.id) { index, photo in
-                        let number = selection.firstIndex { $0.id == photo.id }
+                        let number = draft.selection.firstIndex { $0.id == photo.id }
                         Button.haptic {
-                            if let number { selection.remove(at: number) }
-                            else if selection.count < 3 {
+                            if let number { draft.selection.remove(at: number) }
+                            else if draft.selection.count < 3 {
                                 guard let data = photos.data(for: photo.id), let image = UIImage(data: data) else {
                                     photoFailed = true
                                     return
                                 }
-                                selection.append((photo.id, image))
+                                draft.selection.append((photo.id, image))
                             }
                         } label: {
                             VisitThumbnail(id: photo.id).frame(width: 74, height: 74)
@@ -99,7 +104,7 @@ struct PostcardComposer: View {
                                     }
                                 }
                         }
-                        .disabled(number == nil && selection.count == 3)
+                        .disabled(number == nil && draft.selection.count == 3)
                         .accessibilityLabel("Photo \(index + 1)")
                         .accessibilityIdentifier("postcardPhoto\(index)")
                         .accessibilityAddTraits(number == nil ? [] : .isSelected)

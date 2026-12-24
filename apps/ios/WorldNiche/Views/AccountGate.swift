@@ -41,7 +41,7 @@ struct AccountGate: View {
                 if social.hasPendingInvitation {
                     invitationChoice
                 }
-                if replayTrips > 0 { keepTrips }
+                if !social.firstReplay.trips.isEmpty { keepTrips }
                 AppleAccountButton()
                     .frame(height: typeSize.isAccessibilitySize ? 64 : 54)
                     .clipShape(RoundedRectangle(cornerRadius: 14))
@@ -56,7 +56,7 @@ struct AccountGate: View {
                 }
             }
             if !social.hasPendingInvitation && !social.deletionPending && !social.isBusy {
-                Button.haptic(replayTrips > 0 ? "Watch my replay again" : "See my travels come alive", systemImage: "play.circle") {
+                Button.haptic(social.firstReplay.trips.isEmpty ? "See my travels come alive" : "Watch my replay again", systemImage: "play.circle") {
                     withAnimation(.easeOut(duration: 0.3)) { social.firstReplay.open() }
                 }
                 .font(.subheadline.weight(.medium)).frame(minHeight: 44)
@@ -100,11 +100,12 @@ struct AccountGate: View {
         .disabled(social.isBusy)
     }
 
-    private var replayTrips: Int { social.firstReplay.trips.count { !$0.isHome } }
-
     private var keepTrips: some View {
         @Bindable var replay = social.firstReplay
-        return Toggle(replayTrips == 1 ? "Add my trip to my Journal" : "Add my \(replayTrips) trips to my Journal", isOn: $replay.keepsTrips)
+        let count = replay.trips.count { !$0.isHome }
+        let label = count == 0 ? "Add my home stamp to my Journal"
+            : count == 1 ? "Add my trip to my Journal" : "Add my \(count) trips to my Journal"
+        return Toggle(label, isOn: $replay.keepsTrips)
             .font(.subheadline.weight(.medium)).tint(Palette.forest)
             .disabled(social.isBusy)
             .accessibilityIdentifier("accountKeepTrips")

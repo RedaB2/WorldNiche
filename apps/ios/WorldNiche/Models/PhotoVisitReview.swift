@@ -52,10 +52,6 @@ struct PhotoVisitReview {
 
     func alreadyLogged(_ country: String) -> Bool { reviewed[country] != nil }
 
-    var newCountries: [String] {
-        hints.filter { chosen.contains($0.id) && !alreadyLogged($0.country) }.map(\.country)
-    }
-
     mutating func toggle(_ hint: PhotoCountryHint) {
         if chosen.insert(hint.id).inserted {
             updates[hint.id] = original(for: hint)
@@ -87,5 +83,18 @@ struct PhotoVisitReview {
                                year: date?.year, month: date?.month, day: date?.day)
         }
         return !visits.isEmpty && travel.addSelectedCountries(visits, for: owner, reviewed: reviewed) == visits.count
+    }
+}
+
+extension TravelVisit {
+    /// When its photos were taken, on the country's own calendar rather than this phone's.
+    var photoDates: DateInterval? {
+        guard let year else { return nil }
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = .gmt
+        guard let first = calendar.date(from: DateComponents(year: year, month: month ?? 1, day: day ?? 1)),
+              let last = calendar.date(byAdding: day == nil ? (month == nil ? .year : .month) : .day,
+                                       value: day == nil ? 1 : max(1, durationDays ?? 1), to: first) else { return nil }
+        return PhotoCalendar.shared?.interval(from: first, to: last, in: countryId)
     }
 }

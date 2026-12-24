@@ -103,7 +103,7 @@ struct UpgradeWelcome: View {
             feature("bookmark", "Your library moved to Explore",
                     "Tap the bookmark for your \(saved), private notes and reading history.")
             feature("person.text.rectangle", "Fill your Passport",
-                    "Log places you’ve been, by hand or from Photos. Rank your favorites in Journal.")
+                    "Log places you’ve been, by hand or from Photos. Give them stars in Journal.")
             Button.haptic { showReminders = true } label: {
                 HStack(spacing: 8) {
                     feature("bell", "Choose reminders",

@@ -205,7 +205,7 @@ final class IntroUITests: XCTestCase {
         next.tap()
         XCTAssertTrue(title.wait(for: \.label, toEqual: "Fill your Passport", timeout: 3))
         next.tap()
-        XCTAssertTrue(title.wait(for: \.label, toEqual: "Rank your travels", timeout: 3))
+        XCTAssertTrue(title.wait(for: \.label, toEqual: "Hang up your travels", timeout: 3))
         XCTAssertFalse(app.buttons["spinButton"].exists)
         let apple = app.buttons.matching(NSPredicate(format: "identifier == 'accountApple' AND value == 'simulated'")).firstMatch
         XCTAssertTrue(apple.waitForExistence(timeout: 5))
@@ -244,7 +244,7 @@ final class IntroUITests: XCTestCase {
 
     @MainActor
     private func finishGuidedTour(_ app: XCUIApplication) {
-        for title in ["Start anywhere", "Let the globe choose", "Collect your stamps", "Rank your trips", "Find your people"] {
+        for title in ["Start anywhere", "Let the globe choose", "Collect your stamps", "Hang your favorites", "Find your people"] {
             let heading = app.staticTexts["tourTitle"]
             XCTAssertTrue(heading.waitForExistence(timeout: 8))
             XCTAssertTrue(heading.wait(for: \.label, toEqual: title, timeout: 6))

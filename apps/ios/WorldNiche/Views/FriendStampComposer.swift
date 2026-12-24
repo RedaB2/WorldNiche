@@ -100,7 +100,7 @@ struct FriendStampComposer: View {
                                            description: Text("Add a memory to a visit in Journal."))
                 } else if travel.visits.isEmpty && travel.canAddSelectedCountries {
                     ContentUnavailableView("Your first stamp", systemImage: "book.closed",
-                                           description: Text("Log a visit in Journal to share it here."))
+                                           description: Text("Log a visit in Passport to share it here."))
                 } else if visits.isEmpty && !term.isEmpty {
                     ContentUnavailableView.search(text: term)
                 }

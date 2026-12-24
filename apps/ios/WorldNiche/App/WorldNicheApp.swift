@@ -222,6 +222,8 @@ enum Palette {
     static let forest = Color(red: 0.13, green: 0.24, blue: 0.20)
     static let muted = Color(uiColor: UIColor { $0.userInterfaceStyle == .dark ? UIColor(red: 0.65, green: 0.71, blue: 0.66, alpha: 1) : UIColor(red: 0.365, green: 0.42, blue: 0.365, alpha: 1) })
     static let clay = Color(uiColor: UIColor { $0.userInterfaceStyle == .dark ? UIColor(red: 0.92, green: 0.54, blue: 0.39, alpha: 1) : UIColor(red: 0.655, green: 0.30, blue: 0.175, alpha: 1) })
+    /// Clay behind white text or marks, the same in light and dark.
+    static let clayFill = Color(red: 0.655, green: 0.30, blue: 0.175)
     static let line = pine.opacity(0.12)
 }
 

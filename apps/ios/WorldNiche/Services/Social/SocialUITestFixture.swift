@@ -251,7 +251,6 @@ private final class SocialUIResponses: @unchecked Sendable {
     private var consent: Bool?
     private var whereNextVersion = UUID()
     private var whereNextEnabled = false
-    private var reviews = ReviewUIFixture()
     private var passports = PassportUIFixture()
     private var friendPhoto = Data()
     private var postcards = [[String: Any]]()
@@ -274,7 +273,6 @@ private final class SocialUIResponses: @unchecked Sendable {
         self.mode = mode
         whereNextVersion = UUID()
         whereNextEnabled = false
-        reviews = ReviewUIFixture()
         passports = PassportUIFixture(demo: mode.hasPrefix("passports"), manual: mode == "passports-manual")
         if let visits = PassportUIFixture.visits(for: mode) { passports.ownCountries = visits.sorted() }
         if mode == "passports-shelf" { passports.featured = ["JP", "MA"] }
@@ -285,6 +283,12 @@ private final class SocialUIResponses: @unchecked Sendable {
         ranking = nil
         firstRankingPull = true
         revision = 0
+        if let seed = JournalUIFixture.seed(for: mode, startingAt: &revision) {
+            for change in seed.visits { travelRows[change.id.uuidString] = Self.object(change) }
+            for photo in seed.photos { travelPhotos[photo["id"] as? String ?? ""] = photo }
+            travelContent = seed.content
+            ranking = seed.ranking.map(Self.object)
+        }
         quizGuess = mode == "quiz" && ProcessInfo.processInfo.arguments.contains("-worldniche-completed-quiz") ? "AT" : nil
         hasProfile = !mode.hasPrefix("signup") && !["gate-new", "gate-again"].contains(mode)
         if mode == "gate-history" {
@@ -313,6 +317,10 @@ private final class SocialUIResponses: @unchecked Sendable {
             photo = Self.portrait("IntroAvatarB")
             if mode.hasPrefix("passports") { friendPhoto = Self.portrait("IntroAvatarA") }
         }
+    }
+
+    private static func object(_ value: some Encodable) -> [String: Any] {
+        ((try? JSONSerialization.jsonObject(with: JSONEncoder().encode(value))) as? [String: Any]) ?? [:]
     }
 
     private static func portrait(_ name: String) -> Data {
@@ -375,7 +383,7 @@ private final class SocialUIResponses: @unchecked Sendable {
                           profile["interests"] as? [String] == ["Food", "History"],
                           profile["budget"] as? Int == 2,
                           profile["visited"] as? [String] == ["BR", "FR", "JP", "MA", "NZ", "US"],
-                          Set(ranking) == ["JP", "FR"] else { return (400, Data(), 0) }
+                          Set(ranking).isSuperset(of: ["JP", "FR"]) else { return (400, Data(), 0) }
                 }
                 let picks = ranking.first == "JP"
                     ? ["KR", "PT", "GE", "VN", "CO", "AT", "SI", "CR"]
@@ -386,9 +394,12 @@ private final class SocialUIResponses: @unchecked Sendable {
             value = reply
         case "/auth/v1/logout": value = [:] as [String: String]
         case "/functions/v1/delete-account": value = ["deleted": true]
-        case "/rest/v1/rpc/country_reviews", "/rest/v1/rpc/review_signals",
-             "/rest/v1/rpc/publish_country_review", "/rest/v1/rpc/review_action":
-            value = reviews.respond(to: request.url?.lastPathComponent ?? "", body: body)
+        case "/rest/v1/rpc/review_signals": value = [:] as [String: String]
+        case "/rest/v1/rpc/country_ratings", "/rest/v1/rpc/rate_country":
+            // An earlier service has neither function.
+            if mode == "ratings-missing" { return (404, Data(#"{"code":"PGRST202"}"#.utf8), 0) }
+            guard body["p_owner"] as? String == currentOwner.uuidString else { return (403, Data(), 0) }
+            value = body["p_country"] is String ? ["ok": true] : JournalUIFixture.averages
         case "/rest/v1/rpc/profile_stamps", "/rest/v1/rpc/set_profile_stamps":
             if mode == "passports-old" { return (404, Data(), 0) }
             if mode == "passports-offline" { return (503, Data(), 0) }
@@ -573,7 +584,7 @@ private final class SocialUIResponses: @unchecked Sendable {
     private func rankingPage(_ body: [String: Any]) -> (Int, Data, TimeInterval) {
         guard body["p_owner"] as? String == currentOwner.uuidString,
               let since = body["p_since"] as? Int64,
-              (body["p_changes"] as? [Any])?.isEmpty == true else { return (403, Data(), 0) }
+              let changes = body["p_changes"] as? [[String: Any]] else { return (403, Data(), 0) }
         let server = URL.temporaryDirectory.appending(path: "WorldNiche-Ranking-Server.json")
         let first = firstRankingPull
         firstRankingPull = false
@@ -594,6 +605,19 @@ private final class SocialUIResponses: @unchecked Sendable {
             } else {
                 page = try JSONDecoder().decode(VisitPage.self, from: Data(contentsOf: server))
             }
+            // Stars live on visits, so a new order arrives with changed visits.
+            var receipts = [VisitChange](), rows = page.rows
+            for var edit in try JSONDecoder().decode([VisitChange].self, from: JSONSerialization.data(withJSONObject: changes)) {
+                guard let index = rows.firstIndex(where: { $0.id == edit.id }),
+                      rows[index].revision == edit.revision else { return (400, Data(), 0) }
+                edit.revision = (rows.map(\.revision).max() ?? 0) + 1
+                rows[index] = edit
+                receipts.append(edit)
+            }
+            if !receipts.isEmpty {
+                page = VisitPage(owner: page.owner, rows: rows, receipts: [], more: false, ranking: page.ranking)
+                try JSONEncoder().encode(page).write(to: server, options: .atomic)
+            }
             if let order = body["p_ranking"] as? [String: Any] {
                 var edit = try JSONDecoder().decode(CountryRanking.self, from: JSONSerialization.data(withJSONObject: order))
                 guard edit.validOrder, Set(edit.ids).isSubset(of: page.rows.compactMap { $0.payload?.countryId })
@@ -604,8 +628,8 @@ private final class SocialUIResponses: @unchecked Sendable {
                     try JSONEncoder().encode(page).write(to: server, options: .atomic)
                 }
             }
-            let response = VisitPage(owner: page.owner, rows: page.rows.filter { $0.revision > since },
-                                     receipts: [], more: false, ranking: page.ranking)
+            let response = VisitPage(owner: page.owner, rows: page.rows.filter { $0.revision > since }.sorted { $0.revision < $1.revision },
+                                     receipts: receipts, more: false, ranking: page.ranking)
             return (200, try JSONEncoder().encode(response), first && mode == "ranking-cache" ? 12 : 0)
         } catch { return (500, Data(), 0) }
     }

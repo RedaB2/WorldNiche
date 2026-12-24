@@ -112,7 +112,7 @@ struct WelcomeArtwork: View {
     private let stories = [
         ("Where next?", "Spin the globe for a trip inspired by your favorite places."),
         ("Fill your Passport", "Turn trips from your photos into stamps. See where friends have been."),
-        ("Rank your travels", "Keep a journal of your trips and put the countries you love on top.")
+        ("Hang up your travels", "Give each country its stars and keep the ones you love on the top string.")
     ]
 
     var body: some View {

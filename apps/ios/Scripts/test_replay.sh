@@ -6,6 +6,7 @@ trap 'rm -rf "$check_dir"' EXIT
 cp "$project_dir"/WorldNiche/Resources/{countries.json,photo-time-zones.json,GlobeCountries.geojson} "$check_dir/"
 swiftc -O -swift-version 6 \
   "$project_dir"/WorldNiche/Models/{Country,PhotoCalendar,PhotoCountryScan,PhotoVisitReview,TravelVisit,TravelPhotoStore,TravelStore,PassportSummary}.swift \
+  "$project_dir"/WorldNiche/Models/{CountryRatings,JournalCountry}.swift \
   "$project_dir"/WorldNiche/Models/{TravelReplay,ReplayTripFinder,ReplayWorld,FirstReplay}.swift \
   "$project_dir/Tests/ReplayChecks.swift" -o "$check_dir/replay-checks"
 TMPDIR="$check_dir/" "$check_dir/replay-checks"

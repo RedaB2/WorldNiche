@@ -297,6 +297,13 @@ private func day(_ value: String) -> Date { try! Date(value + "T12:00:00Z", stra
         reopened.bind(to: returning); reopened.claim(for: returning, in: existing)
         expect(reopened.offer(for: returning) == [missing], "A pending offer must survive a restart for its owner")
         check(reopened.offer(for: owner).isEmpty, "Another account must not see the pending offer")
+        reopened.bind(to: owner)
+        expect(reopened.offer(for: returning).isEmpty && !reopened.accept([missing], in: existing),
+               "Switching accounts must retire the previous offer even if its owner returns")
+        reopened.keep([ReplayTrip(country: "FR", year: 2022)])
+        reopened.bind(to: returning); reopened.claim(for: returning, in: existing)
+        expect(!reopened.accept([missing], in: existing) && reopened.offer(for: returning).map(\.country) == ["FR"],
+               "An old selection must not replace trips from a new offer")
 
         // Two isolated US photos can each have only month precision across time zones.
         let samples = ["2024-05-12T06:30:00Z", "2024-05-21T06:30:00Z"].map {
@@ -352,6 +359,8 @@ private func day(_ value: String) -> Date { try! Date(value + "T12:00:00Z", stra
         replay.bind(to: owner); replay.claim(for: owner, in: fresh)
         check(fresh.visits.count == 3 && replay.packed(for: owner) == 3, "A new Journal gets every trip at once")
         check(fresh.visits.allSatisfy { $0.memory.isEmpty && $0.city.isEmpty && $0.rating == nil }, "Only a country and date are saved")
+        check(fresh.countries.count == 2 && fresh.countries.allSatisfy { $0.stars == nil && $0.rank == nil },
+              "Return visits share a single unrated stamp in the new Journal")
         replay.bind(to: owner); replay.claim(for: owner, in: fresh)
         check(fresh.visits.count == 3 && replay.trips.isEmpty, "Claiming twice adds nothing")
         check(FirstReplay(defaults: defaults).trips.isEmpty, "The device copy is gone")
@@ -368,6 +377,19 @@ private func day(_ value: String) -> Date { try! Date(value + "T12:00:00Z", stra
         check(replay.accept(replay.offer(for: owner), in: returning) && returning.visits.count == 4, "Accepting adds it")
         let stranger = await synced(device(), UUID())
         check(!replay.accept(found, in: stranger), "An offer can’t be used by another account")
+
+        // Adding another stay must leave the country's stars in place.
+        defaults = device()
+        replay = FirstReplay(defaults: defaults)
+        var rated = found[0].visit
+        rated.rating = 4
+        let ranked = await synced(defaults, owner, [rated])
+        replay.keep(found)
+        replay.bind(to: owner); replay.claim(for: owner, in: ranked)
+        check(replay.accept(replay.offer(for: owner), in: ranked), "Accept the missing stays")
+        let japan = ranked.countries.first { $0.id == "JP" }
+        check(japan?.visits.count == 2 && japan?.stars == 4 && japan?.rank == 1,
+              "A replay keeps the original stars and rank when adding a return visit")
 
         // Someone who deleted all their visits doesn't get them back unasked.
         defaults = device()
@@ -410,6 +432,8 @@ private func day(_ value: String) -> Date { try! Date(value + "T12:00:00Z", stra
         check(!replay.isWaiting(for: other) && !FirstReplay(defaults: defaults).isWaiting(for: owner), "A second person deletes it")
         replay.keep(found); replay.keepsTrips = false
         check(!FirstReplay(defaults: defaults).keepsTrips, "Declining survives a relaunch")
+        replay.keep([found[0]])
+        check(!replay.keepsTrips, "Editing a replay does not opt back into adding trips")
         replay.bind(to: owner)
         check(!FirstReplay(defaults: defaults).isWaiting(for: owner), "A declined list is gone before any sync")
         replay.keep([found[0], ReplayTrip(country: found[0].country, year: found[0].year, month: found[0].month)])

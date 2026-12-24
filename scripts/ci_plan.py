@@ -10,7 +10,7 @@ APP = "apps/ios/WorldNiche/"
 UI = "apps/ios/WorldNicheUITests/"
 # The PostHog crash probe requires a disposable local simulator and is never a logic suite.
 LOGIC = {"globe", "intro", "replay", "journal", "avatars", "readings", "feeds", "social"}
-FEATURE_LOGIC = {"analytics", "guest_import", "travel", "reviews", "suggestions", "photos",
+FEATURE_LOGIC = {"analytics", "guest_import", "travel", "ratings", "suggestions", "photos",
                  "photo_countries", "photo_scan", "post_visits", "post_visit_queue", "reminder_offers"}
 
 
@@ -30,8 +30,11 @@ LOGIC_INPUTS = {
     "Models/IntroProgress.swift": "intro social",
     "Models/GlobeInteraction.swift": "globe",
     "Models/PhotoCountryIndex.swift": "photo_countries photo_scan",
-    "Models/PhotoCountryScan.swift": "photo_scan travel",
-    "Models/PhotoVisitReview.swift": "travel",
+    "Models/PhotoCountryScan.swift": "photo_scan travel replay social",
+    "Models/PhotoVisitReview.swift": "travel replay social",
+    "Models/JournalCountry.swift": "travel replay social",
+    "Models/JournalStrings.swift": "travel",
+    "Models/CountryRatings.swift": "ratings travel social replay",
     "Models/TravelSuggestions.swift": "suggestions social",
     "Models/TravelStyleCatalog.swift": "suggestions social",
 }
@@ -47,9 +50,9 @@ AREAS = {
     "Views/Replay/ReplayShow.swift": "replay",
     "Views/Replay/ReplayPainter.swift": "replay",
     "Views/Replay/ReplayLayout.swift": "replay",
-    "Models/TravelReplay.swift": "replay",
+    "Models/TravelReplay.swift": "replay account",
     "Models/ReplayWorld.swift": "replay globe",
-    "Models/ReplayTripFinder.swift": "replay photo travel",
+    "Models/ReplayTripFinder.swift": "replay photo travel account",
     "Models/FirstReplay.swift": "replay onboarding account travel",
     "Services/ReplayPhotos.swift": "replay photo",
     "Services/ReplaySound.swift": "replay",
@@ -64,7 +67,7 @@ AREAS = {
     "Models/CountryReadingProgress.swift": "reading journal",
     "Resources/historical-facts.json": "reading",
     "Resources/apple-music-storefronts.json": "reading",
-    "Resources/GlobeCountries.geojson": "globe",
+    "Resources/GlobeCountries.geojson": "globe replay",
     "Views/FriendInvitationView.swift": "friends reading",
     "Views/FriendPassports.swift": "friends travel reading",
     "Views/FriendStampComposer.swift": "friends travel",
@@ -83,13 +86,19 @@ AREAS = {
     "Views/SettingsView.swift": "settings permission",
     "Views/TravelJournalView.swift": "journal travel",
     "Views/DiscoveryLibrary.swift": "journal travel",
-    "Views/PassportView.swift": "travel photo",
-    "Models/PassportSummary.swift": "travel",
+    "Views/PassportView.swift": "travel photo replay",
+    "Models/PassportSummary.swift": "travel replay account",
     "Views/VisitEditor.swift": "travel journal",
     "Views/VisitPhotos.swift": "travel photo",
     "Views/PhotoCountryReview.swift": "travel photo",
     "Views/SuggestionsView.swift": "travel",
-    "Views/CountryReviewsView.swift": "travel reading",
+    "Views/JournalLine.swift": "journal travel",
+    "Views/StringParts.swift": "journal profile friends travel",
+    "Views/CountryPage.swift": "journal travel photo",
+    "Views/CountryStars.swift": "journal travel",
+    "Views/LibraryPhotoPicker.swift": "photo travel",
+    "Services/PhotoLibrarySource.swift": "photo travel",
+    "Services/Social/JournalUIFixture.swift": "journal travel photo",
     "Views/FriendsPostcardsView.swift": "travel friends",
     "Views/PostcardComposer.swift": "travel friends",
     "Views/PostVisitSettings.swift": "travel settings permission",
@@ -97,13 +106,14 @@ AREAS = {
 SWIFT_FOR_AREA = {
     "reading": "readings feeds", "globe": "globe", "onboarding": "intro replay", "replay": "replay", "account": "social guest_import", "journal": "journal social",
     "profile": "avatars social", "friends": "social", "settings": "social", "quiz": "social reminder_offers",
-    "permission": "social reminder_offers post_visits post_visit_queue", "travel": "travel reviews suggestions",
+    "permission": "social reminder_offers post_visits post_visit_queue", "travel": "travel ratings suggestions",
     "photo": "avatars photos photo_scan photo_countries", "analytics": "analytics",
 }
 TEST_AREAS = {
     "AdaptiveLayoutUITests": "globe reading profile", "ReplayUITests": "replay onboarding",
     "CountryLocationUITests": "globe", "WorldNicheUITests": "settings profile friends",
     "PostVisitUITests": "permission travel", "RankingSyncUITests": "travel",
+    "JournalLineUITests": "journal travel photo",
 }
 # Linux still runs secret, site, listing and backend security/contract checks on every event.
 LINUX = ("docs/", "licenses/", "marketing/", "metadata/", "tools/analytics/",

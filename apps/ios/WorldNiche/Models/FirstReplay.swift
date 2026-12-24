@@ -74,7 +74,9 @@ final class FirstReplay {
     func keep(_ list: [ReplayTrip], now: Date = .now) {
         let list = ReplayTrips.settled(list)
         guard !list.isEmpty else { discard(); return }
-        draft = Draft(id: UUID(), savedAt: now, trips: list)
+        // Editing or watching again must not turn a declined import back on.
+        offered = nil
+        draft = Draft(id: UUID(), savedAt: now, trips: list, keeps: keepsTrips)
         store()
     }
 
@@ -98,13 +100,14 @@ final class FirstReplay {
 
     func discard() {
         draft = nil
+        offered = nil
         defaults.removeObject(forKey: Self.draftKey)
         try? FileManager.default.removeItem(at: file)
     }
 
     /// An open app outlives the week too.
     func expire(now: Date = .now) {
-        if let draft, !draft.isCurrent(now) { discard(); offered = nil }
+        if let draft, !draft.isCurrent(now) { discard() }
     }
 
     // MARK: With an account
@@ -137,7 +140,7 @@ final class FirstReplay {
         // The list stays on the device until someone decides, so closing the
         // app is not an answer.
         let missing = Self.missing(from: travel, draft.trips)
-        if missing.isEmpty { discard(); offered = nil } else { offered = (owner, missing) }
+        if missing.isEmpty { discard() } else { offered = (owner, missing) }
     }
 
     static func missing(from travel: TravelStore, _ trips: [ReplayTrip]) -> [ReplayTrip] {
@@ -151,17 +154,21 @@ final class FirstReplay {
 
     /// Check again at the moment of saving. The Journal may have synced since.
     func accept(_ list: [ReplayTrip], in travel: TravelStore) -> Bool {
-        guard let owner = offered?.owner, travel.owner == owner else { return false }
-        let fresh = Self.missing(from: travel, ReplayTrips.settled(list)), countries = Set(fresh.map(\.country))
+        expire()
+        guard let offered, draft?.owner == offered.owner, travel.owner == offered.owner else { return false }
+        // A sheet from an earlier replay can finish dismissing after an account switch.
+        let ids = Set(list.map(\.id))
+        let selected = offered.trips.filter { ids.contains($0.id) }
+        guard !selected.isEmpty, selected.count == ids.count else { return false }
+        let fresh = Self.missing(from: travel, selected), countries = Set(fresh.map(\.country))
         let reviewed = Dictionary(grouping: travel.visits.filter { countries.contains($0.countryId) }, by: \.countryId)
-        guard travel.addSelectedCountries(fresh.map(\.visit), for: owner, reviewed: reviewed) != nil else { return false }
+        guard travel.addSelectedCountries(fresh.map(\.visit), for: offered.owner, reviewed: reviewed) != nil else { return false }
         decline()
         return true
     }
 
     func decline() {
         guard offered != nil else { return }
-        offered = nil
         discard()
     }
 
@@ -172,7 +179,6 @@ final class FirstReplay {
     /// data is erased. The welcome itself does not come back.
     func erase() {
         discard()
-        offered = nil
         saved = nil
         isOpen = false
     }

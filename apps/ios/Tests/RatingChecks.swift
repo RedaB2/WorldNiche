@@ -14,13 +14,13 @@ private struct TestVault: SocialSessionVault {
     func clear() throws {}
 }
 
-private final class ReviewTransport: URLProtocol, @unchecked Sendable {
+private final class RatingTransport: URLProtocol, @unchecked Sendable {
     override class func canInit(with request: URLRequest) -> Bool { true }
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
     override func stopLoading() {}
 
     override func startLoading() {
-        guard let url = request.url, url.host == "review.example.invalid",
+        guard let url = request.url, url.host == "ratings.example.invalid",
               request.value(forHTTPHeaderField: "Authorization") == "Bearer fixture" else {
             fatalError("Only local synthetic fixtures allowed")
         }
@@ -38,29 +38,23 @@ private final class ReviewTransport: URLProtocol, @unchecked Sendable {
         let body = try! JSONSerialization.jsonObject(with: data) as! [String: Any]
         precondition(body["p_owner"] as? String == owner.uuidString)
         let result: Any
+        var status = 200
         switch url.lastPathComponent {
-        case "country_reviews":
-            let review: [String: Any] = [
-                "id": revision.uuidString, "country_id": "MA", "rating": 5, "published_at": 1234,
-                "trip": "friends", "highlight": "music", "visit_id": visit.uuidString,
-                "tip_status": "pending", "tip": "Listen to live music."
-            ]
-            result = ["count": 1, "rating": 5.0, "mine": review, "reviews": [] as [String]]
         case "review_signals":
             result = ["MA": ["count": 3, "rating": 4.5, "affordable": 1, "moderate": 2, "pricey": 0]]
-        case "publish_country_review":
-            precondition(Set(body.keys) == ["p_owner","p_country","p_visit","p_previous","p_rating","p_trip",
-                "p_highlight","p_budget","p_year","p_tip"])
-            precondition(body["p_previous"] as? String == revision.uuidString)
-            precondition(body["p_rating"] as? Int == 3)
-            precondition(body["p_visit"] as? String == visit.uuidString)
-            precondition(body["p_year"] is NSNull && body["p_budget"] is NSNull)
-            precondition(body["p_tip"] as? String == "Two lines\nwith a tip.")
-            result = ["ok": true]
-        case "review_action":
-            precondition(body["p_revision"] as? String == revision.uuidString)
-            precondition(body["p_action"] as? String == "report_block" && body["p_reason"] as? String == "abuse")
-            result = ["ok": true]
+        case "country_ratings":
+            precondition(Set(body.keys) == ["p_owner"])
+            result = ["JP": ["rating": 4.8, "count": 312], "FR": ["rating": 5, "count": 2], "MA": ["rating": 9, "count": 40]]
+        case "rate_country":
+            precondition(Set(body.keys) == ["p_owner","p_country","p_rating"], "Nothing but the stars leaves the journal")
+            let country = body["p_country"] as! String
+            if let code = ["BR": "42501", "XX": "22023", "IT": "PGRST202", "ES": "PT429"][country] {
+                status = ["42501": 403, "22023": 400, "PGRST202": 404, "PT429": 429][code]!
+                result = ["code": code]
+            } else {
+                precondition(country == "JP" ? body["p_rating"] as? Int == 4 : body["p_rating"] is NSNull)
+                result = ["ok": true]
+            }
         case "send_postcard":
             precondition(Set(body.keys) == ["p_owner","p_friend","p_visit","p_country","p_year","p_styles"])
             precondition(body["p_friend"] as? String == friend.uuidString && body["p_visit"] as? String == visit.uuidString)
@@ -74,45 +68,43 @@ private final class ReviewTransport: URLProtocol, @unchecked Sendable {
             result = ["ok": true]
         default: fatalError("Unexpected RPC")
         }
-        let response = HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)!
+        let response = HTTPURLResponse(url: url, statusCode: status, httpVersion: nil, headerFields: nil)!
         client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
         client?.urlProtocol(self, didLoad: try! JSONSerialization.data(withJSONObject: result))
         client?.urlProtocolDidFinishLoading(self)
     }
 }
 
-@main struct ReviewChecks {
+@main struct RatingChecks {
     @MainActor static func main() async throws {
-        let configuration = SocialConfiguration(serviceURL: URL(string: "https://review.example.invalid")!,
+        let configuration = SocialConfiguration(serviceURL: URL(string: "https://ratings.example.invalid")!,
             publicAPIKey: "fixture", invitationHost: "example.invalid", privacyPolicyURL: nil, supportURL: nil)
         let session = URLSessionConfiguration.ephemeral
-        session.protocolClasses = [ReviewTransport.self]
+        session.protocolClasses = [RatingTransport.self]
         let api = SocialAPI(configuration: configuration, transport: URLSession(configuration: session), vault: TestVault())
-        let fresh = ReviewDraft(visit: visit)
-        precondition(fresh.tip.isEmpty && !fresh.ready && fresh.budget == nil && fresh.year == nil && fresh.rating == 0)
-        let feed = try await api.reviews(owner: owner, country: "MA")
-        precondition(feed.mine?.tipStatus == "pending" && feed.rating == 5.0 && feed.count == 1)
-        let newDraft = ReviewDraft(visit: visit, selectedRating: 4)
-        precondition(newDraft.rating == 4 && !newDraft.ready && newDraft.previous == nil && newDraft.tip.isEmpty)
-        let invalid = ReviewDraft(visit: visit, selectedRating: 6)
-        precondition(invalid.rating == 0 && !invalid.ready)
-        var draft = ReviewDraft(visit: visit, editing: feed.mine, selectedRating: 2)
-        precondition(draft.rating == 2 && draft.tip == "Listen to live music.")
-        draft.rating = 3
-        precondition(draft.ready && draft.highlight == .music && draft.trip == .friends && draft.previous == revision)
-        for invalid in ["www.example.invalid", "Hi\u{202e}!", String(repeating: "a", count: 501)] {
-            draft.tip = invalid
-            precondition(!draft.ready)
+        let ratings = try await api.countryRatings(owner: owner)
+        precondition(ratings == ["JP": CountryRating(rating: 4.8, count: 312)], "Small groups and bad values are left out")
+        try await api.rateCountry(owner: owner, country: "JP", stars: 4)
+        try await api.rateCountry(owner: owner, country: "FR", stars: nil)
+        for country in ["BR", "XX"] {
+            do {
+                try await api.rateCountry(owner: owner, country: country, stars: 3)
+                fatalError("A refusal looked like success")
+            } catch is CountryStarsRefused {}
         }
-        draft.tip = "  Two lines\nwith a tip.  "
+        // An older service or a rate limit is worth another try later.
+        for (country, expected) in [("IT", SocialError.rejected), ("ES", .rateLimited)] {
+            do {
+                try await api.rateCountry(owner: owner, country: country, stars: 3)
+                fatalError("A failure looked like success")
+            } catch let error as SocialError { precondition(error == expected) }
+        }
         do {
-            try await api.publishReview(owner: UUID(), country: "MA", draft: draft)
-            fatalError("Cross-account post allowed")
+            try await api.rateCountry(owner: UUID(), country: "JP", stars: 4)
+            fatalError("Cross-account rating allowed")
         } catch SocialError.signInRequired {}
-        try await api.publishReview(owner: owner, country: "MA", draft: draft)
         let signals = try await api.reviewSignals(owner: owner)
         precondition(signals["MA"] == ReviewSignal(count: 3, rating: 4.5, affordable: 1, moderate: 2, pricey: 0))
-        try await api.reviewAction(.report(.abuse, block: true), owner: owner, revision: revision)
         try await api.sendPostcard(owner: owner, recipient: friend, visit: visit, country: "MA", year: nil, styles: [])
         let cards = try await api.friendPostcards(owner: owner)
         precondition(cards.count == 1 && cards[0].sent && cards[0].styles == ["Art"] && cards[0].year == nil)
@@ -123,9 +115,9 @@ private final class ReviewTransport: URLProtocol, @unchecked Sendable {
         } catch SocialError.signInRequired {}
         try await api.forgetSession()
         do {
-            _ = try await api.reviews(owner: owner, country: "MA")
+            _ = try await api.countryRatings(owner: owner)
             fatalError("Signed-out read allowed")
         } catch SocialError.signInRequired {}
-        print("PASS: private review drafts, authenticated requests, explicit fields, signals, moderation, postcards and account isolation.")
+        print("PASS: country ratings, refusals, authenticated requests, explicit fields, signals, postcards and account isolation.")
     }
 }

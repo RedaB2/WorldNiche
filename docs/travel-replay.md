@@ -7,7 +7,7 @@ A globe flies through someone's trips and ends on their totals. New people see i
 1. **Welcome.** *Every trip you've ever taken.* **Show me my world** asks for Photos access. **Skip** goes to Sign in with Apple.
 2. **Building.** Photo locations and dates are checked on the device while the globe collects a few of the pictures.
 3. **Replay.** It ends with **Continue with Apple**, **Edit trips** and **Watch again**. Nothing can be shared yet.
-4. **Journal.** After sign-in the trips are already there. Nobody searches Photos twice.
+4. **Journal.** Trips from the replay appear under **Not rated yet**. Return visits share one country stamp and keep any stars already given. Tap the stamp to see the visits or set its stars.
 5. **Profile.** Name and portrait, then two favorite countries, then the profile check choice. **Later** skips all of it.
 6. **Share.** **Share my replay** appears once the profile is done.
 
@@ -20,7 +20,7 @@ A pending invitation always comes first. Someone who has signed in on the device
 | No access, no trips or a failed search | A short message, then sign-in |
 | App closed before sign-in | Trips stay on the device for seven days. They are excluded from backups. |
 | Someone signs in | The list belongs to that account from then on. If another person signs in, it is deleted. |
-| **Add my trips to my Journal** turned off at sign-in | The list is deleted at once and nothing is saved |
+| **Add my trips to my Journal** turned off | Watching again or editing trips keeps this choice. Sign-in deletes the list without saving any visits. |
 | New account, or an account with an empty Journal | Every trip is saved after the first completed sync |
 | Account that already has trips, connected friends or an earlier guest journal | Only trips that aren't there yet are offered. Nothing is added without a tap. The offer survives closing the app. |
 | Guest journal waiting on this device | That decision comes first |

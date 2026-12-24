@@ -328,15 +328,23 @@ struct StampBookArtwork: View {
         (0xF6D3C5, 0x7b3654, -0.047), (0xC8E6DC, 0x116974, 0.084)
     ]
 
-    fileprivate static func draw(_ country: Country?, index: Int, in context: CGContext,
-                                 center: CGPoint, unit: CGFloat, ground: UIColor?, wrapName: Bool = false) {
+    static func style(_ index: Int) -> Int { index % styles.count }
+
+    /// For a stamp on a peg, which leans on its own.
+    static func straight(_ country: Country, index: Int, in context: CGContext, unit: CGFloat, ground: UIColor) {
+        draw(country, index: index, in: context, center: CGPoint(x: unit / 2, y: unit * 75 / 129), unit: unit,
+             ground: ground, wrapName: true, tilted: false)
+    }
+
+    fileprivate static func draw(_ country: Country?, index: Int, in context: CGContext, center: CGPoint, unit: CGFloat,
+                                 ground: UIColor?, wrapName: Bool = false, tilted: Bool = true) {
         let style = styles[index % styles.count]
         let paper = UIColor(studio: style.paper)
         let color = UIColor(studio: style.ink)
         context.saveGState()
         defer { context.restoreGState() }
         context.translateBy(x: center.x, y: center.y)
-        context.rotate(by: style.angle)
+        if tilted { context.rotate(by: style.angle) }
         context.scaleBy(x: unit / 129, y: unit / 129)
         let frame = CGRect(x: -54, y: -64, width: 108, height: 128)
         paper.setFill()

@@ -4,7 +4,7 @@ import UniformTypeIdentifiers
 
 /// No URLSession or network. Models the RPC's revision and tombstone rules
 /// with tiny pages so even a short journal exercises restore pagination.
-private actor SyntheticTravelServer: TravelSyncing {
+actor SyntheticTravelServer: TravelSyncing, CountryStarsSending {
     enum Behavior {
         case normal, offline, loseReceipt, wrongOwner, missingReceipt, corruptReceipt, pause, stopAfterPage
         case missingRanking, reorderedReceipt, staleRanking
@@ -21,6 +21,22 @@ private actor SyntheticTravelServer: TravelSyncing {
             try? await Task.sleep(for: .milliseconds(2))
         }
         preconditionFailure("Expected a pending request")
+    }
+
+    struct Unavailable: Error {}
+    private(set) var ratings: [(country: String, stars: Int?, visited: Bool)] = []
+    private var refusal: (any Error)?
+    func refuseStars(_ error: (any Error)?) { refusal = error }
+
+    func rateCountry(owner: UUID, country: String, stars: Int?) async throws {
+        precondition(owner == self.owner)
+        if behavior == .offline { throw URLError(.notConnectedToInternet) }
+        if let refusal { throw refusal }
+        // The service only takes stars the synced visits still show.
+        guard stars == nil || rows.values.contains(where: { $0.payload?.countryId == country && $0.payload?.rating == stars }) else {
+            throw CountryStarsRefused()
+        }
+        ratings.append((country, stars, rows.values.contains { $0.payload?.countryId == country }))
     }
 
     init(_ owner: UUID) { self.owner = owner }
@@ -91,28 +107,12 @@ struct TravelChecks {
         phone.activate(owner, transport: server)
         await phone.synchronize()
         precondition(phone.save(lyon))
-        let first = phone.beginRankingInvitation(for: ["FR"])!
-        precondition(first.proposed == ["FR"] && phone.rankedCountryIDs.isEmpty && phone.isChoosingRanking)
-        precondition(phone.rankCountries(first.proposed, replacing: first.snapshot))
-        phone.finishRankingInvitation(first)
-        precondition(!phone.isChoosingRanking)
-        precondition(phone.save(paris) && phone.beginRankingInvitation(for: ["FR"]) == nil)
+        precondition(phone.rankCountries(["FR"], replacing: phone.rankingSnapshot))
+        precondition(phone.save(paris))
         let stale = phone.removal(ofCountry: "FR")
         precondition(phone.save(nice) && phone.save(kyoto))
         precondition(!phone.delete(stale) && phone.visits.count == 4)
-        let second = phone.beginRankingInvitation(for: ["JP", "JP", "FR", "IT"])!
-        phone.finishRankingInvitation(first)
-        precondition(phone.isChoosingRanking && second.proposed == ["FR", "JP"] && phone.rankedCountryIDs == ["FR"])
-        precondition(phone.rankCountries(second.proposed, replacing: second.snapshot))
-        phone.finishRankingInvitation(second)
-        precondition(!phone.isChoosingRanking)
-        phone.updatePublicStars(for: "FR", visit: lyon.id, stars: 4, workspace: phone.workspaceID)
-        precondition(phone.publicStars(for: lyon) == 4 && phone.publicStars(for: paris) == nil)
-        precondition(phone.visits.first(where: { $0.id == lyon.id })?.rating == nil)
-        phone.updatePublicStars(for: "FR", visit: paris.id, stars: 2, workspace: UUID())
-        precondition(phone.publicStars(for: lyon) == 4)
-        phone.updatePublicStars(for: "FR", visit: nil, stars: nil, workspace: phone.workspaceID)
-        precondition(phone.publicStars(for: lyon) == nil)
+        precondition(phone.rankCountries(["FR", "JP"]))
         let changed = phone.removal(ofCountry: "FR", year: 2025)
         var edited = paris
         edited.memory = "New details"
@@ -149,17 +149,6 @@ struct TravelChecks {
         precondition(duo.visits == [kyoto] && duo.rankedCountryIDs == ["JP"])
         precondition(!phone.delete(phone.removal(ofCountry: "FR")))
         precondition(!phone.hasPendingChanges && !duo.hasConflicts)
-        precondition(phone.save(TravelVisit(countryId: "IT")))
-        let old = phone.beginRankingInvitation(for: ["IT"])!
-        phone.suspend()
-        precondition(!phone.isChoosingRanking)
-        phone.activate(UUID())
-        precondition(phone.save(TravelVisit(countryId: "IT")))
-        let current = phone.beginRankingInvitation(for: ["IT"])!
-        phone.finishRankingInvitation(old)
-        precondition(phone.isChoosingRanking)
-        phone.finishRankingInvitation(current)
-        precondition(!phone.isChoosingRanking && phone.rankedCountryIDs.isEmpty)
     }
 
     private static func checkRankingConflictWithPendingDeletes(in root: URL) async {
@@ -522,9 +511,8 @@ struct TravelChecks {
         precondition(choices.save(to: phone, owner: owner))
         precondition(phone.visits.count == 3 && phone.hasPendingChanges)
         precondition(!choices.save(to: phone, owner: owner) && review().hints.isEmpty)
-        let ranking = phone.beginRankingInvitation(for: choices.newCountries)!
-        precondition(ranking.added == ["LB"])
-        phone.finishRankingInvitation(ranking)
+        // New countries wait without stars. Nothing asks for an order.
+        precondition(phone.countries.map(\.id) == ["LB", "US"] && phone.countries.allSatisfy { $0.rank == nil })
         await phone.synchronize()
         await server.set(.normal)
         await phone.synchronize()
@@ -560,7 +548,7 @@ struct TravelChecks {
             precondition(repair.chosen.isEmpty && repair.updates.isEmpty)
             repair.toggle(january)
             repair.toggle(march)
-            precondition(repair.newCountries.isEmpty && repair.save(to: local, owner: nil))
+            precondition(repair.save(to: local, owner: nil))
             var expected = old
             expected.year = 2024
             expected.month = 1
@@ -665,6 +653,16 @@ struct TravelChecks {
     static func main() async throws {
         let root = URL.temporaryDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory)
         defer { try? FileManager.default.removeItem(at: root) }
+        checkStrings()
+        checkStationaryHolds()
+        checkPhotoDates()
+        try await checkCountryStars(in: root)
+        try await checkStarsInEditor(in: root)
+        try await checkStarsAreAtomic(in: root)
+        try await checkStarsGuards(in: root)
+        try await checkStarsQueue(in: root)
+        try await checkStarsTiming(in: root)
+        try await checkOldLog(in: root, fixture: Data(contentsOf: URL(filePath: CommandLine.arguments[1])))
         await checkRankings(in: root)
         await checkStampRemoval(in: root)
         await checkRankingConflictWithPendingDeletes(in: root)
@@ -787,7 +785,9 @@ struct TravelChecks {
         precondition(phone.visits.count == 3 && phone.conflicts == [mine] && !phone.save(latest))
         precondition(phone.resolve(mine, keepLocal: false, replacing: nil))
         precondition(phone.rankedCountryIDs == ["FR"])
-        precondition(phone.delete(repeatTrip) && phone.rankedCountryIDs.isEmpty)
+        // The return trip kept the country’s stars when the rated visit went.
+        precondition(phone.visits.first { $0.id == repeatTrip.id }?.rating == 5)
+        precondition(phone.delete(phone.removal(ofCountry: "FR")) && phone.rankedCountryIDs.isEmpty)
         await phone.synchronize()
         await duo.synchronize()
         precondition(duo.visits == [partial, unknown] && duo.rankedCountryIDs.isEmpty)
@@ -833,6 +833,6 @@ struct TravelChecks {
         precondition(!blocked.save(visit) && blocked.errorMessage != nil)
         let after = try Data(contentsOf: damaged)
         precondition(after == Data([1,2,3]))
-        print("PASS: private visits, selected countries, photo return trips, partial dates, device isolation, offline edits, replay, conflicts, rankings, paging, restore, erasure and Passport.")
+        print("PASS: private visits, selected countries, photo return trips, partial dates, device isolation, offline edits, replay, conflicts, stars, rankings, paging, restore, erasure and Passport.")
     }
 }

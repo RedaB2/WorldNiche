@@ -71,6 +71,9 @@ private struct TravelLog: Codable {
     var pendingRanking: Set<UUID> = []
     var rankingDraft: [String]?
     var importedGuestVisits: Bool?
+    // Optional like every later addition, so an older file still opens.
+    var unsentStars: [String: UnsentStars]?
+    var hasSharedStars: Bool?
 
     // An unreadable file must never be mistaken for an empty log or a
     // partially lost queue. Validate before presenting or writing over it.
@@ -78,6 +81,7 @@ private struct TravelLog: Codable {
         guard cursor >= 0, owner != nil || (pending.isEmpty && pendingRanking.isEmpty),
               ranking?.validOrder != false, (ranking?.revision ?? 0) >= 0,
               rankingDraft.map(CountryRanking.valid) != false,
+              unsentStars?.values.allSatisfy({ (1...5).contains($0.stars ?? 1) }) != false,
               pendingRanking.isEmpty || ranking.map({ pendingRanking.contains($0.operation) }) == true,
               records.allSatisfy({ $0.key == $0.value.id && $0.value.revision >= 0 && $0.value.validContents }),
               drafts.allSatisfy({ $0.key == $0.value.id && records[$0.key] != nil && $0.value.isValid(asOf: .distantFuture) })
@@ -128,6 +132,25 @@ private struct TravelLog: Codable {
         // Retain earlier operation IDs until acknowledged. If a response is lost
         // and the same phone edits again, its earlier write is not a conflict.
         if owner != nil { pending[id, default: []].insert(op) }
+    }
+
+    func visits(to country: String) -> [TravelVisit] {
+        records.values.compactMap(\.payload).filter { $0.countryId == country }
+    }
+
+    mutating func writeStars(_ stars: Int?, to country: String) {
+        for var visit in visits(to: country) where visit.rating != stars {
+            visit.rating = stars
+            write(visit.id, value: visit)
+        }
+    }
+
+    /// Stars never outlive the last visit, on this device or in the average.
+    mutating func discardStarsWithoutVisits() {
+        guard unsentStars != nil else { return }
+        let live = Set(records.values.compactMap { $0.payload?.countryId })
+        let kept = unsentStars?.filter { live.contains($0.key) }
+        unsentStars = kept?.isEmpty == true ? nil : kept
     }
 
     mutating func reconcile(_ row: VisitChange) throws {
@@ -198,6 +221,8 @@ final class TravelStore {
     private let directory: URL
     private var log = TravelLog(owner: nil)
     private(set) var visits: [TravelVisit] = []
+    /// Every visited country, in the order the Journal shows it.
+    private(set) var countries: [JournalCountry] = []
     private(set) var errorMessage: String?
     private(set) var isSyncing = false
     private var checked = false
@@ -207,6 +232,18 @@ final class TravelStore {
     @ObservationIgnored private var retryTask: Task<Void, Never>?
     @ObservationIgnored private var retryIndex = 0
     private let retryDelays: [Duration]
+    /// Whether this account has rated a country since stars began to count toward the average.
+    var hasSharedStars: Bool { log.hasSharedStars == true }
+    @ObservationIgnored private var starsTask: Task<Void, Never>?
+    /// Every change starts the wait again, so only the last choice is sent.
+    @ObservationIgnored private var starsReady = ContinuousClock.now
+    private let starsDelay: Duration
+    /// Changes when the average may include something new from this account.
+    private(set) var starsSent = 0
+    /// True until the person has left their stars alone for a moment.
+    private(set) var isChangingStars = false
+    @ObservationIgnored private var settleTask: Task<Void, Never>?
+    private let settleDelay: Duration
     /// Scope asynchronous selections even across a sign-out followed by the same login.
     private(set) var workspaceID = UUID()
 
@@ -262,18 +299,21 @@ final class TravelStore {
         }
         if ids == rankedCountryIDs { return true }
         var next = log
-        var order = ids
-        if owner != nil, let previous = log.ranking {
-            // If a local deletion is still pending, the user can only reorder
-            // visible countries. Keep any hidden slots until the server checks
-            // for visits added on a different device.
-            let visible = Set(visits.map(\.countryId))
-            for (index, id) in previous.ids.enumerated() where !visible.contains(id) {
-                order.insert(id, at: min(index, order.count))
-            }
-        }
-        next.rank(order)
+        next.rank(keepingHiddenSlots(in: ids))
         return commit(next)
+    }
+
+    /// If a local deletion is still pending, only visible countries can move.
+    /// Keep the hidden slots until the server checks for visits added on a
+    /// different device.
+    private func keepingHiddenSlots(in ids: [String]) -> [String] {
+        guard owner != nil, let previous = log.ranking else { return ids }
+        var order = ids
+        let visible = Set(visits.map(\.countryId))
+        for (index, id) in previous.ids.enumerated() where !visible.contains(id) {
+            order.insert(id, at: min(index, order.count))
+        }
+        return order
     }
 
     @discardableResult
@@ -291,51 +331,88 @@ final class TravelStore {
         return commit(next)
     }
 
-    // Public stars are learned only when the owner opens a review. They never
-    // change private visit ratings, sync with the journal or feed suggestions.
-    private var reviewStars = [String: (visit: UUID, stars: Int)]()
-
-    func publicStars(for visit: TravelVisit) -> Int? {
-        guard let review = reviewStars[visit.countryId], review.visit == visit.id else { return nil }
-        return review.stars
+    /// What the person saw when they picked a stamp up. A sync that changes
+    /// the strings under their finger must not decide where the stamp lands.
+    struct StarsSnapshot: Equatable {
+        fileprivate let workspace: UUID
+        fileprivate let order: [String]
+        fileprivate let stars: [Int?]
     }
 
-    func updatePublicStars(for country: String, visit: UUID?, stars: Int?, workspace: UUID) {
-        guard workspace == workspaceID, isAvailable, owner != nil else { return }
-        guard let visit, let stars, (1...5).contains(stars), log.records[visit]?.payload?.countryId == country else {
-            reviewStars[country] = nil
-            return
+    var starsSnapshot: StarsSnapshot {
+        StarsSnapshot(workspace: workspaceID, order: countries.map(\.id), stars: countries.map(\.stars))
+    }
+
+    enum StarsResult: Equatable {
+        case saved, unchanged, blocked(String)
+    }
+
+    /// Why this country can't be rated right now, in words for the person.
+    func starsBlocked(for country: String) -> String? {
+        if locked { return "Your Journal isn’t open yet. Try again in a moment." }
+        if log.moreToPull == true { return "Your visits are still syncing. Try again in a moment." }
+        if log.rankingDraft != nil || log.drafts.values.contains(where: { $0.countryId == country }) {
+            return "Compare your edits first, then change the stars."
         }
-        reviewStars[country] = (visit, stars)
+        return nil
     }
 
-    // Keep this in memory only. Each sheet can release just its own invitation.
-    private var activeRankingInvitations = Set<UUID>()
-    var isChoosingRanking: Bool { !activeRankingInvitations.isEmpty }
-
-    struct RankingInvitation {
-        fileprivate let id = UUID()
-        let snapshot: RankingSnapshot
-        let added: [String]
-        var proposed: [String] { snapshot.ids + added }
+    /// Set, change or clear a country's stars and place it within its level.
+    /// Without a position, a changed country goes first in its new level.
+    @discardableResult
+    func rate(_ country: String, stars: Int?, at position: Int? = nil,
+              replacing snapshot: StarsSnapshot? = nil) -> StarsResult {
+        if let reason = starsBlocked(for: country) { return .blocked(reason) }
+        guard snapshot == nil || snapshot == starsSnapshot,
+              let current = countries.first(where: { $0.id == country }), (1...5).contains(stars ?? 1) else {
+            return .blocked("Your Journal just changed. Try again.")
+        }
+        var next = log
+        guard applyStars(stars, to: current, at: position, in: &next) else { return .unchanged }
+        guard commit(next) else { return .blocked(errorMessage ?? "Couldn’t save your stars. Try again.") }
+        settle()
+        return .saved
     }
 
-    /// Only a successful local addition can present this invitation. Restores,
-    /// edits and already ranked return trips never interrupt the person.
-    func beginRankingInvitation(for countries: [String]) -> RankingInvitation? {
-        guard canRankCountries else { return nil }
-        let snapshot = rankingSnapshot
-        var seen = Set(snapshot.ids)
-        let added = countries.filter { snapshot.countries.contains($0) && seen.insert($0).inserted }
-        guard !added.isEmpty else { return nil }
-        let invitation = RankingInvitation(snapshot: snapshot, added: added)
-        activeRankingInvitations.insert(invitation.id)
-        return invitation
+    private func settle() {
+        settleTask?.cancel()
+        isChangingStars = true
+        settleTask = Task { [weak self, settleDelay] in
+            do { try await Task.sleep(for: settleDelay) } catch { return }
+            self?.isChangingStars = false
+        }
     }
 
-    func finishRankingInvitation(_ invitation: RankingInvitation) {
-        guard invitation.snapshot.workspace == workspaceID else { return }
-        activeRankingInvitations.remove(invitation.id)
+    /// The person moved on, so nothing needs to wait for another star.
+    func finishChangingStars() {
+        settleTask?.cancel()
+        isChangingStars = false
+    }
+
+    /// Visits, order and the unsent average change together or not at all.
+    private func applyStars(_ stars: Int?, to country: JournalCountry, at position: Int?, in next: inout TravelLog) -> Bool {
+        let id = country.id
+        let changed = country.stars != stars
+        guard changed || (stars != nil && position != nil) else { return false }
+        if changed {
+            next.writeStars(stars, to: id)
+            if owner != nil {
+                next.unsentStars = (next.unsentStars ?? [:]).merging([id: UnsentStars(stars: stars)]) { $1 }
+                if stars != nil { next.hasSharedStars = true }
+                starsReady = .now + starsDelay
+            }
+        }
+        var rated = countries.filter { $0.stars != nil && $0.id != id }
+        if let stars {
+            let first = rated.firstIndex { $0.stars! <= stars } ?? rated.count
+            let count = rated.count { $0.stars == stars }
+            rated.insert(country, at: first + min(max(position ?? 0, 0), count))
+        }
+        let order = JournalCountry.savedOrder(rated: rated.map(\.id), ranking: rankedCountryIDs,
+                                              unrated: stars == nil ? id : nil)
+        if order != rankedCountryIDs { next.rank(keepingHiddenSlots(in: order)) }
+        else if !changed { return false }
+        return true
     }
 
     var status: String? {
@@ -353,8 +430,10 @@ final class TravelStore {
     }
 
     init(directory: URL, retryDelays: [Duration] = [.seconds(3), .seconds(15), .seconds(60)],
-         startSuspended: Bool = false) {
+         starsDelay: Duration = .seconds(2), settleDelay: Duration = .seconds(8), startSuspended: Bool = false) {
         self.directory = directory
+        self.starsDelay = starsDelay
+        self.settleDelay = settleDelay
         self.retryDelays = retryDelays
         self.photos = TravelPhotoStore(directory: directory.appending(path: "photos", directoryHint: .isDirectory))
         if !startSuspended { activate(nil) }
@@ -396,8 +475,10 @@ final class TravelStore {
     func suspend() {
         whereNextTask?.cancel()
         whereNextTask = nil
-        activeRankingInvitations.removeAll()
-        reviewStars.removeAll()
+        starsTask?.cancel()
+        starsTask = nil
+        settleTask?.cancel()
+        isChangingStars = false
         photos.suspend()
         worker?.cancel()
         worker = nil
@@ -411,6 +492,7 @@ final class TravelStore {
         locked = true
         log = TravelLog(owner: nil)
         visits = []
+        countries = []
         errorMessage = nil
     }
 
@@ -498,10 +580,16 @@ final class TravelStore {
 
     private func publish(_ value: TravelLog) {
         log = value
-        visits = value.records.values.compactMap(\.payload).sorted(by: TravelVisit.newestFirst)
+        // Leave the strings alone when a sync only confirms what they show.
+        let visits = value.records.values.compactMap(\.payload).sorted(by: TravelVisit.newestFirst)
+        if visits != self.visits { self.visits = visits }
+        let countries = JournalCountry.inOrder(visits, ranking: value.ranking?.ids ?? [])
+        if countries != self.countries { self.countries = countries }
     }
 
-    private func persist(_ value: TravelLog) -> Bool {
+    private func persist(_ proposed: TravelLog) -> Bool {
+        var value = proposed
+        value.discardStarsWithoutVisits()
         guard !locked, value.owner == owner else {
             errorMessage = "Your travel log is unavailable. Please try again."
             return false
@@ -531,8 +619,7 @@ final class TravelStore {
         return persist(next)
     }
 
-    @discardableResult
-    func save(_ visit: TravelVisit, replacing previous: TravelVisit? = nil) -> Bool {
+    private func canWrite(_ visit: TravelVisit, replacing previous: TravelVisit?) -> Bool {
         guard visit.isValid() else {
             errorMessage = "Check your date, trip details and note length."
             return false
@@ -543,9 +630,49 @@ final class TravelStore {
             errorMessage = "This visit changed. Reopen it before editing."
             return false
         }
+        return true
+    }
+
+    @discardableResult
+    func save(_ visit: TravelVisit, replacing previous: TravelVisit? = nil) -> Bool {
+        guard canWrite(visit, replacing: previous) else { return false }
         var next = log
         next.write(visit.id, value: visit)
         return commit(next)
+    }
+
+    enum StarsEdit: Equatable { case keep, set(Int?) }
+
+    /// Save from the editor, where the stars belong to the country. The visit
+    /// carries them too, so they survive removing or redating another visit.
+    func save(_ visit: TravelVisit, replacing previous: TravelVisit?, stars: StarsEdit) -> Bool {
+        let country = countries.first { $0.id == visit.countryId }
+            ?? JournalCountry(id: visit.countryId, stars: nil, rank: nil, visits: [])
+        var chosen = country.stars
+        if case .set(let value) = stars { chosen = value }
+        var visit = visit
+        visit.rating = chosen
+        guard canWrite(visit, replacing: previous) else { return false }
+        if chosen != country.stars, let reason = starsBlocked(for: country.id) {
+            errorMessage = reason
+            return false
+        }
+        var next = log
+        next.write(visit.id, value: visit)
+        if chosen != country.stars { _ = applyStars(chosen, to: country, at: nil, in: &next) }
+        else { keepStars(of: country, in: &next) }
+        guard commit(next) else { return false }
+        if chosen != country.stars { settle() }
+        return true
+    }
+
+    /// Older versions could rate each visit. Removing or redating one of them
+    /// must not quietly change the country's stars.
+    private func keepStars(of country: JournalCountry, in next: inout TravelLog) {
+        let visits = next.visits(to: country.id)
+        guard !visits.isEmpty, JournalCountry.stars(for: visits) != country.stars,
+              starsBlocked(for: country.id) == nil else { return }
+        next.writeStars(country.stars, to: country.id)
     }
 
     /// Save the entire reviewed batch or nothing. A matching ID explicitly
@@ -648,6 +775,7 @@ final class TravelStore {
         }
         var next = log
         for visit in selection.visits { next.write(visit.id, value: nil) }
+        if let country = countries.first(where: { $0.id == id }) { keepStars(of: country, in: &next) }
         // Signed-in orders are pruned atomically by the server. Another
         // device may have logged a return trip while this one was offline.
         if owner == nil, !next.records.values.contains(where: { $0.payload?.countryId == id }),
@@ -748,6 +876,7 @@ final class TravelStore {
                         }
                         self.checked = true
                         self.errorMessage = nil
+                        self.sendStars()
                         return
                     }
                 }
@@ -762,6 +891,53 @@ final class TravelStore {
                 }
             }
         }
+    }
+
+    // The average can wait. It has its own quiet queue behind the visits it
+    // depends on, and a failure never reaches the person or delays the journal.
+    private func sendStars() {
+        guard starsTask == nil, log.unsentStars != nil, !locked, let owner,
+              let service = transport as? any CountryStarsSending else { return }
+        let run = workspaceID
+        starsTask = Task { [weak self, starsDelay, retryDelays] in
+            defer { if let self, self.workspaceID == run { self.starsTask = nil } }
+            // Someone trying out a rating sends only the one they settle on.
+            for delay in [starsDelay] + retryDelays {
+                do { try await Task.sleep(for: delay) } catch { return }
+                do {
+                    while true {
+                        while let ready = self?.starsReady, ready > .now { try await Task.sleep(until: ready) }
+                        guard let (country, unsent) = self?.nextUnsentStars(in: run) else { return }
+                        do { try await service.rateCountry(owner: owner, country: country, stars: unsent.stars) }
+                        catch is CountryStarsRefused { }
+                        guard let self, self.workspaceID == run, !Task.isCancelled else { return }
+                        guard self.finishStars(country, unsent.operation) else { return }
+                        self.starsSent += 1
+                    }
+                } catch {
+                    if Task.isCancelled { return }
+                }
+            }
+        }
+    }
+
+    private func nextUnsentStars(in run: UUID) -> (String, UnsentStars)? {
+        guard workspaceID == run, !hasPendingChanges else { return nil }
+        let blocked = Set(log.drafts.values.map(\.countryId))
+        for (country, unsent) in (log.unsentStars ?? [:]).sorted(by: { $0.key < $1.key }) where !blocked.contains(country) {
+            // Newer stars from another device replaced these, and that device sends its own.
+            if countries.first(where: { $0.id == country })?.stars == unsent.stars { return (country, unsent) }
+            guard finishStars(country, unsent.operation) else { return nil }
+        }
+        return nil
+    }
+
+    private func finishStars(_ country: String, _ operation: UUID) -> Bool {
+        guard log.unsentStars?[country]?.operation == operation else { return true }
+        var next = log
+        next.unsentStars?[country] = nil
+        if next.unsentStars?.isEmpty == true { next.unsentStars = nil }
+        return persist(next)
     }
 
     private func scheduleRetry(in workspace: UUID) {
