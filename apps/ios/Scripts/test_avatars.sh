@@ -6,6 +6,7 @@ trap 'rm -rf "$check_dir"' EXIT
 swiftc -swift-version 6 \
   "$project_dir/WorldNiche/Models/DailyQuiz.swift" \
   "$project_dir/WorldNiche/Models/Country.swift" \
+  "$project_dir/WorldNiche/Models/CountryRatings.swift" \
   "$project_dir/WorldNiche/Models/DiscoveryJournal.swift" \
   "$project_dir/WorldNiche/Models/CountryReadingProgress.swift" \
   "$project_dir/WorldNiche/Models/Social/SocialModels.swift" \

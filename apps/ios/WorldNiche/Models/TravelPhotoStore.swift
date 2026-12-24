@@ -457,7 +457,7 @@ final class TravelPhotoStore {
     // ImageIO can synthesize a fresh EXIF color-space block even on a bare bitmap.
     // Walk marker lengths up to the scan, dropping metadata and comments without
     // searching compressed scan data for coincidental byte sequences.
-    nonisolated private static func stripped(_ input: Data) throws -> Data {
+    nonisolated static func stripped(_ input: Data) throws -> Data {
         var output = Data(input.prefix(2))
         var cursor = 2
         while cursor + 4 <= input.count, input[cursor] == 0xff {

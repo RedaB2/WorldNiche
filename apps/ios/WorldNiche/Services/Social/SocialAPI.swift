@@ -540,6 +540,7 @@ actor SocialAPI {
             // The first 401 already retried with a fresh token. SQLSTATE 28000
             // means the server rejected this session independently of JWT age.
             if error.status == 401 || error.code == "28000" { try await expireSession() }
+            if path == "rest/v1/rpc/rate_country", ["42501", "22023"].contains(error.code) { throw CountryStarsRefused() }
             switch error.status {
             case 404 where ["friend_passports", "supports_private_reading", "profile_stamps", "set_profile_stamps"]
                 .contains(where: { path == "rest/v1/rpc/\($0)" }):

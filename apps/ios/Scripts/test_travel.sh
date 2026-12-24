@@ -7,12 +7,12 @@ cp "$project_dir"/WorldNiche/Resources/{countries,photo-time-zones}.json "$check
 swiftc -swift-version 6 \
   "$project_dir/WorldNiche/Models/Country.swift" \
   "$project_dir"/WorldNiche/Models/{PhotoCalendar,PhotoCountryScan,PhotoVisitReview}.swift \
-  "$project_dir/WorldNiche/Models/TravelVisit.swift" \
+  "$project_dir"/WorldNiche/Models/{TravelVisit,CountryRatings,JournalCountry,JournalStrings}.swift \
   "$project_dir/WorldNiche/Models/TravelPhotoStore.swift" \
   "$project_dir/WorldNiche/Models/TravelStore.swift" \
   "$project_dir/WorldNiche/Models/PassportSummary.swift" \
-  "$project_dir/Tests/TravelChecks.swift" -o "$check_dir/travel-checks"
-TMPDIR="$check_dir/" "$check_dir/travel-checks"
+  "$project_dir"/Tests/{TravelChecks,CountryStarsChecks}.swift -o "$check_dir/travel-checks"
+TMPDIR="$check_dir/" "$check_dir/travel-checks" "$project_dir/Tests/Fixtures/travel-log-2.0.1.json"
 
 swiftc -swift-version 6 \
   "$project_dir/WorldNiche/Models/Country.swift" \

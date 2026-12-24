@@ -52,10 +52,6 @@ struct PhotoVisitReview {
 
     func alreadyLogged(_ country: String) -> Bool { reviewed[country] != nil }
 
-    var newCountries: [String] {
-        hints.filter { chosen.contains($0.id) && !alreadyLogged($0.country) }.map(\.country)
-    }
-
     mutating func toggle(_ hint: PhotoCountryHint) {
         if chosen.insert(hint.id).inserted {
             updates[hint.id] = original(for: hint)

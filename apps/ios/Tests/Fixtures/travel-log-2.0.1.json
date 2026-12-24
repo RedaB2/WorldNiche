@@ -1,0 +1,143 @@
+{
+ "cursor": 6,
+ "drafts": [],
+ "lastSyncedAt": 819761820.225822,
+ "moreToPull": false,
+ "owner": "11111111-1111-4111-8111-111111111111",
+ "pending": [
+  "82727578-94D0-4453-8986-9E60BE9A427C",
+  [
+   "2F65F479-1B7B-4CF2-A7C9-7FC3A9DF35A1"
+  ]
+ ],
+ "pendingRanking": [],
+ "ranking": {
+  "ids": [
+   "IT",
+   "FR",
+   "JP"
+  ],
+  "operation": "350CC205-02C4-4091-9E7D-B737E260629C",
+  "revision": 1
+ },
+ "records": [
+  "65D8AE6D-DFB9-4735-8EF6-DD815D1A7647",
+  {
+   "deleted": false,
+   "id": "65D8AE6D-DFB9-4735-8EF6-DD815D1A7647",
+   "operation": "0B8F9511-D1FF-4D48-B29D-3B2F3BD97DD8",
+   "payload": {
+    "city": "Synthetic",
+    "countryId": "IT",
+    "createdAt": 1700000004,
+    "id": "65D8AE6D-DFB9-4735-8EF6-DD815D1A7647",
+    "memory": "",
+    "styles": [],
+    "year": 2022
+   },
+   "revision": 1
+  },
+  "AB2E1554-D5C9-4443-94DD-E985A9739070",
+  {
+   "deleted": false,
+   "id": "AB2E1554-D5C9-4443-94DD-E985A9739070",
+   "operation": "D7BB4F9A-608B-4041-97D6-7FADB9D23096",
+   "payload": {
+    "city": "Synthetic",
+    "countryId": "MA",
+    "createdAt": 1700000005,
+    "id": "AB2E1554-D5C9-4443-94DD-E985A9739070",
+    "memory": "",
+    "styles": [],
+    "year": 2021
+   },
+   "revision": 5
+  },
+  "42C810C2-9A93-4F27-A0CE-7B83776EDE3D",
+  {
+   "deleted": false,
+   "id": "42C810C2-9A93-4F27-A0CE-7B83776EDE3D",
+   "operation": "F950FECA-9687-4CC6-AD36-B5110E29E2DF",
+   "payload": {
+    "city": "Synthetic",
+    "countryId": "FR",
+    "createdAt": 1700000001,
+    "id": "42C810C2-9A93-4F27-A0CE-7B83776EDE3D",
+    "memory": "",
+    "rating": 2,
+    "styles": [],
+    "year": 2020
+   },
+   "revision": 4
+  },
+  "82727578-94D0-4453-8986-9E60BE9A427C",
+  {
+   "deleted": false,
+   "id": "82727578-94D0-4453-8986-9E60BE9A427C",
+   "operation": "2F65F479-1B7B-4CF2-A7C9-7FC3A9DF35A1",
+   "payload": {
+    "city": "Synthetic",
+    "countryId": "PT",
+    "createdAt": 1700000007,
+    "id": "82727578-94D0-4453-8986-9E60BE9A427C",
+    "memory": "",
+    "rating": 3,
+    "styles": [],
+    "year": 2025
+   },
+   "revision": 0
+  },
+  "BB61BFFF-FD57-4042-867A-9FA0D2BF3ACE",
+  {
+   "deleted": false,
+   "id": "BB61BFFF-FD57-4042-867A-9FA0D2BF3ACE",
+   "operation": "452C5DCB-E763-4BE9-92DC-BA2BCDBF47B7",
+   "payload": {
+    "city": "Synthetic",
+    "countryId": "ES",
+    "createdAt": 1700000006,
+    "id": "BB61BFFF-FD57-4042-867A-9FA0D2BF3ACE",
+    "memory": "",
+    "rating": 4,
+    "styles": [],
+    "year": 2019
+   },
+   "revision": 3
+  },
+  "99367F65-F4B7-40A6-A074-62DE2574E247",
+  {
+   "deleted": false,
+   "id": "99367F65-F4B7-40A6-A074-62DE2574E247",
+   "operation": "DA799C99-78DF-4042-A00D-1F31CE4B33B0",
+   "payload": {
+    "city": "Synthetic",
+    "countryId": "FR",
+    "createdAt": 1700000002,
+    "id": "99367F65-F4B7-40A6-A074-62DE2574E247",
+    "memory": "",
+    "rating": 4,
+    "styles": [],
+    "year": 2024
+   },
+   "revision": 6
+  },
+  "369970BA-3C86-477F-B111-E4B30AA2619C",
+  {
+   "deleted": false,
+   "id": "369970BA-3C86-477F-B111-E4B30AA2619C",
+   "operation": "2E8886E8-A45C-4E70-A9F8-E755D44808F1",
+   "payload": {
+    "city": "Synthetic",
+    "countryId": "JP",
+    "createdAt": 1700000003,
+    "id": "369970BA-3C86-477F-B111-E4B30AA2619C",
+    "memory": "A synthetic note.",
+    "rating": 5,
+    "styles": [],
+    "year": 2023
+   },
+   "revision": 2
+  }
+ ],
+ "suggestionSettings": "BA=="
+}

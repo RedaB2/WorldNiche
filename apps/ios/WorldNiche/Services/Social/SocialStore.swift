@@ -28,6 +28,8 @@ final class SocialStore {
     private var stampRequest = UUID()
     private var savingStamps = false
     private(set) var profileStampsAvailable = true
+    /// Travelers' averages by country. Kept in memory for this account only.
+    private(set) var countryRatings: [String: CountryRating] = [:]
     var errorMessage: String?
     private(set) var connectedFriend: FriendConnection?
     private(set) var invitationURL: URL?
@@ -786,6 +788,16 @@ final class SocialStore {
         await travel.synchronize()
     }
 
+    /// Averages are a bonus. Without them the Journal simply shows none.
+    func refreshCountryRatings() async {
+        guard let owner = activeOwner, let api, let ratings = try? await api.countryRatings(owner: owner),
+              activeOwner == owner, ratings != countryRatings else { return }
+        countryRatings = ratings
+    }
+
+    /// Whether this account's stars can count toward the average.
+    var sharesStars: Bool { activeOwner != nil && profile?.communityRestricted != true }
+
     func synchronizeExploration() async {
         if let journalSyncTask {
             let startedIn = generation
@@ -1279,6 +1291,7 @@ final class SocialStore {
             if let data = try? JSONEncoder().encode(previous) { defaults.set(data, forKey: workspaceKey(localOwnerID)) }
         }
         localOwnerID = owner
+        countryRatings = [:]
         restoreProfileStamps()
         if let owner { quiz.activate(owner) } else { quiz.suspend() }
         hasLoadedProfile = false
