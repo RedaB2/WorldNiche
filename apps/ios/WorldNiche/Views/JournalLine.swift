@@ -90,7 +90,7 @@ final class JournalLine: NSObject {
     @ObservationIgnored private var hasAppeared = false
     @ObservationIgnored fileprivate weak var board: UIView?
     @ObservationIgnored fileprivate weak var scroll: UIScrollView?
-    @ObservationIgnored fileprivate var hold: UILongPressGestureRecognizer?
+    @ObservationIgnored fileprivate var hold: StampHold?
 
     var stamp: CGFloat { space.stamp }
 
@@ -514,14 +514,12 @@ struct JournalHold: UIViewRepresentable {
 
     final class Board: UIView, UIGestureRecognizerDelegate {
         private let line: JournalLine
-        private lazy var hold = UILongPressGestureRecognizer(target: self, action: #selector(held))
+        private lazy var hold = StampHold(target: self, action: #selector(held))
 
         init(line: JournalLine) {
             self.line = line
             super.init(frame: .zero)
             isUserInteractionEnabled = false
-            hold.minimumPressDuration = 0.22
-            hold.allowableMovement = 7
             hold.delegate = self
         }
 
@@ -549,7 +547,7 @@ struct JournalHold: UIViewRepresentable {
         @objc private func held() {
             switch hold.state {
             case .began:
-                if !line.lift(at: hold.location(in: self)) {
+                if !line.lift(at: convert(hold.start, from: nil)) {
                     hold.isEnabled = false
                     hold.isEnabled = true
                 }
@@ -567,5 +565,50 @@ struct JournalHold: UIViewRepresentable {
         func gestureRecognizer(_ gesture: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool {
             !(other is UIPanGestureRecognizer)
         }
+    }
+}
+
+/// A short hold. It goes by the time of the touches themselves, so a moment
+/// when the app was busy can't turn a hold into a swipe.
+final class StampHold: UIGestureRecognizer {
+    private static let duration = 0.22, slack: CGFloat = 7
+    /// Where the finger landed, in the window.
+    private(set) var start = CGPoint.zero
+    private var began: TimeInterval = 0
+    private var finger: UITouch?
+    private var timer: Timer?
+
+    override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
+        for touch in touches where touch !== finger {
+            guard finger == nil else { ignore(touch, for: event); continue }
+            finger = touch
+            start = touch.location(in: nil)
+            began = touch.timestamp
+            timer = .scheduledTimer(timeInterval: Self.duration, target: self, selector: #selector(held), userInfo: nil, repeats: false)
+        }
+    }
+
+    @objc private func held() { if state == .possible { state = .began } }
+
+    override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent) {
+        guard let finger, touches.contains(finger) else { return }
+        guard state == .possible else { state = .changed; return }
+        let point = finger.location(in: nil)
+        if finger.timestamp - began >= Self.duration { state = .began }
+        else if hypot(point.x - start.x, point.y - start.y) > Self.slack { state = .failed }
+    }
+
+    override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent) {
+        state = state == .possible ? .failed : .ended
+    }
+
+    override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent) {
+        state = state == .possible ? .failed : .cancelled
+    }
+
+    override func reset() {
+        timer?.invalidate()
+        timer = nil
+        finger = nil
     }
 }

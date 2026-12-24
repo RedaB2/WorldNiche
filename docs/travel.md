@@ -76,7 +76,7 @@ Stars belong to the country. They are stored in the existing private `rating` of
 
 The order is the existing private ranking, one `wn_private.travel_rankings` row per account written by `sync_travel_visits`. Countries show by stars, then by the saved order, then by latest visit. Each change stores rated countries in the order shown, followed by countries ranked in an earlier version that have no stars yet. Opening Journal never rewrites an existing ranking. Only rated countries get a number. Ranking revisions can change without a new visit. If two devices reorder offline, compare both orders before choosing which to keep. Importing an older ranking preserves the account’s existing order. [Where next](where-next.md) reads the same ranking.
 
-`JournalCountry.swift` holds these rules, `JournalStrings.swift` works out where stamps hang, and `JournalLine.swift` moves them. A single display link runs only while something moves. Stamps are drawn once and cached, and only strings near the screen have views.
+`JournalCountry.swift` holds these rules, `JournalStrings.swift` works out where stamps hang, and `JournalLine.swift` moves them. A single display link runs only while something moves. `StampHold` times a hold by the touches themselves, so a busy moment can’t turn it into a swipe. Stamps are drawn once and cached, and only strings near the screen have views.
 
 ### Travelers’ average
 

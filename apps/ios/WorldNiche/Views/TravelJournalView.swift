@@ -4,6 +4,7 @@ import SwiftUI
 /// from the level it earned. Hold a stamp and carry it to change your mind.
 struct TravelJournalView: View {
     @Environment(SocialStore.self) private var social
+    @Environment(OpenCountryPage.self) private var openPage
     @Environment(\.dynamicTypeSize) private var type
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var phase
@@ -41,6 +42,7 @@ struct TravelJournalView: View {
                 .sheet(isPresented: $showsPage) { sheet(space) }
                 .onChange(of: showsPage, initial: true) {
                     line.cancel()
+                    openPage.close = showsPage ? { showsPage = false } : nil
                     line.covered = showsPage ? space.sheet - bounds.safeAreaInsets.bottom : 0
                 }
             }
@@ -50,7 +52,10 @@ struct TravelJournalView: View {
         }
         .task { await social.refreshCountryRatings() }
         .onChange(of: phase) { if phase != .active { line.cancel() } }
-        .onDisappear { line.rest() }
+        .onDisappear {
+            line.rest()
+            openPage.close = nil
+        }
         .sensoryFeedback(.impact(weight: .medium), trigger: line.lifts)
         .sensoryFeedback(.selection, trigger: line.crossings)
         .sensoryFeedback(.impact(weight: .light), trigger: line.landings)

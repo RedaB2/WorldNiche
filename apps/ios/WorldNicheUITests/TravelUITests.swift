@@ -130,6 +130,8 @@ final class TravelUITests: XCTestCase {
         Stamps.rate(5, in: app)
         XCTAssertTrue(app.staticTexts["countryRank"].wait(for: \.label, toEqual: "Your no. 1", timeout: 6))
         tap(app.buttons["closeCountryPage"])
+        // Scrolling down shrinks the tab bar to the current tab.
+        if !app.buttons["Journal"].firstMatch.exists { scroll.swipeDown() }
         tap(app.buttons["Journal"].firstMatch)
         Stamps.expectOrder(["FR", "JP", "MA", "BR"], in: app)
         Stamps.expect("FR", "5 stars", in: app)
@@ -140,7 +142,10 @@ final class TravelUITests: XCTestCase {
         XCTAssertTrue(app.buttons["saveVisit"].waitForExistence(timeout: 6))
         let form = app.descendants(matching: .any)["visitForm"].firstMatch
         for _ in 0..<3 where !(control.exists && control.isHittable) { form.swipeUp(velocity: .slow) }
-        Stamps.rate(stars, in: app)
+        // The whole row answers for the stars in a form. They sit 51 points apart in its middle.
+        control.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+            .withOffset(CGVector(dx: Double(stars - 3) * 51, dy: 0)).tap()
+        XCTAssertEqual(control.value as? String, stars == 1 ? "1 star" : "\(stars) stars")
     }
 
     @MainActor func testReadingIsSeparateFromVisitsAndLogEditDelete() {

@@ -374,6 +374,12 @@ final class TravelStore {
         }
     }
 
+    /// The person moved on, so nothing needs to wait for another star.
+    func finishChangingStars() {
+        settleTask?.cancel()
+        isChangingStars = false
+    }
+
     /// Visits, order and the unsent average change together or not at all.
     private func applyStars(_ stars: Int?, to country: JournalCountry, at position: Int?, in next: inout TravelLog) -> Bool {
         let id = country.id

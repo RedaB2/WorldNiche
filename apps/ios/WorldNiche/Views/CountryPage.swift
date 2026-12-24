@@ -32,6 +32,7 @@ struct CountryPage: View {
     @State private var removal: TravelStore.Removal?
     @State private var problem: String?
     @State private var cover: UUID?
+    @State private var top: CGFloat = 0
     /// Added while the picker covered the page. They land once it is gone.
     @State private var arriving: Set<UUID> = []
     @State private var arrivals = 0
@@ -73,6 +74,7 @@ struct CountryPage: View {
         .background(Palette.paper)
         .foregroundStyle(Palette.pine)
         .overlay(alignment: .top) { controls(visits) }
+        .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.top } action: { top = $0 }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("countryPage")
         .accessibilityAction(.escape, close)
@@ -107,11 +109,12 @@ struct CountryPage: View {
     // MARK: Top
 
     @ViewBuilder private func cover(_ photos: [TravelPhoto], visits: [TravelVisit]) -> some View {
-        let height: CGFloat = isPane ? 318 : 236
+        // On iPad the tab bar floats over the photos. Leave the frames clear of it.
+        let height: CGFloat = isPane ? 318 + max(0, top - 50) : 236
         ZStack {
             if photos.isEmpty {
                 if let visit = visits.first {
-                    Button.haptic { sheet = .photos(visit) } label: { EmptyAlbum() }
+                    Button.haptic { sheet = .photos(visit) } label: { EmptyAlbum(top: isPane && top > 50 ? top + 74 : 0) }
                         .buttonStyle(.plain)
                         .accessibilityLabel("Add photos")
                         .accessibilityIdentifier("addCountryPhotos")
@@ -300,9 +303,11 @@ struct CountryPage: View {
 
 /// Room for photos, waiting on a string. Never a made-up picture.
 private struct EmptyAlbum: View {
+    /// Lowest point the string may start from.
+    let top: CGFloat
     var body: some View {
         GeometryReader { bounds in
-            let width = bounds.size.width, y = bounds.size.height * 0.24
+            let width = bounds.size.width, y = max(top, bounds.size.height * 0.24)
             ZStack(alignment: .topLeading) {
                 LinearGradient(colors: [Palette.pine.opacity(0.10), Palette.pine.opacity(0.04)], startPoint: .top, endPoint: .bottom)
                 Path { path in
@@ -312,7 +317,7 @@ private struct EmptyAlbum: View {
                 .stroke(Twine.onPaper, lineWidth: 2)
                 ForEach(0..<3) { index in
                     let offset = CGFloat(index - 1)
-                    let top = y + (index == 1 ? 5 : 1)
+                    let hung = y + (index == 1 ? 5 : 1)
                     ZStack(alignment: .top) {
                         RoundedRectangle(cornerRadius: 5)
                             .fill(Palette.card)
@@ -326,7 +331,7 @@ private struct EmptyAlbum: View {
                     }
                     .frame(width: 82, height: 98)
                     .rotationEffect(.degrees(Double(offset) * -4), anchor: .top)
-                    .position(x: width / 2 + offset * min(112, width * 0.27), y: top + 50)
+                    .position(x: width / 2 + offset * min(112, width * 0.27), y: hung + 50)
                 }
                 Text("Add photos").font(.headline)
                     .frame(maxWidth: .infinity)

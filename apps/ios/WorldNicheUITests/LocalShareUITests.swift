@@ -91,7 +91,10 @@ final class LocalShareUITests: XCTestCase {
         let memory = app.descendants(matching: .any)["journalSelection"].firstMatch
 
         func openPicker() {
-            app.buttons["chooseExcerpt"].tap()
+            // The button starts under the share bar on an unfolded phone.
+            let choose = app.buttons["chooseExcerpt"], bar = app.buttons["copyCard"]
+            for _ in 0..<4 where choose.frame.maxY > bar.frame.minY - 8 { app.swipeUp(velocity: .slow) }
+            choose.tap()
             XCTAssertTrue(add.waitForExistence(timeout: 6))
             XCTAssertFalse(add.isEnabled)
             XCTAssertFalse(selected.exists)

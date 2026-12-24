@@ -13,7 +13,6 @@ struct CountryStars: View {
     @State private var width: CGFloat = 0
     @State private var pops = 0
     @FocusState private var focused: Bool
-    @GestureState private var sliding = false
 
     var body: some View {
         let shown = preview ?? stars ?? 0
@@ -36,24 +35,23 @@ struct CountryStars: View {
         .foregroundStyle(Palette.clay)
         .contentShape(.rect)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
-        .gesture(DragGesture(minimumDistance: 10).updating($sliding) { _, state, _ in state = true }
-            .onChanged { value in
-                // Up and down belong to the page.
-                guard preview != nil || abs(value.translation.width) > abs(value.translation.height) else { return }
-                let next = position(value.location.x)
+        .gesture(SidewaysPan { state, x in
+            switch state {
+            case .began, .changed:
+                let next = position(x)
                 if next != preview { preview = next }
-            }
-            .onEnded { _ in
+            case .ended:
                 guard let chosen = preview else { return }
                 preview = nil
                 if chosen != stars { commit(chosen) }
-            })
+            // Also runs when the system takes the touch away.
+            default: preview = nil
+            }
+        })
         .simultaneousGesture(SpatialTapGesture().onEnded { tap in
             let value = position(tap.location.x)
             commit(value == stars ? nil : value)
         })
-        // Also runs when the system takes the touch away.
-        .onChange(of: sliding) { _, active in if !active { preview = nil } }
         .sensoryFeedback(.selection, trigger: preview) { _, new in new != nil }
         .sensoryFeedback(.impact(weight: .light), trigger: pops)
         .focusable(interactions: .edit)
@@ -97,6 +95,33 @@ struct CountryStars: View {
         guard value != stars else { return }
         pops += 1
         choose(value)
+    }
+}
+
+/// Slides across the stars. Up and down belong to the page, even when the
+/// finger starts here, so this never begins for a vertical move.
+private struct SidewaysPan: UIGestureRecognizerRepresentable {
+    let moved: (UIGestureRecognizer.State, CGFloat) -> Void
+
+    final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+        func gestureRecognizerShouldBegin(_ gesture: UIGestureRecognizer) -> Bool {
+            guard let pan = gesture as? UIPanGestureRecognizer else { return true }
+            let speed = pan.velocity(in: pan.view)
+            return abs(speed.x) > abs(speed.y)
+        }
+    }
+
+    func makeCoordinator(converter: CoordinateSpaceConverter) -> Coordinator { Coordinator() }
+
+    func makeUIGestureRecognizer(context: Context) -> UIPanGestureRecognizer {
+        let pan = UIPanGestureRecognizer()
+        pan.maximumNumberOfTouches = 1
+        pan.delegate = context.coordinator
+        return pan
+    }
+
+    func handleUIGestureRecognizerAction(_ pan: UIPanGestureRecognizer, context: Context) {
+        moved(pan.state, context.converter.localLocation.x)
     }
 }
 
