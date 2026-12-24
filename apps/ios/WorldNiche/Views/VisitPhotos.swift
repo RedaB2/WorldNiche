@@ -21,21 +21,28 @@ struct VisitThumbnail: View {
     }
 }
 
+/// Whether the picker is open, and what is chosen in it.
+struct PhotoChoice {
+    var isOpen = false
+    var chosen: [String] = []
+}
+
 /// Opens the photo picker for one visit.
 struct AddPhotosButton: View {
     let visit: TravelVisit
     let limit: Int
     var title: LocalizedStringKey = "Add photos"
     var identifier = "addVisitPhotos"
+    @Binding var choice: PhotoChoice
     let accept: (Data) -> Bool
-    @State private var choosing = false
 
     var body: some View {
         if limit > 0 {
-            Button.haptic(title, systemImage: "photo.badge.plus") { choosing = true }
+            Button.haptic(title, systemImage: "photo.badge.plus") { choice = PhotoChoice(isOpen: true) }
                 .accessibilityIdentifier(identifier)
-                .sheet(isPresented: $choosing) {
-                    LibraryPhotoPicker(trip: visit.photoDates, tripTitle: "From this trip", limit: limit, accept: accept)
+                .sheet(isPresented: $choice.isOpen) {
+                    LibraryPhotoPicker(trip: visit.photoDates, tripTitle: "From this trip", limit: limit,
+                                       chosen: $choice.chosen, accept: accept)
                 }
         }
     }
@@ -74,13 +81,16 @@ struct VisitAlbum: View {
     @Environment(SocialStore.self) private var social
     @Environment(\.dismiss) private var dismiss
     let visit: TravelVisit
+    @Binding var choice: PhotoChoice
+    @State private var replacement = PhotoChoice()
     @State private var selection: UUID?
     @State private var loading = false
     @State private var removing: UUID?
     @State private var failed = false
 
-    init(visit: TravelVisit, opening photo: UUID? = nil) {
+    init(visit: TravelVisit, opening photo: UUID? = nil, choice: Binding<PhotoChoice>) {
         self.visit = visit
+        _choice = choice
         _selection = State(initialValue: photo)
     }
 
@@ -114,7 +124,8 @@ struct VisitAlbum: View {
                             }
                         }
                         HStack {
-                            AddPhotosButton(visit: visit, limit: 1, title: "Replace", identifier: "replaceVisitPhoto") { data in
+                            AddPhotosButton(visit: visit, limit: 1, title: "Replace", identifier: "replaceVisitPhoto",
+                                            choice: $replacement) { data in
                                 let accepted = store.add(data, to: visit.id, replacing: id)
                                 if accepted { selection = photos.last?.id }
                                 return accepted
@@ -135,7 +146,7 @@ struct VisitAlbum: View {
                         ContentUnavailableView("Add visit photos", systemImage: "photo.on.rectangle.angled",
                             description: Text("Selected photos sync privately with this visit."))
                     }
-                    AddPhotosButton(visit: visit, limit: TravelPhotoStore.limit - photos.count) { data in
+                    AddPhotosButton(visit: visit, limit: TravelPhotoStore.limit - photos.count, choice: $choice) { data in
                         let accepted = store.add(data, to: visit.id)
                         if accepted { selection = photos.last?.id }
                         return accepted

@@ -69,7 +69,7 @@ Hold a stamp to lift it, then carry it to another string, another position or th
 
 Tap a stamp to open its country page. It holds the stars, **Your no. 2**, the travelers’ average, every visit with its own photos, and **Log another visit**. Tap the current rating to clear it. Tap a visit to edit it. On a phone the page is a sheet with the strings above it. On an unfolded Duo it sits left of the hinge, and held upright and half open it takes the lower half. Passport opens the same page from a country stamp. A year filter there never changes the stars or the rank.
 
-Folding or unfolding the phone makes iOS replace every open sheet. The country page moves to its new place, an editor open over it opens again, and `VisitEditor` hands unsaved changes to the new copy. UI tests cannot fold the phone. After changing either, fold and unfold a Duo by hand with a page open and with a half finished visit, closed both upright and sideways, and check that the app goes idle.
+Folding or unfolding the phone makes iOS replace every open sheet. The country page moves to its new place, an editor open over it opens again, and `VisitEditor` hands unsaved changes to the new copy. The page keeps chosen photos and postcard text in `CountryPage.Work`. UI tests cannot fold the phone. After changing either, fold and unfold a Duo by hand with a page open and with a half finished visit, closed both upright and sideways, and check that the app goes idle.
 
 At accessibility text sizes the strings become a list in the same order. VoiceOver reads the country, stars, rank and date, with actions to set stars and to move a country earlier or later.
 

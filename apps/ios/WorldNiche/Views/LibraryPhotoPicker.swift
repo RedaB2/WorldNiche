@@ -14,6 +14,8 @@ struct LibraryPhotoPicker: View {
     let trip: DateInterval?
     let tripTitle: String
     let limit: Int
+    /// Kept by whoever opens the picker, because unfolding the phone replaces it.
+    @Binding var chosen: [String]
     /// Receives one prepared photo at a time. False means it could not be kept.
     let accept: (Data) -> Bool
 
@@ -21,7 +23,8 @@ struct LibraryPhotoPicker: View {
     @State private var access = PhotoCountryAccess.undecided
     @State private var tripPhotos = PhotoShelf.empty
     @State private var allPhotos = PhotoShelf.empty
-    @State private var chosen: [String] = []
+    /// The photos being added. They stay marked while each one leaves the selection.
+    @State private var batch: [String] = []
     @State private var work: Task<Void, Never>?
     @State private var finished = 0
     @State private var total = 0
@@ -34,6 +37,7 @@ struct LibraryPhotoPicker: View {
     @State private var gone = 0
 
     private var isAdding: Bool { work != nil }
+    private var marked: [String] { isAdding ? batch : chosen }
 
     var body: some View {
         NavigationStack {
@@ -74,7 +78,7 @@ struct LibraryPhotoPicker: View {
             work?.cancel()
             library.changed = nil
         }
-        .sensoryFeedback(.selection, trigger: chosen)
+        .sensoryFeedback(.selection, trigger: marked)
         .privacySensitive()
     }
 
@@ -159,7 +163,7 @@ struct LibraryPhotoPicker: View {
         LazyVGrid(columns: Array(repeating: GridItem(.fixed(side), spacing: 2), count: columns), spacing: 2) {
             ForEach(0..<shelf.count, id: \.self) { index in
                 let id = shelf.id(index)
-                let position = chosen.firstIndex(of: id)
+                let position = marked.firstIndex(of: id)
                 Button {
                     toggle(id)
                 } label: {
@@ -220,9 +224,9 @@ struct LibraryPhotoPicker: View {
                         Text(title).contentTransition(.numericText())
                     }
                 }
-                .font(.headline).foregroundStyle(chosen.isEmpty ? Palette.muted : .white)
+                .font(.headline).foregroundStyle(marked.isEmpty ? Palette.muted : .white)
                 .frame(maxWidth: .infinity, minHeight: 52)
-                .background(chosen.isEmpty ? Palette.line : Palette.forest, in: Capsule())
+                .background(marked.isEmpty ? Palette.line : Palette.forest, in: Capsule())
                 .contentShape(Capsule())
             }
             .buttonStyle(.plain)
@@ -243,10 +247,11 @@ struct LibraryPhotoPicker: View {
         gone = 0
         dropMissing()
         guard gone == 0 else { return }
+        batch = chosen
         run(chosen) { id in try await library.original(id) { progress = $0 } }
     }
 
-    /// Photos already added leave the selection, so trying again never adds one twice.
+    /// Each added photo leaves the selection right away, so trying again or unfolding the phone never adds one twice.
     private func run<Item: Hashable>(_ items: [Item], load: @escaping @MainActor (Item) async throws -> Data) {
         guard work == nil, !items.isEmpty else { return }
         let workspace = social.travel.workspaceID
@@ -254,7 +259,6 @@ struct LibraryPhotoPicker: View {
         total = items.count
         failed = 0
         work = Task {
-            var added = Set<String>()
             for item in items {
                 progress = 0
                 do {
@@ -263,7 +267,7 @@ struct LibraryPhotoPicker: View {
                           social.activeOwner == social.travel.owner else { return }
                     guard accept(photo) else { throw CocoaError(.fileWriteUnknown) }
                     finished += 1
-                    if let id = item as? String { added.insert(id) }
+                    if let id = item as? String { chosen.removeAll { $0 == id } }
                 } catch {
                     if Task.isCancelled { return }
                     failed += 1
@@ -272,7 +276,6 @@ struct LibraryPhotoPicker: View {
             // On success the page closes as it stands, still showing what was added.
             if failed == 0 { return dismiss() }
             work = nil
-            chosen.removeAll(where: added.contains)
             AccessibilityNotification.Announcement("Some photos couldn’t be added.").post()
         }
     }

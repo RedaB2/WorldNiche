@@ -14,6 +14,7 @@ struct VisitEditor: View {
     @State private var saving = false
     @State private var stars: TravelStore.StarsEdit = .keep
     @State private var pendingPhotos: [Data] = []
+    @State private var choice = PhotoChoice()
     @State private var savedVisit: TravelVisit?
     private let reminderSince: Date?
     private let earlierReminderEntry: Date?
@@ -27,7 +28,7 @@ struct VisitEditor: View {
     private struct Unsaved {
         let editor: UUID, workspaceID: UUID?, reminderSince: Date?, original: TravelVisit?
         let draft: TravelVisit, days: String, date: Date, precision: Precision
-        let stars: TravelStore.StarsEdit, photos: [Data], savedVisit: TravelVisit?
+        let stars: TravelStore.StarsEdit, photos: [Data], choice: PhotoChoice, savedVisit: TravelVisit?
     }
     private static var unsaved: Unsaved?
     @State private var editor = UUID()
@@ -96,10 +97,10 @@ struct VisitEditor: View {
     }
 
     private func keep() {
-        guard !closed, hasChanges else { return }
+        guard !closed, hasChanges || choice.isOpen else { return }
         Self.unsaved = Unsaved(editor: editor, workspaceID: workspaceID, reminderSince: reminderSince, original: original,
                                draft: draft, days: days, date: date, precision: precision,
-                               stars: stars, photos: pendingPhotos, savedVisit: savedVisit)
+                               stars: stars, photos: pendingPhotos, choice: choice, savedVisit: savedVisit)
     }
 
     private func resume() {
@@ -117,6 +118,7 @@ struct VisitEditor: View {
         precision = last.precision
         stars = last.stars
         pendingPhotos = last.photos
+        choice = last.choice
         savedVisit = last.savedVisit
     }
 
@@ -160,7 +162,8 @@ struct VisitEditor: View {
                 }
                 Section {
                     AddPhotosButton(visit: candidate,
-                        limit: TravelPhotoStore.limit - social.travel.photos.items(for: draft.id).count - pendingPhotos.count) { data in
+                        limit: TravelPhotoStore.limit - social.travel.photos.items(for: draft.id).count - pendingPhotos.count,
+                        choice: $choice) { data in
                         pendingPhotos.append(data)
                         return true
                     }

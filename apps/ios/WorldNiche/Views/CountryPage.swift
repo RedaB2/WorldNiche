@@ -21,10 +21,25 @@ struct CountryPage: View {
     @MainActor @Observable final class Work {
         fileprivate var sheet: Sheet?
         fileprivate var postcard: TravelVisit?
+        fileprivate var card = PostcardComposer.Draft()
+        fileprivate var chosen: [String] = []
+        fileprivate var albumChoice = PhotoChoice()
         var isOpen: Bool { sheet != nil || postcard != nil }
         func clear() {
             sheet = nil
             postcard = nil
+        }
+        fileprivate func addPhotos(to visit: TravelVisit) {
+            chosen = []
+            sheet = .photos(visit)
+        }
+        fileprivate func openAlbum(of visit: TravelVisit, at photo: UUID) {
+            albumChoice = PhotoChoice()
+            sheet = .album(visit, photo)
+        }
+        fileprivate func makePostcard(of visit: TravelVisit) {
+            card = PostcardComposer.Draft()
+            postcard = visit
         }
     }
 
@@ -103,11 +118,11 @@ struct CountryPage: View {
             switch sheet {
             case .edit(let visit): VisitEditor(editing: visit)
             case .log: VisitEditor(country: country)
-            case .album(let visit, let photo): VisitAlbum(visit: visit, opening: photo)
+            case .album(let visit, let photo): VisitAlbum(visit: visit, opening: photo, choice: $work.albumChoice)
             case .friend(let visit): ShareWithFriendsView(visit: visit)
             case .photos(let visit):
                 LibraryPhotoPicker(trip: visit.photoDates, tripTitle: "From this trip",
-                                   limit: TravelPhotoStore.limit - travel.photos.items(for: visit.id).count) { data in
+                                   limit: TravelPhotoStore.limit - travel.photos.items(for: visit.id).count, chosen: $work.chosen) { data in
                     let before = Set(travel.photos.items(for: visit.id).map(\.id))
                     guard travel.photos.add(data, to: visit.id) else { return false }
                     arriving.formUnion(travel.photos.items(for: visit.id).map(\.id).filter { !before.contains($0) })
@@ -115,7 +130,7 @@ struct CountryPage: View {
                 }
             }
         }
-        .fullScreenCover(item: $work.postcard) { PostcardComposer(visit: $0, country: country) }
+        .fullScreenCover(item: $work.postcard) { PostcardComposer(visit: $0, country: country, draft: $work.card) }
         .sensoryFeedback(.impact(weight: .light), trigger: arrivals)
         .task(id: travel.starsSent) { await social.refreshCountryRatings() }
         .onChange(of: country.id) {
@@ -134,7 +149,7 @@ struct CountryPage: View {
         ZStack {
             if photos.isEmpty {
                 if let visit = visits.first {
-                    Button.haptic { work.sheet = .photos(visit) } label: {
+                    Button.haptic { work.addPhotos(to: visit) } label: {
                         EmptyAlbum(title: visits.count > 1 ? "Add photos to \(visit.city.isEmpty ? visit.travelDate : visit.city)" : "Add photos",
                                    top: isPane && top > 50 ? top + 74 : 0)
                     }
@@ -146,7 +161,7 @@ struct CountryPage: View {
                 TabView(selection: Binding(get: { cover ?? photos.first?.id }, set: { cover = $0 })) {
                     ForEach(photos) { photo in
                         Button {
-                            if let visit = visits.first(where: { $0.id == photo.visitID }) { work.sheet = .album(visit, photo.id) }
+                            if let visit = visits.first(where: { $0.id == photo.visitID }) { work.openAlbum(of: visit, at: photo.id) }
                         } label: {
                             VisitPhotoImage(id: photo.id).frame(height: height).frame(maxWidth: .infinity).clipped()
                                 .contentShape(.rect)
@@ -258,7 +273,7 @@ struct CountryPage: View {
                 .accessibilityAction(named: "Delete visit") { removal = travel.removal(of: visit) }
                 .accessibilityIdentifier("editVisit_\(visit.countryId)")
                 Menu {
-                    Button("Make a postcard", systemImage: "photo.on.rectangle") { work.postcard = visit }
+                    Button("Make a postcard", systemImage: "photo.on.rectangle") { work.makePostcard(of: visit) }
                         .accessibilityIdentifier("makePostcard")
                     Button("Send to a friend", systemImage: "person.2") { work.sheet = .friend(visit) }
                         .accessibilityIdentifier("sendPostcard")
@@ -286,7 +301,7 @@ struct CountryPage: View {
         LazyVGrid(columns: [GridItem(.adaptive(minimum: 62, maximum: 82), spacing: 8)], alignment: .leading, spacing: 8) {
             ForEach(Array(photos.enumerated()), id: \.element.id) { index, photo in
                 let waiting = arriving.contains(photo.id) && !reduceMotion
-                Button { work.sheet = .album(visit, photo.id) } label: {
+                Button { work.openAlbum(of: visit, at: photo.id) } label: {
                     Color.clear.aspectRatio(1, contentMode: .fit)
                         .overlay { VisitThumbnail(id: photo.id) }
                         .clipShape(RoundedRectangle(cornerRadius: 10))
@@ -299,7 +314,7 @@ struct CountryPage: View {
                 .accessibilityIdentifier("visitPhoto_\(index)")
             }
             if photos.count < TravelPhotoStore.limit {
-                Button.haptic { work.sheet = .photos(visit) } label: {
+                Button.haptic { work.addPhotos(to: visit) } label: {
                     RoundedRectangle(cornerRadius: 10)
                         .strokeBorder(Palette.muted.opacity(0.55), style: StrokeStyle(lineWidth: 1.2, dash: [4, 4]))
                         .aspectRatio(1, contentMode: .fit)
