@@ -193,7 +193,7 @@ struct IntroView: View {
             Label("PASSPORT", systemImage: "person.text.rectangle")
                 .font(.caption.monospaced().weight(.semibold)).tracking(2).foregroundStyle(Palette.clay)
             introduction(title: "Where have you been?",
-                         detail: "Turn past trips into Passport stamps. Choose the visits you want to keep, then rank your favorites.", index: 0)
+                         detail: "Turn past trips into Passport stamps. Choose the visits you want to keep, then give them stars.", index: 0)
         }
     }
 
@@ -210,7 +210,7 @@ struct IntroView: View {
         ScrollView {
             VStack(spacing: 28) {
                 introduction(title: "Find your next trip.",
-                             detail: "Spin Where next? for ideas shaped by your rankings. Tap a country to explore its stories and sounds.", index: 1)
+                             detail: "Spin Where next? for ideas shaped by your stars. Tap a country to explore its stories and sounds.", index: 1)
                 VStack(spacing: 12) {
                     discoverySection(.overview, title: "A country through time", symbol: "globe")
                     discoverySection(.history, title: "A detail from its past", symbol: "book.pages")

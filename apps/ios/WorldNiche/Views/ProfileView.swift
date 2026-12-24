@@ -686,7 +686,7 @@ struct ProfileSettingsView: View {
                 Button("Delete account and all data", role: .destructive) { deleteAccount() }
                     .accessibilityIdentifier("confirmDeleteAccount")
             } message: {
-                Text("This permanently deletes your account, Journal, photos, reviews, postcards, profile, friendships, links and exploration. Unsynced edits and any imported Journal backup on this device will be lost. This can’t be undone.")
+                Text("This permanently deletes your account, Journal, photos, stars, postcards, profile, friendships, links and exploration. Unsynced edits and any imported Journal backup on this device will be lost. This can’t be undone.")
             }
             .confirmationDialog("Delete WorldNiche data and finish Apple removal manually?", isPresented: $showManualRevocationConfirmation, titleVisibility: .visible) {
                 Button("Delete account and all data", role: .destructive) {
@@ -982,14 +982,14 @@ struct ProfilePrivacyView: View {
                     Text("WorldNiche stores your profile, sharing choice, friendships, invitations, blocks and reports online. Open a friend’s profile to remove, report or block them.")
                 }
                 DisclosureGroup("What others can see") {
-                    Text("When you connect Passports, you both see the countries you’ve visited and how many countries you’ve explored. New trips update the map as they sync. Dates, ratings, photos, notes, bookmarks and the places you read about stay private.")
+                    Text("When you connect Passports, you both see the countries you’ve visited and how many countries you’ve explored. New trips update the map as they sync. Dates, your own stars, photos, notes, bookmarks and the places you read about stay private.")
                     Text("Open a friend’s Passport to compare countries. Remove or block that friend to stop sharing. Older friendships keep their selected stamps until you withdraw them. Copies sent through iOS can’t be recalled.")
-                    Text("Quiz scores and postcards are optional. Turning them off revokes sent cards. Reviews are published separately without your name or photo. A human checks tips before publication.")
+                    Text("Quiz scores and postcards are optional. Turning them off revokes sent cards. When you give a country stars, they count toward its travelers’ average, never with your name. The average shows once three travelers have rated it. Clear your stars to take them out.")
                 }
                 DisclosureGroup("Photos") {
                     Text("Find visits in Photos checks dates and locations on this device. Choose selected photos or your library. Change access in iOS Settings.")
                     Text("The scan never opens, uploads or attaches images. Results aren’t saved. Only confirmed countries and optional visit dates become private visits.")
-                    Text("To add a profile or Journal photo, use Apple’s picker. It shares only what you choose and needs no library access.")
+                    Text("To add photos to a visit, you choose them from your library inside WorldNiche. Only the ones you add are kept, privately. Your profile photo uses Apple’s picker, which needs no library access.")
                 }
                 DisclosureGroup("Post-visit reminders") {
                     Text("Optional reminders use approximate location to suggest countries you’ve left, excluding home. Coordinates are never saved or sent. Always access enables background checks. The country may appear on your Lock Screen.")
