@@ -11,6 +11,7 @@
         <key>CFBundleURLName</key><string>io.worldniche.app.event</string>
         <key>CFBundleURLSchemes</key><array><string>worldniche-event</string></array>
     </dict></array>
+    <key>CADisableMinimumFrameDurationOnPhone</key><true/>
     <key>UILaunchScreen</key>
     <dict>
         <key>UIColorName</key><string>LaunchPaper</string>
@@ -19,7 +20,7 @@
     <key>NSPhotoLibraryAddUsageDescription</key>
     <string>Save only the card you choose to your photo library.</string>
     <key>NSPhotoLibraryUsageDescription</key>
-    <string>WorldNiche uses the saved locations and dates of photos you allow to suggest countries on this device. Only visits you confirm are saved.</string>
+    <string>Choose photos to add to your visits. If you ask WorldNiche to find visits, it also checks photo dates and locations on this device. Only photos you add and visits you confirm are saved.</string>
     <key>PHPhotoLibraryPreventAutomaticLimitedAccessAlert</key><true/>
     <key>NSLocationWhenInUseUsageDescription</key>
     <string>WorldNiche uses your approximate location on this device to remind you about the country you just left. It skips your chosen home country and never saves coordinates.</string>

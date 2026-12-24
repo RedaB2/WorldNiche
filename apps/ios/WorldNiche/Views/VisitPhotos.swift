@@ -1,31 +1,4 @@
-import PhotosUI
 import SwiftUI
-
-struct VisitPhotoStrip: View {
-    @Environment(SocialStore.self) private var social
-    let visit: TravelVisit
-    let open: () -> Void
-
-    var body: some View {
-        let photos = social.travel.photos.items(for: visit.id)
-        if let cover = photos.first {
-            Button(action: open) {
-                VisitThumbnail(id: cover.id)
-                    .frame(width: 56, height: 56)
-                    .clipShape(RoundedRectangle(cornerRadius: 12))
-                    .overlay(alignment: .bottomTrailing) {
-                        if photos.count > 1 {
-                            Text("\(photos.count)").font(.caption2.bold()).foregroundStyle(.white)
-                                .padding(.horizontal, 6).padding(.vertical, 3)
-                                .background(.black.opacity(0.6), in: Capsule()).padding(3)
-                        }
-                    }
-            }.buttonStyle(.plain)
-                .accessibilityLabel("View \(photos.count) photos")
-                .accessibilityIdentifier("albumCover_\(visit.countryId)")
-        }
-    }
-}
 
 struct VisitThumbnail: View {
     @Environment(SocialStore.self) private var social
@@ -48,47 +21,51 @@ struct VisitThumbnail: View {
     }
 }
 
-struct VisitPhotoPicker: View {
-    @Environment(SocialStore.self) private var social
-    @State private var items: [PhotosPickerItem] = []
-    @State private var failure = false
-    @Binding var loading: Bool
-    let count: Int
-    var title = "Add photos"
+/// Opens the photo picker for one visit.
+struct AddPhotosButton: View {
+    let visit: TravelVisit
+    let limit: Int
+    var title: LocalizedStringKey = "Add photos"
+    var identifier = "addVisitPhotos"
     let accept: (Data) -> Bool
+    @State private var choosing = false
 
     var body: some View {
-        if count > 0 {
-            let busy = loading
-            PhotosPicker(selection: $items, maxSelectionCount: count, selectionBehavior: .ordered,
-                         matching: .images, preferredItemEncoding: .current) {
-                if busy { ProgressView("Preparing photos") }
-                else { Label(title, systemImage: "photo.badge.plus") }
-            }
-            .accessibilityIdentifier(title == "Add photos" ? "addVisitPhotos" : "replaceVisitPhoto")
-            .disabled(loading)
-            .onChange(of: items) { _, selection in
-                guard !selection.isEmpty, !loading else { return }
-                let workspaceID = social.travel.workspaceID
-                loading = true
-                Task {
-                    defer { loading = false; items = [] }
-                    for item in selection {
-                        do {
-                            guard let original = try await item.loadTransferable(type: Data.self) else {
-                                throw CocoaError(.fileReadCorruptFile)
-                            }
-                            let photo = try await TravelPhotoStore.sanitized(original)
-                            guard workspaceID == social.travel.workspaceID,
-                                  let owner = social.activeOwner, owner == social.travel.owner else { return }
-                            if !accept(photo) { failure = true }
-                        } catch { failure = true }
-                    }
+        if limit > 0 {
+            Button.haptic(title, systemImage: "photo.badge.plus") { choosing = true }
+                .accessibilityIdentifier(identifier)
+                .sheet(isPresented: $choosing) {
+                    LibraryPhotoPicker(trip: visit.photoDates, tripTitle: "From this trip", limit: limit, accept: accept)
                 }
+        }
+    }
+}
+
+/// A full photo, decoded away from the main thread.
+struct VisitPhotoImage: View {
+    @Environment(SocialStore.self) private var social
+    let id: UUID
+    var fills = true
+    @State private var image: UIImage?
+    @State private var missing = false
+
+    var body: some View {
+        ZStack {
+            Rectangle().fill(Palette.line)
+            if let image {
+                Image(uiImage: image).resizable().aspectRatio(contentMode: fills ? .fill : .fit)
+            } else if missing {
+                Image(systemName: "photo").font(.title).foregroundStyle(Palette.muted)
             }
-            .alert("Some photos couldn’t be added", isPresented: $failure) {
-                Button("OK", role: .cancel) {}
-            } message: { Text("Check the originals and available storage, then try again.") }
+        }
+        .task(id: id) {
+            image = nil
+            missing = false
+            guard let data = social.travel.photos.data(for: id) else { missing = true; return }
+            let decoded = await UIImage(data: data)?.byPreparingForDisplay()
+            guard !Task.isCancelled else { return }
+            image = decoded
+            missing = decoded == nil
         }
     }
 }
@@ -101,6 +78,12 @@ struct VisitAlbum: View {
     @State private var loading = false
     @State private var removing: UUID?
     @State private var failed = false
+
+    init(visit: TravelVisit, opening photo: UUID? = nil) {
+        self.visit = visit
+        _selection = State(initialValue: photo)
+    }
+
     private var store: TravelPhotoStore { social.travel.photos }
     private var photos: [TravelPhoto] { store.items(for: visit.id) }
 
@@ -111,11 +94,9 @@ struct VisitAlbum: View {
                     if let id = selection ?? photos.first?.id {
                         TabView(selection: Binding(get: { id }, set: { selection = $0 })) {
                             ForEach(photos) { item in
-                                Group {
-                                    if let data = store.data(for: item.id), let image = UIImage(data: data) {
-                                        Image(uiImage: image).resizable().scaledToFit()
-                                    } else { ContentUnavailableView("Photo unavailable", systemImage: "photo") }
-                                }.tag(item.id).accessibilityLabel("Visit photo")
+                                VisitPhotoImage(id: item.id, fills: false)
+                                    .tag(item.id).accessibilityElement().accessibilityLabel("Visit photo")
+                                    .accessibilityAddTraits(.isImage)
                             }
                         }.tabViewStyle(.page(indexDisplayMode: .never))
                             .frame(height: 300).background(Palette.forest, in: RoundedRectangle(cornerRadius: 18))
@@ -133,7 +114,7 @@ struct VisitAlbum: View {
                             }
                         }
                         HStack {
-                            VisitPhotoPicker(loading: $loading, count: 1, title: "Replace") { data in
+                            AddPhotosButton(visit: visit, limit: 1, title: "Replace", identifier: "replaceVisitPhoto") { data in
                                 let accepted = store.add(data, to: visit.id, replacing: id)
                                 if accepted { selection = photos.last?.id }
                                 return accepted
@@ -154,7 +135,7 @@ struct VisitAlbum: View {
                         ContentUnavailableView("Add visit photos", systemImage: "photo.on.rectangle.angled",
                             description: Text("Selected photos sync privately with this visit."))
                     }
-                    VisitPhotoPicker(loading: $loading, count: TravelPhotoStore.limit - photos.count) { data in
+                    AddPhotosButton(visit: visit, limit: TravelPhotoStore.limit - photos.count) { data in
                         let accepted = store.add(data, to: visit.id)
                         if accepted { selection = photos.last?.id }
                         return accepted
