@@ -121,18 +121,24 @@ def inventory(root: Path) -> dict[str, set[str]]:
         add("JournalLineUITests", "full journal travel",
             "testTapStarsMovesTheStampAndTappingAgainClears",
             "testDragToAnotherLevel",
+            "testHoldingStillChangesNothing",
+            "testChangingTheCountryLeavesItsStarsAlone",
             "testDragToReorderWithinALevel",
             "testDragToNotRatedAndBackUp",
             "testEmptyJournalOpensPassportToLog",
             "testLargeTextListKeepsEveryActionReachable",
             "testRatingWithoutTheAverageServiceStaysQuiet")
         add("JournalLineUITests", "full photo", "testAddPhotosToAVisitAndRemoveOne")
-        # Long journals, held drags near an edge and three launches in a row stay local.
+        # Long journals, held drags near an edge, three launches in a row and the page
+        # that only an unfolded screen keeps beside the strings stay local.
         add("JournalLineUITests", "local",
             "testScrollingNeverLiftsAStamp",
             "testBusyJournalMovesAStampFarAway",
             "testPhotoAccessStatesAndRetry",
-            "testReducedMotionStillMovesStamps")
+            "testReducedMotionStillMovesStamps",
+            "testPageKeepsItsCountryWhenItsStarsDrop",
+            "testStarsNoteLeavesAfterTheFirstRating",
+            "testPhotoDeletedWhileChoosing")
         add("PhotoImportUITests", "full photo", "testConfirmOnlySelectedVisitsAndRescan")
         add("PhotoImportUITests", "photo",
             "testReturnVisitsShareOneStampAndRescanCleanly",
