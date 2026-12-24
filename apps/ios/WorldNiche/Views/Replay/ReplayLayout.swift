@@ -46,7 +46,10 @@ nonisolated struct ReplayLayout: Sendable, Equatable {
     /// Below everything that is drawn at the end. The buttons go here.
     var actions: CGRect {
         let page = wide ? CGRect(x: 416, y: 420, width: 360, height: 172) : CGRect(x: 20, y: 672, width: 353, height: 172)
-        return CGRect(x: origin.x + page.minX * unit, y: origin.y + page.minY * unit,
-                      width: page.width * unit, height: size.height - origin.y - page.minY * unit)
+        // Text keeps its size on a phone held sideways, so it needs more of the page.
+        let center = origin.x + page.midX * unit
+        let width = max(page.width * unit, min(353, (size.width - center - 16) * 2))
+        return CGRect(x: center - width / 2, y: origin.y + page.minY * unit,
+                      width: width, height: size.height - origin.y - page.minY * unit)
     }
 }

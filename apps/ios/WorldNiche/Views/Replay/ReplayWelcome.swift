@@ -124,7 +124,7 @@ struct ReplayWelcome: View {
                 }
                 .multilineTextAlignment(.center)
                 .padding(.horizontal, 28)
-                .padding(.top, layout.wide ? 0 : max(56, geometry.size.height * 0.07))
+                .padding(.top, layout.wide ? (height == .compact ? 52 : 0) : max(56, geometry.size.height * 0.07))
                 .padding(.bottom, 20)
                 .frame(maxWidth: layout.wide ? geometry.size.width * 0.46 : 460)
                 .dynamicTypeSize(...DynamicTypeSize.accessibility2)
