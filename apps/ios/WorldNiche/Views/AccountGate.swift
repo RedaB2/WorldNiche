@@ -61,7 +61,9 @@ struct AccountGate: View {
                 }
                 .font(.subheadline.weight(.medium)).frame(minHeight: 44)
                 .accessibilityIdentifier("accountReplay")
-                .welcomeArrival(step >= .apple)
+                // Last, once the button above has settled. A quick tap on a
+                // moving Sign in with Apple must never land here.
+                .welcomeArrival(step >= .complete)
             }
             if let message = social.errorMessage {
                 Text(message).font(.callout).accessibilityIdentifier("accountError")
