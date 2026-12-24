@@ -253,9 +253,13 @@ final class PhotoImportUITests: XCTestCase {
             XCTAssertTrue(app.buttons["pickVisitCountry"].waitForExistence(timeout: 6))
             app.buttons["cancelVisit"].tap()
             app.buttons["cancelPhotoReview"].tap()
-            // Scrolling down to the photo button makes the tab bar smaller.
+            // Scrolling down to the photo button shrinks the tab bar to one
+            // round button, which has no accessibility element of its own.
             let journal = app.buttons["Journal"].firstMatch
-            for _ in 0..<4 where !journal.exists { app.scrollViews.firstMatch.swipeDown() }
+            if !journal.waitForExistence(timeout: 2) {
+                app.coordinate(withNormalizedOffset: CGVector(dx: 0.13, dy: 0.94)).tap()
+            }
+            XCTAssertTrue(journal.wait(for: \.isHittable, toEqual: true, timeout: 5))
             journal.tap()
             XCTAssertTrue(app.buttons["journalFindVisits"].waitForExistence(timeout: 5))
             app.terminate()
