@@ -315,15 +315,15 @@ final class JournalLineUITests: XCTestCase {
 
     /// Beside the strings, the first page belongs to the favorite without a tap.
     @MainActor func testPageKeepsItsCountryWhenItsStarsDrop() throws {
-        if ProcessInfo.processInfo.environment["WORLDNICHE_UI_TEST_DISPLAY_ID"] == "3" { XCUIDevice.shared.orientation = .landscapeLeft }
-        defer { XCUIDevice.shared.orientation = .portrait }
         let app = launch()
         XCTAssertTrue(Stamps.stamp("JP", in: app).waitForExistence(timeout: 8))
-        if ProcessInfo.processInfo.environment["WORLDNICHE_UI_TEST_DISPLAY_ID"] == "3" {
-            XCTAssertGreaterThan(app.frame.width, 700, "Expected the unfolded Duo on its side")
-        }
         let name = app.staticTexts["countryPageName"]
-        guard app.frame.width >= 700 else { throw XCTSkip("Only wide screens keep a page beside the strings") }
+        if ProcessInfo.processInfo.environment["WORLDNICHE_UI_TEST_DISPLAY_ID"] == "3" {
+            // The inner display is a quarter turn from the device, so this is its wide side.
+            XCUIDevice.shared.orientation = .portraitUpsideDown
+            XCTAssertTrue(name.waitForExistence(timeout: 8), "Expected the unfolded Duo on its side")
+        }
+        guard name.exists || app.frame.width >= 700 else { throw XCTSkip("Only wide screens keep a page beside the strings") }
         XCTAssertTrue(name.waitForExistence(timeout: 6))
         XCTAssertEqual(name.label, "Japan")
         Stamps.rate(1, in: app)
