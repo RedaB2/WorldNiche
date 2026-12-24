@@ -13,6 +13,8 @@ struct CountryPage: View {
     /// Beside the strings instead of over them.
     var isPane = false
     var rated: (String) -> Void = { _ in }
+    /// True while an editor, picker or album is open over this page.
+    var covered: (Bool) -> Void = { _ in }
     let close: () -> Void
 
     private enum Sheet: Identifiable {
@@ -31,8 +33,11 @@ struct CountryPage: View {
     @State private var postcard: TravelVisit?
     @State private var removal: TravelStore.Removal?
     @State private var problem: String?
+    /// Shown until the first stars, and then until this page closes.
+    @State private var showsNote = false
     @State private var cover: UUID?
-    @State private var top: CGFloat = 0
+    @State private var insets = EdgeInsets()
+    private var top: CGFloat { insets.top }
     /// Added while the picker covered the page. They land once it is gone.
     @State private var arriving: Set<UUID> = []
     @State private var arrivals = 0
@@ -46,6 +51,8 @@ struct CountryPage: View {
         ScrollView {
             VStack(spacing: 0) {
                 cover(photos, visits: visits)
+                    // On a closed Duo held sideways the photos still reach the edge of the sheet.
+                    .padding(.leading, isPane ? 0 : -insets.leading).padding(.trailing, isPane ? 0 : -insets.trailing)
                 VStack(spacing: 0) {
                     Text(country.name)
                         .scaledFont(size: 34, design: .serif).tracking(-0.8)
@@ -69,17 +76,20 @@ struct CountryPage: View {
             }
             .frame(maxWidth: .infinity)
         }
+        .scrollClipDisabled(!isPane)
         .ignoresSafeArea(edges: .top)
         .scrollIndicators(.hidden)
         .background(Palette.paper)
         .foregroundStyle(Palette.pine)
         .overlay(alignment: .top) { controls(visits) }
-        .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.top } action: { top = $0 }
+        .onGeometryChange(for: EdgeInsets.self) { $0.safeAreaInsets } action: { insets = $0 }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("countryPage")
         .accessibilityAction(.escape, close)
         .confirmVisitRemoval($removal)
-        .sheet(item: $sheet, onDismiss: land) { sheet in
+        .onChange(of: sheet != nil || postcard != nil) { _, open in if open { covered(true) } }
+        .onAppear { if !travel.hasSharedStars { showsNote = true } }
+        .sheet(item: $sheet, onDismiss: { land(); covered(false) }) { sheet in
             switch sheet {
             case .edit(let visit): VisitEditor(editing: visit)
             case .log: VisitEditor(country: country)
@@ -95,7 +105,7 @@ struct CountryPage: View {
                 }
             }
         }
-        .fullScreenCover(item: $postcard) { PostcardComposer(visit: $0, country: country) }
+        .fullScreenCover(item: $postcard, onDismiss: { covered(false) }) { PostcardComposer(visit: $0, country: country) }
         .sensoryFeedback(.impact(weight: .light), trigger: arrivals)
         .task(id: travel.starsSent) { await social.refreshCountryRatings() }
         .onChange(of: country.id) {
@@ -114,9 +124,12 @@ struct CountryPage: View {
         ZStack {
             if photos.isEmpty {
                 if let visit = visits.first {
-                    Button.haptic { sheet = .photos(visit) } label: { EmptyAlbum(top: isPane && top > 50 ? top + 74 : 0) }
+                    Button.haptic { sheet = .photos(visit) } label: {
+                        EmptyAlbum(title: visits.count > 1 ? "Add photos to \(visit.city.isEmpty ? visit.travelDate : visit.city)" : "Add photos",
+                                   top: isPane && top > 50 ? top + 74 : 0)
+                    }
                         .buttonStyle(.plain)
-                        .accessibilityLabel("Add photos")
+                        .accessibilityLabel(visits.count > 1 ? "Add photos to your latest visit, \(visit.city.isEmpty ? visit.travelDate : visit.city)" : "Add photos")
                         .accessibilityIdentifier("addCountryPhotos")
                 }
             } else {
@@ -198,7 +211,7 @@ struct CountryPage: View {
                     .accessibilityIdentifier("countryRank")
             }
             if let average = social.countryRatings[country.id] { CountryAverage(rating: average) }
-            if social.sharesStars {
+            if social.sharesStars, showsNote {
                 Text(CountryStars.note).font(.caption).padding(.top, 3)
                     .accessibilityIdentifier("starsNote")
             }
@@ -303,6 +316,7 @@ struct CountryPage: View {
 
 /// Room for photos, waiting on a string. Never a made-up picture.
 private struct EmptyAlbum: View {
+    let title: String
     /// Lowest point the string may start from.
     let top: CGFloat
     var body: some View {
@@ -333,7 +347,7 @@ private struct EmptyAlbum: View {
                     .rotationEffect(.degrees(Double(offset) * -4), anchor: .top)
                     .position(x: width / 2 + offset * min(112, width * 0.27), y: hung + 50)
                 }
-                Text("Add photos").font(.headline)
+                Text(title).font(.headline).lineLimit(1).padding(.horizontal, 20)
                     .frame(maxWidth: .infinity)
                     .position(x: width / 2, y: bounds.size.height - 32)
             }

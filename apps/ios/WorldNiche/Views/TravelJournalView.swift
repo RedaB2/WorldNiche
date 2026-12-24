@@ -12,13 +12,17 @@ struct TravelJournalView: View {
     let openPassport: () -> Void
     @State private var line = JournalLine()
     @State private var selected: String?
-    @State private var showsPage = false
+    /// Whether the person opened this page. Beside the strings one always shows.
+    @State private var opened = false
+    /// Where an editor or album is open. Folding the phone waits for it, so nothing half written is lost.
+    @State private var busy: Host?
     @State private var page: PresentationDetent = .fraction(0.65)
     @State private var notice: Notice?
     /// The order on screen. A drop that no longer matches it goes back.
     @State private var seen: TravelStore.StarsSnapshot?
     @ScaledMetric(relativeTo: .caption) private var caption: CGFloat = 11.5
 
+    private enum Host { case pane, sheet }
     private struct Notice: Equatable { let id = UUID(), text: String }
     private var travel: TravelStore { social.travel }
 
@@ -26,24 +30,26 @@ struct TravelJournalView: View {
         NavigationStack {
             GeometryReader { bounds in
                 let space = JournalSpace(bounds, caption: caption, simple: type.isAccessibilitySize)
+                let beside = space.page > 0
+                let showsPage = opened && (beside ? busy == .sheet : busy != .pane)
                 HStack(spacing: 0) {
-                    if space.page > 0, !travel.countries.isEmpty {
-                        pane(space)
-                            .frame(width: space.page + bounds.safeAreaInsets.leading)
-                            .padding(.leading, -bounds.safeAreaInsets.leading)
+                    if beside || busy == .pane, !travel.countries.isEmpty {
+                        pane
+                            .frame(width: beside ? space.page + bounds.safeAreaInsets.leading : 0)
+                            .padding(.leading, beside ? -bounds.safeAreaInsets.leading : 0)
                             .padding(.trailing, space.fold)
+                            .opacity(beside ? 1 : 0).accessibilityHidden(!beside)
                     }
-                    strings(space)
+                    strings(space, showsPage: showsPage)
                 }
-                .onChange(of: space.page > 0) { _, beside in
-                    // Opening or closing the phone moves the page. It never leaves both.
-                    if beside { showsPage = false }
-                }
-                .sheet(isPresented: $showsPage) { sheet(space) }
-                .onChange(of: showsPage, initial: true) {
+                // Opening or closing the phone moves the page between the two. Only the person closes it.
+                .sheet(isPresented: Binding { showsPage } set: { if !$0, !beside { opened = false } }) { sheet(space) }
+                .onChange(of: beside) { pin(beside) }
+                .onChange(of: space.detent) { if page != .large { page = space.detent } }
+                .onChange(of: showsPage ? space.sheet - bounds.safeAreaInsets.bottom : 0, initial: true) { _, covered in
                     line.cancel()
-                    openPage.close = showsPage ? { showsPage = false } : nil
-                    line.covered = showsPage ? space.sheet - bounds.safeAreaInsets.bottom : 0
+                    openPage.close = covered > 0 ? { opened = false } : nil
+                    line.covered = covered
                 }
             }
             .background(Palette.paper).foregroundStyle(Palette.pine)
@@ -63,7 +69,7 @@ struct TravelJournalView: View {
 
     // MARK: Strings
 
-    private func strings(_ space: JournalSpace) -> some View {
+    private func strings(_ space: JournalSpace, showsPage: Bool) -> some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 VStack(alignment: .leading, spacing: 4) {
@@ -111,7 +117,17 @@ struct TravelJournalView: View {
         string.mirrored = direction == .rightToLeft
         line.update(levels: levels, space: string)
         line.appear()
-        if let selected, !travel.countries.contains(where: { $0.id == selected }) { self.selected = nil }
+        pin(space.page > 0)
+    }
+
+    /// Beside the strings, the page starts with the favorite and then stays with
+    /// that country, wherever its new stars take it.
+    private func pin(_ beside: Bool) {
+        if let selected, !travel.countries.contains(where: { $0.id == selected }) {
+            self.selected = nil
+            opened = false
+        }
+        if beside, selected == nil { selected = travel.countries.first?.id }
     }
 
     /// Loose countries first, then one star to five.
@@ -123,8 +139,12 @@ struct TravelJournalView: View {
 
     @discardableResult
     private func move(_ id: String, _ place: JournalStrings.Place, _ snapshot: TravelStore.StarsSnapshot? = nil) -> Bool {
+        let isFirst = social.sharesStars && !travel.hasSharedStars
         switch travel.rate(id, stars: place.level == 0 ? nil : place.level, at: place.index, replacing: snapshot) {
-        case .saved: return true
+        case .saved:
+            // Someone who starts by dragging has not seen the note on the country page.
+            if isFirst, travel.hasSharedStars { say(CountryStars.note) }
+            return true
         case .unchanged: return false
         case .blocked(let reason):
             say(reason)
@@ -158,15 +178,15 @@ struct TravelJournalView: View {
 
     // MARK: Country page
 
-    /// Beside the strings something is always open. It starts with the favorite.
+    /// Beside the strings something is always open.
     private var shown: String? { selected ?? travel.countries.first?.id }
 
     private func open(_ id: String, _ space: JournalSpace) {
         guard line.acceptsTap else { return }
         selected = id
+        opened = true
         guard space.page == 0 else { return }
         page = space.detent
-        showsPage = true
         if !type.isAccessibilitySize {
             Task {
                 // Give the page its extra length before scrolling into it.
@@ -178,15 +198,17 @@ struct TravelJournalView: View {
 
     private func rated(_ id: String) {
         guard !type.isAccessibilitySize else { return }
+        // Another finger may still be holding a stamp in its old place.
+        line.cancel()
         seen = travel.starsSnapshot
         line.accept(levels: levels)
         line.celebrate(id)
-        if showsPage, page != .large { line.reveal(id, below: 8) }
+        if line.covered > 0, page != .large { line.reveal(id, below: 8) }
     }
 
-    @ViewBuilder private func pane(_ space: JournalSpace) -> some View {
+    @ViewBuilder private var pane: some View {
         if let country = shown.flatMap(CountryRepository.country) {
-            CountryPage(country: country, isPane: true, rated: rated) { selected = nil }
+            CountryPage(country: country, isPane: true, rated: rated, covered: { busy = $0 ? .pane : nil }) { pin(true) }
                 .id(country.id)
                 .transition(.opacity)
         }
@@ -194,7 +216,7 @@ struct TravelJournalView: View {
 
     @ViewBuilder private func sheet(_ space: JournalSpace) -> some View {
         if let country = selected.flatMap(CountryRepository.country) {
-            CountryPage(country: country, rated: rated) { showsPage = false }
+            CountryPage(country: country, rated: rated, covered: { busy = $0 ? .sheet : nil }) { opened = false }
                 .id(country.id)
                 .presentationDetents([space.detent, .large], selection: $page)
                 .presentationBackgroundInteraction(.enabled(upThrough: space.detent))
@@ -297,6 +319,7 @@ private struct JournalBoard: View {
 
 private struct StringView: View {
     @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let row: JournalRow
     let line: JournalLine
     let width: CGFloat
@@ -316,7 +339,8 @@ private struct StringView: View {
                     .stroke(row.isTarget ? Palette.clay : contrast == .increased ? Twine.trail : Twine.onPaper,
                             style: StrokeStyle(lineWidth: row.isTarget ? 3 : 2, lineCap: .round))
             }
-            if row.line == 0 {
+            // Halfway down a long level, the string under a carried stamp says which one it is.
+            if row.line == 0 || (row.isTarget && line.isDragging) {
                 Group {
                     if row.level > 0 { StarLevel(stars: row.level) }
                     else { Text("Not rated yet").scaledFont(size: 13).foregroundStyle(row.isTarget ? Palette.clay : Palette.muted) }
@@ -324,7 +348,7 @@ private struct StringView: View {
                 .accessibilityAddTraits(.isHeader)
                 .accessibilityIdentifier("level_\(row.level)")
                 .scaleEffect(line.targetLevel == row.level ? 1.35 : 1, anchor: mirrored ? .trailing : .leading)
-                .animation(.snappy(duration: 0.25), value: line.targetLevel == row.level)
+                .animation(reduceMotion ? nil : .snappy(duration: 0.25), value: line.targetLevel == row.level)
                 .frame(width: usable - 40, alignment: mirrored ? .trailing : .leading)
                 .offset(x: 20, y: -3)
             }
@@ -355,6 +379,7 @@ private struct StringPath: Shape {
 }
 
 private struct HangingStamp: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let hanger: JournalHanger
     let line: JournalLine
     let country: Country
@@ -375,7 +400,7 @@ private struct HangingStamp: View {
         .buttonStyle(SteadyStampStyle())
         .frame(width: width)
         .scaleEffect(hanger.isLifted ? 1.14 : 1, anchor: .top)
-        .animation(.snappy(duration: 0.2), value: hanger.isLifted)
+        .animation(reduceMotion ? nil : .snappy(duration: 0.2), value: hanger.isLifted)
         .rotationEffect(.degrees(pose.angle), anchor: UnitPoint(x: 0.5, y: -5 / height))
         .offset(x: pose.x - width / 2, y: pose.y + 5)
         .accessibilityElement(children: .ignore)
@@ -390,6 +415,7 @@ private struct HangingStamp: View {
 
 /// Never redrawn while the stamp swings.
 private struct StampFace: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.displayScale) private var scale
     @Environment(\.colorScheme) private var scheme
     let country: Country
@@ -413,7 +439,7 @@ private struct StampFace: View {
                 .accessibilityHidden(true)
         }
         .overlay(alignment: .top) {
-            StringPeg().offset(y: -15).opacity(isLoose ? 0 : 1).animation(.easeOut(duration: 0.2), value: isLoose)
+            StringPeg(isMarked: isSelected).offset(y: -15).opacity(isLoose ? 0 : 1).animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: isLoose)
         }
         .contentShape(.rect)
     }

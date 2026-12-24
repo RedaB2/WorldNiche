@@ -40,7 +40,11 @@ begin
   if wn_private.community_restricted(u) then
     raise exception 'Sharing unavailable.' using errcode='42501';
   end if;
-  if not exists (select from public.travel_visits where owner_id=u and country_id=p_country and not deleted) then
+  -- The app syncs the visits first, and they carry the same stars. A rating
+  -- they no longer show was changed or cleared since, perhaps on another
+  -- device, so a late delivery cannot bring it back. Clearing always works.
+  if not exists (select from public.travel_visits where owner_id=u and country_id=p_country and not deleted
+      and payload->'rating'=to_jsonb(p_rating)) then
     raise exception 'Sync your visit first.' using errcode='42501';
   end if;
   insert into wn_private.country_stars(owner_id,country_id,rating) values (u,p_country,p_rating)

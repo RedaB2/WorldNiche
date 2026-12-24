@@ -32,6 +32,10 @@ actor SyntheticTravelServer: TravelSyncing, CountryStarsSending {
         precondition(owner == self.owner)
         if behavior == .offline { throw URLError(.notConnectedToInternet) }
         if let refusal { throw refusal }
+        // The service only takes stars the synced visits still show.
+        guard stars == nil || rows.values.contains(where: { $0.payload?.countryId == country && $0.payload?.rating == stars }) else {
+            throw CountryStarsRefused()
+        }
         ratings.append((country, stars, rows.values.contains { $0.payload?.countryId == country }))
     }
 
@@ -650,11 +654,14 @@ struct TravelChecks {
         let root = URL.temporaryDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory)
         defer { try? FileManager.default.removeItem(at: root) }
         checkStrings()
+        checkStationaryHolds()
+        checkPhotoDates()
         try await checkCountryStars(in: root)
         try await checkStarsInEditor(in: root)
         try await checkStarsAreAtomic(in: root)
         try await checkStarsGuards(in: root)
         try await checkStarsQueue(in: root)
+        try await checkStarsTiming(in: root)
         try await checkOldLog(in: root, fixture: Data(contentsOf: URL(filePath: CommandLine.arguments[1])))
         await checkRankings(in: root)
         await checkStampRemoval(in: root)

@@ -12,6 +12,8 @@ protocol PhotoLibrarySource: AnyObject {
     /// May call back twice, first with a quick preview.
     func thumbnail(_ id: String, side: CGFloat, show: @escaping @MainActor (UIImage) -> Void) -> PhotoRequestToken?
     func prepare(_ ids: [String], side: CGFloat)
+    /// Which of these are still there and allowed.
+    func available(_ ids: [String]) -> Set<String>
     func original(_ id: String, progress: @escaping @MainActor (Double) -> Void) async throws -> Data
     func chooseMore(from presenter: UIViewController) async
     /// Called when the library or the allowed selection changes.
@@ -36,7 +38,12 @@ struct PhotoRequestToken {
 final class SystemPhotoLibrary: NSObject, PhotoLibrarySource {
     var changed: (() -> Void)?
     private let manager = PHCachingImageManager()
-    private var assets: [String: PHAsset] = [:]
+    /// Only the photos scrolled past lately. Any other is looked up again.
+    private let assets: NSCache<NSString, PHAsset> = {
+        let cache = NSCache<NSString, PHAsset>()
+        cache.countLimit = 600
+        return cache
+    }()
     private var prepared: [PHAsset] = []
     private var watcher: Watcher?
 
@@ -57,6 +64,7 @@ final class SystemPhotoLibrary: NSObject, PhotoLibrarySource {
             PHPhotoLibrary.shared().register(watcher)
             self.watcher = watcher
         }
+        assets.removeAllObjects()
         let all = PHFetchOptions()
         all.sortDescriptors = [NSSortDescriptor(key: "creationDate", ascending: false)]
         let library = PHAsset.fetchAssets(with: .image, options: all)
@@ -72,9 +80,19 @@ final class SystemPhotoLibrary: NSObject, PhotoLibrarySource {
         PhotoShelf(count: result.count, id: { [weak self] index in
             guard index < result.count else { return "" }
             let asset = result.object(at: index)
-            self?.assets[asset.localIdentifier] = asset
+            self?.assets.setObject(asset, forKey: asset.localIdentifier as NSString)
             return asset.localIdentifier
         }, date: { index in index < result.count ? result.object(at: index).creationDate : nil })
+    }
+
+    private func asset(_ id: String) -> PHAsset? {
+        assets.object(forKey: id as NSString) ?? PHAsset.fetchAssets(withLocalIdentifiers: [id], options: nil).firstObject
+    }
+
+    func available(_ ids: [String]) -> Set<String> {
+        var found = Set<String>()
+        PHAsset.fetchAssets(withLocalIdentifiers: ids, options: nil).enumerateObjects { asset, _, _ in found.insert(asset.localIdentifier) }
+        return found
     }
 
     private func pixels(_ side: CGFloat) -> CGSize {
@@ -91,7 +109,7 @@ final class SystemPhotoLibrary: NSObject, PhotoLibrarySource {
     }
 
     func thumbnail(_ id: String, side: CGFloat, show: @escaping @MainActor (UIImage) -> Void) -> PhotoRequestToken? {
-        guard let asset = assets[id] else { return nil }
+        guard let asset = asset(id) else { return nil }
         let request = manager.requestImage(for: asset, targetSize: pixels(side), contentMode: .aspectFill, options: thumbnails) { @Sendable image, _ in
             guard let image else { return }
             if Thread.isMainThread { MainActor.assumeIsolated { show(image) } }
@@ -101,7 +119,7 @@ final class SystemPhotoLibrary: NSObject, PhotoLibrarySource {
     }
 
     func prepare(_ ids: [String], side: CGFloat) {
-        let next = ids.compactMap { assets[$0] }
+        let next = ids.compactMap(asset)
         guard next != prepared else { return }
         manager.stopCachingImages(for: prepared.filter { !next.contains($0) }, targetSize: pixels(side), contentMode: .aspectFill, options: thumbnails)
         manager.startCachingImages(for: next, targetSize: pixels(side), contentMode: .aspectFill, options: thumbnails)
@@ -109,7 +127,7 @@ final class SystemPhotoLibrary: NSObject, PhotoLibrarySource {
     }
 
     func original(_ id: String, progress: @escaping @MainActor (Double) -> Void) async throws -> Data {
-        guard let asset = assets[id] else { throw CocoaError(.fileNoSuchFile) }
+        guard let asset = asset(id) else { throw CocoaError(.fileNoSuchFile) }
         let options = PHImageRequestOptions()
         options.isNetworkAccessAllowed = true
         options.version = .current
@@ -191,7 +209,7 @@ enum PhotoLibraries {
 }
 
 #if DEBUG && targetEnvironment(simulator)
-/// Drawn photos for `-worldniche-photo-library full|limited|denied|cloud|empty`.
+/// Drawn photos for `-worldniche-photo-library full|limited|denied|cloud|empty|removed`.
 @MainActor
 final class PhotoLibraryFixture: PhotoLibrarySource {
     var changed: (() -> Void)?
@@ -246,6 +264,9 @@ final class PhotoLibraryFixture: PhotoLibrarySource {
     }
 
     func prepare(_ ids: [String], side: CGFloat) {}
+
+    /// In `removed`, the second photo is deleted after it was chosen.
+    func available(_ ids: [String]) -> Set<String> { Set(ids.filter { mode != "removed" || $0 != "photo-1" }) }
 
     func original(_ id: String, progress: @escaping @MainActor (Double) -> Void) async throws -> Data {
         let index = Int(id.dropFirst(6)) ?? 0

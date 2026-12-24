@@ -292,4 +292,101 @@ final class JournalLineUITests: XCTestCase {
         XCTAssertFalse(app.staticTexts["starsProblem"].waitForExistence(timeout: 4))
         XCTAssertFalse(app.staticTexts["countryAverage"].exists)
     }
+
+    @MainActor func testHoldingStillChangesNothing() {
+        let app = launch()
+        // Brazil hangs alone on its string, Japan shares one and France is loose.
+        for (country, stars) in [("BR", "4 stars"), ("JP", "5 stars"), ("FR", "Not rated yet")] {
+            let stamp = Stamps.stamp(country, in: app)
+            XCTAssertTrue(stamp.waitForExistence(timeout: 8))
+            for _ in 0..<3 where !stamp.isHittable { app.scrollViews["journalStrings"].firstMatch.swipeUp() }
+            stamp.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.4)).press(forDuration: 1.2)
+            Stamps.expect(country, stars, in: app)
+        }
+        Stamps.expectOrder(["JP", "MA", "BR"], in: app)
+        // The only one-star stamp, on a page that opens four strings above it.
+        Stamps.open("BR", in: app)
+        Stamps.rate(1, in: app)
+        Stamps.expect("BR", "1 star,", in: app)
+        Stamps.close(app)
+        Stamps.stamp("BR", in: app).coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.4)).press(forDuration: 1.2)
+        Stamps.expect("BR", "1 star,", in: app)
+    }
+
+    /// Beside the strings, the first page belongs to the favorite without a tap.
+    @MainActor func testPageKeepsItsCountryWhenItsStarsDrop() throws {
+        if ProcessInfo.processInfo.environment["WORLDNICHE_UI_TEST_DISPLAY_ID"] == "3" { XCUIDevice.shared.orientation = .landscapeLeft }
+        defer { XCUIDevice.shared.orientation = .portrait }
+        let app = launch()
+        XCTAssertTrue(Stamps.stamp("JP", in: app).waitForExistence(timeout: 8))
+        if ProcessInfo.processInfo.environment["WORLDNICHE_UI_TEST_DISPLAY_ID"] == "3" {
+            XCTAssertGreaterThan(app.frame.width, 700, "Expected the unfolded Duo on its side")
+        }
+        let name = app.staticTexts["countryPageName"]
+        guard app.frame.width >= 700 else { throw XCTSkip("Only wide screens keep a page beside the strings") }
+        XCTAssertTrue(name.waitForExistence(timeout: 6))
+        XCTAssertEqual(name.label, "Japan")
+        Stamps.rate(1, in: app)
+        Stamps.expect("JP", "1 star,", in: app)
+        XCTAssertEqual(name.label, "Japan")
+        Stamps.rate(2, in: app)
+        Stamps.expect("JP", "2 stars", in: app)
+        Stamps.expect("MA", "5 stars", in: app)
+    }
+
+    @MainActor func testChangingTheCountryLeavesItsStarsAlone() {
+        let app = launch()
+        app.buttons["Passport"].firstMatch.tap()
+        app.buttons["passportLogVisit"].tap()
+        func choose(_ button: XCUIElement, _ name: String, _ id: String) {
+            button.tap()
+            let search = app.searchFields.firstMatch
+            XCTAssertTrue(search.waitForExistence(timeout: 6))
+            search.tap()
+            search.typeText(name)
+            app.buttons["countryRow_" + id].tap()
+            XCTAssertTrue(app.buttons["Change"].waitForExistence(timeout: 6))
+        }
+        choose(app.buttons["pickVisitCountry"], "Japan", "JP")
+        let stars = app.descendants(matching: .any)["countryStars"].firstMatch
+        for _ in 0..<4 where !stars.isHittable { app.swipeUp() }
+        XCTAssertEqual(stars.value as? String, "5 stars")
+        // In a form the element is as wide as its row. The stars stay in the middle.
+        stars.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).withOffset(CGVector(dx: -102, dy: 0)).tap()
+        let changed = expectation(for: NSPredicate(format: "value == %@", "1 star"), evaluatedWith: stars)
+        wait(for: [changed], timeout: 4)
+        for _ in 0..<4 where !app.buttons["Change"].isHittable { app.swipeDown() }
+        choose(app.buttons["Change"], "Morocco", "MA")
+        for _ in 0..<4 where !stars.isHittable { app.swipeUp() }
+        XCTAssertEqual(stars.value as? String, "5 stars")
+        app.buttons["saveVisit"].tap()
+        app.buttons["Journal"].firstMatch.tap()
+        Stamps.expect("JP", "5 stars", in: app)
+        Stamps.expect("MA", "5 stars", in: app)
+    }
+
+    @MainActor func testStarsNoteLeavesAfterTheFirstRating() {
+        let app = launch()
+        Stamps.open("BR", in: app)
+        XCTAssertTrue(app.staticTexts["starsNote"].exists)
+        Stamps.rate(3, in: app)
+        XCTAssertTrue(app.staticTexts["starsNote"].exists)
+        Stamps.close(app)
+        Stamps.open("JP", in: app)
+        XCTAssertFalse(app.staticTexts["starsNote"].exists)
+    }
+
+    @MainActor func testPhotoDeletedWhileChoosing() {
+        let app = launch(library: "removed")
+        Stamps.open("US", in: app)
+        app.buttons["addCountryPhotos"].tap()
+        XCTAssertTrue(app.buttons["photo_all_0"].waitForExistence(timeout: 6))
+        for index in 0...2 { app.buttons["photo_all_\(index)"].firstMatch.tap() }
+        app.buttons["confirmPhotos"].tap()
+        XCTAssertTrue(app.staticTexts["photoPickerGone"].waitForExistence(timeout: 6))
+        XCTAssertTrue(app.buttons["confirmPhotos"].label.contains("Add 2 photos"))
+        app.buttons["confirmPhotos"].tap()
+        XCTAssertTrue(app.buttons["visitPhoto_1"].waitForExistence(timeout: 10))
+        XCTAssertFalse(app.buttons["visitPhoto_2"].exists)
+    }
 }

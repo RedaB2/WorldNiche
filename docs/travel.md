@@ -83,7 +83,7 @@ The order is the existing private ranking, one `wn_private.travel_rankings` row 
 
 Stars a person sets in this version count toward the country’s average, never with a name. Ratings already saved on visits are not sent when the app updates. Moving a stamp within its level sends nothing. A value is sent after its visits have synced, two seconds after the last change, and only the last value per country. What still has to be sent is kept in the account’s own journal file, so it survives offline use, a relaunch and an account switch. Clearing the stars removes the rating. Guests and restricted accounts contribute nothing.
 
-`rate_country` stores a rating and `country_ratings` returns averages for countries rated by at least three travelers. If the service lacks them or cannot be reached, stars are kept locally, sending is retried quietly and no average appears.
+`rate_country` stores a rating only while the synced visits still carry it, so a late delivery can’t bring back stars that were changed or cleared on another device. `country_ratings` returns averages for countries rated by at least three travelers. If the service lacks them or cannot be reached, stars are kept locally, sending is retried quietly and no average appears.
 
 ### Photos
 

@@ -2,7 +2,7 @@ import SwiftUI
 
 /// Five stars to tap or slide across. Tapping the current rating clears it.
 struct CountryStars: View {
-    static let note: LocalizedStringKey = "Your stars count toward the average, never with your name."
+    static let note = "Your stars count toward the average, never with your name."
 
     let stars: Int?
     let choose: (Int?) -> Void

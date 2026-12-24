@@ -73,6 +73,7 @@ private struct TravelLog: Codable {
     var importedGuestVisits: Bool?
     // Optional like every later addition, so an older file still opens.
     var unsentStars: [String: UnsentStars]?
+    var hasSharedStars: Bool?
 
     // An unreadable file must never be mistaken for an empty log or a
     // partially lost queue. Validate before presenting or writing over it.
@@ -231,7 +232,11 @@ final class TravelStore {
     @ObservationIgnored private var retryTask: Task<Void, Never>?
     @ObservationIgnored private var retryIndex = 0
     private let retryDelays: [Duration]
+    /// Whether this account has rated a country since stars began to count toward the average.
+    var hasSharedStars: Bool { log.hasSharedStars == true }
     @ObservationIgnored private var starsTask: Task<Void, Never>?
+    /// Every change starts the wait again, so only the last choice is sent.
+    @ObservationIgnored private var starsReady = ContinuousClock.now
     private let starsDelay: Duration
     /// Changes when the average may include something new from this account.
     private(set) var starsSent = 0
@@ -387,7 +392,11 @@ final class TravelStore {
         guard changed || (stars != nil && position != nil) else { return false }
         if changed {
             next.writeStars(stars, to: id)
-            if owner != nil { next.unsentStars = (next.unsentStars ?? [:]).merging([id: UnsentStars(stars: stars)]) { $1 } }
+            if owner != nil {
+                next.unsentStars = (next.unsentStars ?? [:]).merging([id: UnsentStars(stars: stars)]) { $1 }
+                if stars != nil { next.hasSharedStars = true }
+                starsReady = .now + starsDelay
+            }
         }
         var rated = countries.filter { $0.stars != nil && $0.id != id }
         if let stars {
@@ -890,15 +899,18 @@ final class TravelStore {
             for delay in [starsDelay] + retryDelays {
                 do { try await Task.sleep(for: delay) } catch { return }
                 do {
-                    while let (country, unsent) = self?.nextUnsentStars(in: run) {
+                    while true {
+                        while let ready = self?.starsReady, ready > .now { try await Task.sleep(until: ready) }
+                        guard let (country, unsent) = self?.nextUnsentStars(in: run) else { return }
                         do { try await service.rateCountry(owner: owner, country: country, stars: unsent.stars) }
                         catch is CountryStarsRefused { }
                         guard let self, self.workspaceID == run, !Task.isCancelled else { return }
                         guard self.finishStars(country, unsent.operation) else { return }
                         self.starsSent += 1
                     }
-                    return
-                } catch { continue }
+                } catch {
+                    if Task.isCancelled { return }
+                }
             }
         }
     }

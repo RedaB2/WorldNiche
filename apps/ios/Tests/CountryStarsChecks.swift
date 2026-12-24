@@ -321,4 +321,94 @@ extension TravelChecks {
         let all = JournalStrings(levels: [(0..<195).map(String.init), [], [], [], [], []], space: phone)
         precondition(all.rows.count == 49 && all.slots.count == 195)
     }
+
+    /// Lifting a stamp without moving it must never point at another level,
+    /// also when it hangs alone.
+    static func checkStationaryHolds() {
+        let arrangements: [[[String]]] = [
+            [["A"], ["B"], ["C"], ["D"], ["E"], ["F"]],
+            [[], ["A"], [], [], [], []],
+            [["A", "B", "C"], [], [], [], ["D"], ["E", "F"]],
+            [(0..<9).map { "L\($0)" }, [], ["A"], (0..<5).map { "M\($0)" }, [], ["B"]]
+        ]
+        for width in [320, 393, 440, 1024] as [CGFloat] {
+            let space = JournalStrings.Space(width: width, usable: width)
+            for levels in arrangements {
+                let rest = JournalStrings(levels: levels, space: space)
+                for (level, ids) in levels.enumerated() {
+                    for (index, id) in ids.enumerated() {
+                        let slot = rest.slots[id]!, from = rest.rows[slot.row]
+                        let lifted = JournalStrings(levels: levels, space: space, lifted: id, over: .init(level: level, index: index))
+                        let row = lifted.rows.first { $0.id == from.id }!
+                        precondition(row.height == from.height, "The level it came from keeps its height")
+                        let point = CGPoint(x: slot.x, y: slot.y + row.y - from.y)
+                        precondition(lifted.place(at: point) == .init(level: level, index: index))
+                    }
+                }
+            }
+        }
+    }
+
+    /// The wait starts again with every change, and a late choice can't undo a newer one.
+    static func checkStarsTiming(in root: URL) async throws {
+        let owner = UUID(), server = SyntheticTravelServer(owner)
+        let phone = TravelStore(directory: root.appending(path: "stars-timing"), retryDelays: [], starsDelay: .milliseconds(400))
+        phone.activate(owner, transport: server)
+        precondition(phone.save(TravelVisit(countryId: "BR", year: 2024)) && !phone.hasSharedStars)
+        await phone.synchronize()
+        for value in [1, 2, 5] {
+            precondition(phone.rate("BR", stars: value) == .saved && phone.hasSharedStars)
+            await phone.synchronize()
+            try await Task.sleep(for: .milliseconds(260))
+        }
+        let early = await server.ratings
+        precondition(early.isEmpty, "Nothing is sent while someone is still choosing")
+        await waitForStars(server, 1)
+        let sent = await server.ratings
+        precondition(sent.map(\.stars) == [5])
+
+        // Another device clears the stars before this one has sent its own.
+        let duo = TravelStore(directory: root.appending(path: "stars-timing-duo"), retryDelays: [], starsDelay: .milliseconds(1))
+        duo.activate(owner, transport: server)
+        await duo.synchronize()
+        precondition(phone.rate("BR", stars: 4) == .saved)
+        await phone.synchronize()
+        await duo.synchronize()
+        precondition(duo.rate("BR", stars: nil) == .saved)
+        await duo.synchronize()
+        await waitForStars(server, 2)
+        try await Task.sleep(for: .milliseconds(600))
+        let final = await server.ratings
+        precondition(final.map(\.stars) == [5, nil], "Cleared stars stay cleared")
+
+        // The note about the average is shown once per account.
+        phone.suspend()
+        phone.activate(owner)
+        precondition(phone.hasSharedStars)
+        phone.activate(nil)
+        precondition(!phone.hasSharedStars)
+    }
+
+    /// Trip photos follow the country's calendar, whatever the phone's time zone.
+    static func checkPhotoDates() {
+        let format = ISO8601DateFormatter()
+        func contains(_ visit: TravelVisit, _ instants: [String]) -> [Bool] {
+            instants.map { visit.photoDates!.contains(format.date(from: $0)!) }
+        }
+        let own = NSTimeZone.default
+        defer { NSTimeZone.default = own }
+        for zone in ["UTC", "Pacific/Pago_Pago", "Pacific/Kiritimati"] {
+            NSTimeZone.default = TimeZone(identifier: zone)!
+            let day = ["2025-07-09T23:59:00", "2025-07-10T00:01:00", "2025-07-10T23:59:00", "2025-07-11T00:01:00"]
+            let japan = TravelVisit(countryId: "JP", year: 2025, month: 7, day: 10, durationDays: 1)
+            precondition(contains(japan, day.map { $0 + "+09:00" }) == [false, true, true, false])
+            let kiribati = TravelVisit(countryId: "KI", year: 2025, month: 7, day: 10, durationDays: 1)
+            precondition(contains(kiribati, day.map { $0 + "+14:00" })[1])
+            let states = TravelVisit(countryId: "US", year: 2025, month: 7, day: 10, durationDays: 3)
+            precondition(contains(states, ["2025-07-10T00:01:00-04:00", "2025-07-12T23:59:00-10:00", "2025-07-13T12:00:00-10:00"]) == [true, true, false])
+            let month = TravelVisit(countryId: "JP", year: 2025, month: 2)
+            precondition(contains(month, ["2025-02-01T00:01:00+09:00", "2025-02-28T23:59:00+09:00", "2025-03-01T00:01:00+09:00"]) == [true, true, false])
+        }
+        precondition(TravelVisit(countryId: "JP").photoDates == nil)
+    }
 }

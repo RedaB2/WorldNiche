@@ -101,10 +101,12 @@ struct ScreenHinge: Equatable {
 struct StringPeg: View {
     var width: CGFloat = 8
     var height: CGFloat = 19
+    var isMarked = false
 
     var body: some View {
         RoundedRectangle(cornerRadius: 2)
-            .fill(LinearGradient(colors: [Color(red: 0.86, green: 0.68, blue: 0.42), Color(red: 0.74, green: 0.54, blue: 0.28)],
+            .fill(LinearGradient(colors: isMarked ? [Palette.clayFill, Palette.clayFill]
+                                    : [Color(red: 0.86, green: 0.68, blue: 0.42), Color(red: 0.74, green: 0.54, blue: 0.28)],
                                  startPoint: .leading, endPoint: .trailing))
             .overlay { Rectangle().fill(Color(white: 0.55)).frame(height: 2) }
             .frame(width: width, height: height)

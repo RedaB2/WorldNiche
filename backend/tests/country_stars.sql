@@ -25,6 +25,19 @@ begin
       'memory','Private memory','city','Private city','styles','[]'::jsonb))));
   return id;
 end $$;
+-- What the app does: write the stars on every visit, sync, then rate.
+create function pg_temp.sync_stars(country text,stars integer) returns void language sql as $$
+  select public.sync_travel_visits(auth.uid(),0,(select jsonb_agg(jsonb_build_object(
+    'id',r->>'id','operation',gen_random_uuid(),'revision',(r->>'revision')::bigint,'payload',
+    (r->'payload')-'rating'||case when stars is null then '{}' else jsonb_build_object('rating',stars) end))
+    from jsonb_array_elements(public.sync_travel_visits(auth.uid(),0,'[]')->'rows') r
+    where r->'payload'->>'countryId'=country))
+$$;
+create function pg_temp.rate(country text,stars integer) returns void language plpgsql as $$
+begin
+  perform pg_temp.sync_stars(country,stars);
+  perform public.rate_country(auth.uid(),country,stars);
+end $$;
 create function pg_temp.remove(visit uuid) returns void language sql as $$
   select public.sync_travel_visits(auth.uid(),0,jsonb_build_array(jsonb_build_object(
     'id',visit,'operation',gen_random_uuid(),'revision',
@@ -55,15 +68,24 @@ begin
   begin perform public.rate_country(a,'ZZ',5); raise exception 'Unknown country accepted'; exception when invalid_parameter_value then null; end;
   begin perform public.rate_country(a,null,5); raise exception 'Missing country accepted'; exception when invalid_parameter_value then null; end;
   begin perform 1 from wn_private.country_stars; raise exception 'Table exposed'; exception when insufficient_privilege then null; end;
-  for n in 1..5 loop perform public.rate_country(a,'MA',n); end loop;
+  for n in 1..5 loop perform pg_temp.rate('MA',n); end loop;
   assert jsonb_array_length(public.export_my_data()->'country_stars')=1;
   assert public.export_my_data()->'country_stars'->0->>'rating'='5';
   assert public.country_ratings(a)='{}'::jsonb;
 
+  -- Clearing on another device wins over an older choice delivered late.
+  perform pg_temp.rate('MA',null);
+  begin perform public.rate_country(a,'MA',5); raise exception 'Late stars came back'; exception when insufficient_privilege then null; end;
+  assert public.export_my_data()->'country_stars'='[]'::jsonb;
+  perform pg_temp.rate('MA',3);
+  begin perform public.rate_country(a,'MA',5); raise exception 'Late stars replaced newer ones'; exception when insufficient_privilege then null; end;
+  assert public.export_my_data()->'country_stars'->0->>'rating'='3';
+  perform pg_temp.rate('MA',5);
+
   b:=pg_temp.member(2);
   begin perform public.rate_country(a,'MA',1); raise exception 'Forged owner accepted'; exception when insufficient_privilege then null; end;
   begin perform public.country_ratings(a); raise exception 'Forged reader accepted'; exception when insufficient_privilege then null; end;
-  perform pg_temp.visit('MA'); perform public.rate_country(b,'MA',4);
+  perform pg_temp.visit('MA'); perform pg_temp.rate('MA',4);
   assert public.country_ratings(b)='{}'::jsonb,'Two travelers stay hidden';
 
   -- A review from an installed 2.0 app counts, and its response is unchanged.
@@ -73,7 +95,7 @@ begin
   assert result='{"MA":{"count":3,"rating":4.3}}'::jsonb,result::text;
   review:=public.country_reviews(b,'MA');
   assert review->>'count'='1' and review->'mine'->>'trip'='solo';
-  perform public.rate_country(b,'MA',1);
+  perform pg_temp.rate('MA',1);
   result:=public.country_ratings(b);
   assert result->'MA'->>'count'='3' and result->'MA'->>'rating'='3.3','Latest rating counts once';
   assert public.country_reviews(b,'MA')=review,'Older apps keep their review';
@@ -83,11 +105,11 @@ begin
   assert public.country_ratings(pg_temp.member(4))=result;
 
   b:=pg_temp.member(3);
-  perform public.rate_country(b,'MA',null);
-  perform public.rate_country(b,'MA',null);
+  perform pg_temp.rate('MA',null);
+  perform pg_temp.rate('MA',null);
   assert public.country_reviews(b,'MA')->>'mine' is null and public.export_my_data()->'country_stars'='[]'::jsonb;
   assert public.country_ratings(b)='{}'::jsonb;
-  perform public.rate_country(b,'MA',3);
+  perform pg_temp.rate('MA',3);
 
   a:=pg_temp.member(1);
   perform pg_temp.remove(first);
@@ -96,7 +118,7 @@ begin
   assert public.country_ratings(a)='{}'::jsonb and public.export_my_data()->'country_stars'='[]'::jsonb;
   perform pg_temp.visit('MA');
   assert public.export_my_data()->'country_stars'='[]'::jsonb,'Returning does not restore old stars';
-  perform public.rate_country(a,'MA',5);
+  perform pg_temp.rate('MA',5);
   assert public.country_ratings(a)->'MA'->>'rating'='4.0';
 end $$;
 

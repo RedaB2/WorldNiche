@@ -70,8 +70,10 @@ struct JournalStrings: Equatable {
             if let place, place.level == level { hung.insert(nil, at: min(max(0, place.index), ids.count)) }
             for line in 0..<lines {
                 // Without a stamp to hang, an empty level needs only its string.
+                // The lifted stamp's own level keeps its height, so the point it
+                // was lifted from still belongs to that level.
                 // A level's last string leaves some air above the next level's stars.
-                let height = ids.isEmpty ? (level == 0 ? 120 : 58) : space.hung + (line == lines - 1 ? 8 : 0)
+                let height = levels[level].isEmpty ? (level == 0 ? 120 : 58) : space.hung + (line == lines - 1 ? 8 : 0)
                 let row = Row(level: level, line: line, y: y, height: height)
                 let shown = hung.dropFirst(line * per).prefix(per)
                 let spacing = space.spacing(lines > 1 && hung.count > per ? per : shown.count)

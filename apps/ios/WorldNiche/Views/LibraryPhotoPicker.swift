@@ -30,6 +30,8 @@ struct LibraryPhotoPicker: View {
     @State private var systemItems: [PhotosPickerItem] = []
     @State private var anchor = UIView()
     @State private var isFull = false
+    /// Chosen photos that left the library before they were added.
+    @State private var gone = 0
 
     private var isAdding: Bool { work != nil }
 
@@ -81,11 +83,22 @@ struct LibraryPhotoPicker: View {
         let shelves = library.load(during: trip)
         tripPhotos = shelves.trip
         allPhotos = shelves.all
-        // A smaller selection in Settings can take a chosen photo away.
-        if access == .limited {
-            let allowed = Set((0..<allPhotos.count).map(allPhotos.id))
-            chosen.removeAll { !allowed.contains($0) }
-        }
+        dropMissing()
+    }
+
+    /// A chosen photo can be deleted, or taken away in Settings, while the grid is open.
+    private func dropMissing() {
+        guard !chosen.isEmpty, !isAdding else { return }
+        let available = library.available(chosen)
+        let missing = chosen.count { !available.contains($0) }
+        guard missing > 0 else { return }
+        chosen.removeAll { !available.contains($0) }
+        gone = missing
+        AccessibilityNotification.Announcement(goneMessage).post()
+    }
+
+    private var goneMessage: String {
+        gone == 1 ? "One photo is no longer in your library." : "\(gone) photos are no longer in your library."
     }
 
     // MARK: Grid
@@ -168,6 +181,7 @@ struct LibraryPhotoPicker: View {
 
     private func toggle(_ id: String) {
         failed = 0
+        gone = 0
         isFull = false
         withAnimation(reduceMotion ? nil : .snappy(duration: 0.2)) {
             if let index = chosen.firstIndex(of: id) { chosen.remove(at: index) }
@@ -186,6 +200,9 @@ struct LibraryPhotoPicker: View {
                                  : "\(failed) photos couldn’t be added. Check your connection and storage, then try again.")
                     .font(.footnote).foregroundStyle(Palette.clay).multilineTextAlignment(.center)
                     .accessibilityIdentifier("photoPickerFailure")
+            } else if gone > 0, !isAdding {
+                Text(goneMessage).font(.footnote).foregroundStyle(Palette.clay).multilineTextAlignment(.center)
+                    .accessibilityIdentifier("photoPickerGone")
             } else if isFull {
                 Text(limit < TravelPhotoStore.limit ? "This visit has room for \(limit) more." : "A visit holds \(TravelPhotoStore.limit) photos.")
                     .font(.footnote).foregroundStyle(Palette.muted)
@@ -223,6 +240,9 @@ struct LibraryPhotoPicker: View {
     }
 
     private func add() {
+        gone = 0
+        dropMissing()
+        guard gone == 0 else { return }
         run(chosen) { id in try await library.original(id) { progress = $0 } }
     }
 
@@ -351,17 +371,4 @@ private struct PresenterAnchor: UIViewRepresentable {
     let view: UIView
     func makeUIView(context: Context) -> UIView { view }
     func updateUIView(_ view: UIView, context: Context) {}
-}
-
-extension TravelVisit {
-    /// When its photos were probably taken. A day either side covers time zones.
-    var photoDates: DateInterval? {
-        guard let year else { return nil }
-        let calendar = Calendar(identifier: .gregorian)
-        let parts = DateComponents(year: year, month: month ?? 1, day: day ?? 1)
-        guard let first = calendar.date(from: parts),
-              let last = calendar.date(byAdding: day == nil ? (month == nil ? .year : .month) : .day,
-                                       value: day == nil ? 1 : max(1, durationDays ?? 1), to: first) else { return nil }
-        return DateInterval(start: first.addingTimeInterval(-86400), end: last.addingTimeInterval(86400))
-    }
 }

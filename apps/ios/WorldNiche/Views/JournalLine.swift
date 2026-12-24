@@ -85,6 +85,8 @@ final class JournalLine: NSObject {
     @ObservationIgnored private var place: JournalStrings.Place?
     @ObservationIgnored private var origin: JournalStrings.Place?
     @ObservationIgnored private var grip = CGPoint.zero
+    /// Holding a stamp still never moves it, whatever opens up around it.
+    @ObservationIgnored private var hasMoved = false
     @ObservationIgnored private var link: CADisplayLink?
     @ObservationIgnored private var time = Date(timeIntervalSinceReferenceDate: 0)
     @ObservationIgnored private var hasAppeared = false
@@ -99,8 +101,8 @@ final class JournalLine: NSObject {
     /// Countries by level, loose ones first. Anything already on screen glides to its new place.
     func update(levels next: [[String]], space nextSpace: JournalStrings.Space) {
         guard nextSpace.width > 0, next != levels || nextSpace != space else { return }
-        // Someone else's change arrived mid-drag. Put the stamp back before moving things.
-        if next != levels { cancel() }
+        // Another change or a new screen shape arrived mid-drag. Put the stamp back before moving things.
+        cancel()
         let resized = nextSpace != space
         levels = next
         space = nextSpace
@@ -383,6 +385,7 @@ final class JournalLine: NSObject {
         let now = clock()
         grip = CGPoint(x: hanger.pose.x - point.x, y: hanger.pose.y - point.y)
         lifted = hanger
+        hasMoved = false
         place = .init(level: strings.rows[slot.row].level, index: index)
         origin = place
         hanger.isLifted = true
@@ -407,7 +410,11 @@ final class JournalLine: NSObject {
         lifted.x.aim(at: finger.x + grip.x, date: now)
         lifted.y.aim(at: finger.y + grip.y, date: now)
         start(lifted)
-        guard let next = strings.place(at: CGPoint(x: finger.x + grip.x, y: finger.y + grip.y)), next != place else { return }
+        if !hasMoved {
+            let point = hold.location(in: nil)
+            hasMoved = hypot(point.x - hold.start.x, point.y - hold.start.y) > 12
+        }
+        guard hasMoved, let next = strings.place(at: CGPoint(x: finger.x + grip.x, y: finger.y + grip.y)), next != place else { return }
         let crossed = next.level != place?.level
         place = next
         if crossed {
@@ -424,7 +431,7 @@ final class JournalLine: NSObject {
     }
 
     private func scrollNearEdges(for frame: TimeInterval) {
-        guard let scroll, let hold else { return }
+        guard hasMoved, let scroll, let hold else { return }
         let inset = scroll.adjustedContentInset
         let y = hold.location(in: scroll).y - scroll.contentOffset.y
         let top = inset.top + 90 - y, bottom = y - (scroll.bounds.height - inset.bottom - covered - 90)
@@ -446,7 +453,7 @@ final class JournalLine: NSObject {
         landing = hanger.id
         landingPlace = final
         let before = levels
-        let accepted = drop(hanger.id, final)
+        let accepted = final != origin && drop(hanger.id, final)
         // The journal publishes its new order right away. If nothing moved, hang it back.
         if levels == before { layout(animated: true, keeping: hanger.id) }
         landing = nil

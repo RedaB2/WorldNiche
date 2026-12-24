@@ -144,7 +144,7 @@ struct VisitEditor: View {
                 } header: {
                     Text("Your stars for this country")
                 } footer: {
-                    if social.sharesStars { Text(CountryStars.note) }
+                    if social.sharesStars, !social.travel.hasSharedStars { Text(CountryStars.note) }
                 }
                 Section("Cost") {
                     Picker("What you spent", selection: $draft.budget) {
@@ -202,7 +202,11 @@ struct VisitEditor: View {
                 }
             }
             .sheet(isPresented: $chooseCountry) {
-                DiscoveryLibrary(picking: true) { draft.countryId = $0.id }
+                DiscoveryLibrary(picking: true) { country in
+                    // The stars belong to the country they were chosen for.
+                    if draft.countryId != country.id { stars = .keep }
+                    draft.countryId = country.id
+                }
             }
             .interactiveDismissDisabled(candidate != initial || stars != .keep || !pendingPhotos.isEmpty)
             .onAppear {
