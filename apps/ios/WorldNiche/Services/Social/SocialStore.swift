@@ -18,6 +18,8 @@ final class SocialStore {
     }
     let introProgress: IntroProgress
     let guestImport: GuestImport
+    let firstReplay: FirstReplay
+    private var friendsLoaded = false
     private(set) var hasLoadedProfile = false
     private(set) var isBusy = false
     private(set) var isCheckingProfile = false
@@ -131,6 +133,7 @@ final class SocialStore {
          quizClock: @escaping () -> Date = Date.init, onLocalErase: @escaping () -> Void = {},
          appleCredentialIsAuthorized: @escaping @Sendable (String) async -> Bool? = { _ in nil }) {
         self.guestImport = GuestImport(defaults: defaults)
+        self.firstReplay = FirstReplay(defaults: defaults)
         self.introProgress = IntroProgress.appProgress(defaults: defaults)
         self.onLocalErase = onLocalErase
         self.travel = TravelStore(defaults: defaults, startSuspended: true)
@@ -267,6 +270,8 @@ final class SocialStore {
             let remoteFriends = try await api.friends()
             guard generation == current, !Task.isCancelled, !deletionPending else { return }
             friends = remoteFriends
+            friendsLoaded = true
+            claimFirstReplay()
             profilePhotoRefreshID = UUID()
             lastVisibleProfileRefresh = Date()
             if !presentsInvitation { errorMessage = nil }
@@ -691,6 +696,7 @@ final class SocialStore {
                 return
             }
             startedWithApple = true
+            firstReplay.bind(to: userID)
             switchWorkspace(to: userID)
             current = generation
             isSignedIn = true
@@ -718,6 +724,8 @@ final class SocialStore {
             let remoteFriends = try await api.friends()
             guard generation == current, !Task.isCancelled, !deletionPending else { return }
             friends = remoteFriends
+            friendsLoaded = true
+            claimFirstReplay()
             await resumeInvitation(allowWhileBusy: true)
             await synchronizeExploration()
             await visitSync
@@ -786,7 +794,27 @@ final class SocialStore {
               let api, await api.currentUserID() == owner, travel.workspaceID == workspace,
               isSignedIn, !deletionPending else { return }
         await travel.synchronize()
+        guard activeOwner == owner, travel.workspaceID == workspace else { return }
+        claimFirstReplay()
     }
+
+    /// Trips found before sign-in join a new Journal by themselves. That needs a
+    /// completed sync, which shows whether it is new, a settled decision about an
+    /// earlier guest journal, and nobody else who would see the countries.
+    func claimFirstReplay() {
+        guard let owner = activeOwner, friendsLoaded, !guestImport.shouldOffer(to: owner) else { return }
+        firstReplay.claim(for: owner, in: travel, asking: !friends.isEmpty || guestImport.canImport(for: owner))
+    }
+
+    /// Only someone who has never used this device sees the replay first. A
+    /// link, a notice or an earlier journal goes straight to the account gate.
+    var offersFirstReplay: Bool {
+        !firstReplay.wasWelcomed && !hasPendingInvitation && !deletionPending && errorMessage == nil
+            && !appleRevocationNeedsManualAction && !introProgress.hasSignedInBefore && !guestImport.hasLegacyData
+    }
+
+    /// Shared files live in one folder that is emptied with the account.
+    var replayVideoURL: URL { exportDirectory.appendingPathComponent("WorldNiche travels.mp4") }
 
     /// Averages are a bonus. Without them the Journal simply shows none.
     func refreshCountryRatings() async {
@@ -1298,6 +1326,7 @@ final class SocialStore {
         pendingProfileSetup = owner.map { defaults.bool(forKey: profileSetupKey($0)) } ?? false
         defaults.set(owner?.uuidString, forKey: "niche.localOwnerID")
         friends = []
+        friendsLoaded = false
         invitationURL = nil
         if let owner {
             let workspace = archivedWorkspace(owner)
@@ -1392,6 +1421,7 @@ final class SocialStore {
             defaults.removeObject(forKey: key)
         }
         introProgress.erase(for: erased)
+        firstReplay.erase()
         journal.erase(erased)
         for key in defaults.dictionaryRepresentation().keys where key.hasPrefix("worldniche.culture.history.")
             || key.hasPrefix("worldniche.culture.reading.") || key.hasPrefix("niche.pendingAppleAuthorizationName.") {

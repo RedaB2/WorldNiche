@@ -31,12 +31,9 @@ struct RootView: View {
                 })
                 .transition(.opacity)
             case .introduction:
-                IntroView(explore: { finishIntro() }, guide: { finishIntro(); tour.start() }, viewPassport: {
-                    selectedTab = .passport
+                FirstProfile(explore: { finishIntro() }, guide: { finishIntro(); tour.start() }, openJournal: {
+                    selectedTab = .journal
                     finishIntro()
-                }, createProfile: {
-                    finishIntro()
-                    selectedTab = .profile
                 })
             case .finished:
                 TabView(selection: $selectedTab) {
@@ -71,6 +68,14 @@ struct RootView: View {
         }
         .environment(tour)
         .environment(openPage)
+        .sheet(isPresented: Binding(get: { offersTrips }, set: {
+            // Something that takes over the screen closes this too. Only a person can decline.
+            if !$0, offersTrips { social.firstReplay.decline() }
+        })) {
+            ReplayOfferView(trips: social.firstReplay.offer(for: owner), seen: !social.friends.isEmpty) {
+                selectedTab = .journal
+            }
+        }
         .onChange(of: tour.stop) { previous, stop in
             if let stop { selectedTab = stop.tab }
             else if previous != nil {
@@ -78,6 +83,7 @@ struct RootView: View {
                 if tour.isUpgrade, social.activeOwner == owner { social.introProgress.complete(for: owner) }
             }
         }
+        .task { social.claimFirstReplay() }
         .task(id: social.whereNextRefreshID) { social.scheduleWhereNextRefresh() }
         .task(id: scenePhase) {
             if scenePhase == .active { social.scheduleWhereNextRefresh() }
@@ -99,7 +105,9 @@ struct RootView: View {
             guard !waiting, social.activeOwner == owner else { return }
             let welcome = social.introProgress.begin(
                 for: owner, restoredSession: !social.startedWithApple, hasProfile: social.profile != nil,
-                hasJournal: !journal.snapshot.entries.isEmpty || journal.snapshot.localImport != nil || !social.travel.visits.isEmpty,
+                // Trips the first replay just saved don't make someone a returning traveler.
+                hasJournal: !journal.snapshot.entries.isEmpty || journal.snapshot.localImport != nil
+                    || (!social.travel.visits.isEmpty && social.firstReplay.packed(for: owner) == nil),
                 interrupted: social.presentsInvitation || notifications.openQuiz != nil || notificationQuiz
             )
             if intro == nil { intro = welcome }
@@ -122,6 +130,12 @@ struct RootView: View {
             openPage.close?()
             selectedTab = .passport
         }
+    }
+
+    /// Trips from a replay watched before signing in to an account with a Journal.
+    private var offersTrips: Bool {
+        intro == .finished && tour.stop == nil && canPresent && !social.presentsInvitation && !notificationQuiz
+            && !social.firstReplay.offer(for: owner).isEmpty
     }
 
     private var hasOpenEditor: Bool {

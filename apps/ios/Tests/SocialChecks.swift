@@ -1439,6 +1439,132 @@ private final class CheckSuite {
               "Confirmed account deletion removes local consent, cache and choices")
     }
 
+    func replayRecovery() async {
+        let path = "/rest/v1/rpc/sync_travel_visits"
+        let trip = ReplayTrip(country: "PT", year: 2024, month: 6, day: 4)
+        func launch(_ defaults: UserDefaults, _ vault: MemoryVault) -> SocialStore {
+            SocialStore(journal: DiscoveryJournal(defaults: defaults), defaults: defaults,
+                        configuration: configuration, api: api(vault: vault))
+        }
+        func signIn(_ store: SocialStore) async {
+            await store.signInWithApple(identityToken: appleIdentityToken, nonce: appleNonce, name: nil)
+        }
+        func uploaded(to owner: UUID) -> Bool {
+            fixture.observed(path).contains {
+                $0.json()["p_owner"] as? String == owner.uuidString
+                    && ($0.json()["p_changes"] as? [[String: Any]])?.isEmpty == false
+            }
+        }
+
+        for revoke in [false, true] {
+            fixture.reset()
+            let defaults = isolatedDefaults(), vault = MemoryVault()
+            let store = launch(defaults, vault)
+            store.firstReplay.keep([trip])
+            fixture.fail(path, statuses: [503])
+            await signIn(store)
+            check(store.activeOwner == userA && !store.travel.canAddSelectedCountries,
+                  "A is signed in but the first pull is offline")
+            if revoke {
+                guard let appleID = store.appleUserID else { check(false, "Missing synthetic Apple ID"); continue }
+                await store.invalidateAppleSession(userID: appleID)
+            } else { await store.signOut() }
+            check(store.activeOwner == nil, "The first session ended")
+            fixture.switchAccount(to: userB)
+            await signIn(store)
+            await store.syncTravel()
+            check(store.activeOwner == userB && store.travel.visits.isEmpty && store.firstReplay.offer(for: userB).isEmpty,
+                  "B must never see A's replay after \(revoke ? "revocation" : "sign-out")")
+            check(!uploaded(to: userB), "B must never upload A's replay after \(revoke ? "revocation" : "sign-out")")
+        }
+
+        for keep in [true, false] {
+            fixture.reset()
+            fixture.respond("/rest/v1/rpc/list_friends", json: "[]")
+            let defaults = isolatedDefaults(), vault = MemoryVault()
+            let store = launch(defaults, vault)
+            store.firstReplay.keep([trip])
+            store.firstReplay.keepsTrips = keep
+            fixture.fail(path, statuses: [503])
+            await signIn(store)
+            check(store.activeOwner == userA && !store.travel.canAddSelectedCountries, "No first pull")
+            let resumed = launch(defaults, vault)
+            await resumed.refresh()
+            await resumed.syncTravel()
+            check(uploaded(to: userA) == keep, "Only upload opted-in trips (keep = \(keep))")
+            check(resumed.travel.visits.count == (keep ? 1 : 0),
+                  "Restoring the session must honor the original keep choice (\(keep))")
+        }
+
+        // Connected friends would see these countries, so this account is asked.
+        fixture.reset()
+        let connected = launch(isolatedDefaults(), MemoryVault())
+        connected.firstReplay.keep([trip])
+        await signIn(connected)
+        await connected.syncTravel()
+        check(!connected.friends.isEmpty && connected.travel.visits.isEmpty && !uploaded(to: userA)
+              && connected.firstReplay.offer(for: userA).count == 1, "Friends never see a country that was added unasked")
+
+        fixture.reset()
+        let defaults = isolatedDefaults(), vault = MemoryVault()
+        let guest = TravelStore(defaults: defaults)
+        check(guest.save(trip.visit), "There is a guest visit")
+        let journal = DiscoveryJournal(defaults: defaults)
+        let store = SocialStore(journal: journal, defaults: defaults, configuration: configuration, api: api(vault: vault))
+        check(!store.offersFirstReplay, "A guest goes to the gate")
+        store.firstReplay.keep([ReplayTrip(country: "PT", year: 2024, month: 6, day: 4)])
+        await signIn(store)
+        check(store.guestImport.shouldOffer(to: userA), "The guest import decision is pending")
+        do { try await store.guestImport.confirm(for: userA, journal: journal, travel: store.travel) }
+        catch { check(false, "Guest import should succeed") }
+        await store.syncTravel()
+        check(store.travel.visits.count == 1, "The same visit from Photos and the guest Journal must only appear once. Got \(store.travel.visits.count)")
+
+        fixture.reset()
+        let first = launch(isolatedDefaults(), MemoryVault())
+        await signIn(first)
+        check(first.travel.canAddSelectedCountries && !first.travel.hasHistory, "Device 1 synced an empty Journal")
+        await first.signOut()
+        let second = launch(isolatedDefaults(), MemoryVault())
+        await signIn(second)
+        let remote = trip.visit
+        check(second.travel.save(remote), "Device 2 adds the trip")
+        await second.syncTravel()
+        check(second.travel.isSynced(remote), "The remote Journal now has that trip")
+        first.firstReplay.keep([ReplayTrip(country: "PT", year: 2024, month: 6, day: 4)])
+        fixture.fail(path, statuses: [503])
+        await signIn(first)
+        await first.syncTravel()
+        check(first.travel.visits.count == 1, "A failed pull must not let an old empty cache duplicate a remote visit. Got \(first.travel.visits.count)")
+
+        fixture.reset()
+        let device = isolatedDefaults(), session = MemoryVault()
+        let deleting = launch(device, session)
+        await deleting.refresh()
+        check(deleting.offersFirstReplay && deleting.activeOwner == nil, "Clean install without a session")
+        deleting.firstReplay.keep([trip])
+        fixture.fail(path, statuses: [503])
+        await signIn(deleting)
+        check(deleting.firstReplay.isWaiting(for: userA), "The unsynced draft is still present")
+        let video = deleting.replayVideoURL
+        try! FileManager.default.createDirectory(at: video.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try! Data("synthetic".utf8).write(to: video)
+        fixture.fail("/functions/v1/delete-account", statuses: [503])
+        await deleting.deleteAccountAndData()
+        await deleting.syncTravel()
+        check(deleting.deletionPending && deleting.activeOwner == nil && !deleting.offersFirstReplay && !uploaded(to: userA),
+              "Pending deletion must prevent a replay claim")
+        await deleting.deleteAccountAndData()
+        check(!deleting.deletionPending && !FileManager.default.fileExists(atPath: video.path),
+              "Confirmed deletion removes the video")
+        let another = launch(device, session)
+        fixture.switchAccount(to: userB)
+        await signIn(another)
+        await another.syncTravel()
+        check(another.activeOwner == userB && another.travel.visits.isEmpty && !uploaded(to: userB),
+              "A new account gets no draft from a deleted account")
+    }
+
     func privateTravelRecovery() async {
         fixture.reset(sharing: true)
         let defaults = isolatedDefaults()
@@ -3377,6 +3503,7 @@ private final class CheckSuite {
 @main struct SocialChecks {
     @MainActor static func main() async {
         let suite = CheckSuite()
+        await suite.replayRecovery()
         suite.links()
         await suite.quizHistory()
         await suite.localData()

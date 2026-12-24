@@ -8,10 +8,7 @@ struct AccountGate: View {
     let step: WelcomeStep
     let firstFrame: () -> Void
     @Environment(SocialStore.self) private var social
-    @Environment(\.colorScheme) private var scheme
     @Environment(\.dynamicTypeSize) private var typeSize
-    @State private var apple = AppleSignInCoordinator()
-    @State private var authorizing = false
 
     var body: some View {
         GeometryReader { geometry in
@@ -44,19 +41,29 @@ struct AccountGate: View {
                 if social.hasPendingInvitation {
                     invitationChoice
                 }
-                appleButton
+                if !social.firstReplay.trips.isEmpty { keepTrips }
+                AppleAccountButton()
                     .frame(height: typeSize.isAccessibilitySize ? 64 : 54)
                     .clipShape(RoundedRectangle(cornerRadius: 14))
                     .accessibilityIdentifier("accountApple")
-                    .disabled(authorizing || social.isBusy || !social.isAppleSignInAvailable)
                     .welcomeArrival(step >= .apple, fromY: 42)
                 if !social.isAppleSignInAvailable {
                     Text(SocialError.notConfigured.localizedDescription)
                         .accessibilityIdentifier("appleSignInNotConfigured")
                         .welcomeArrival(step >= .apple)
-                } else if step >= .apple && (authorizing || social.isBusy) {
+                } else if step >= .apple && social.isBusy {
                     ProgressView().accessibilityLabel("Signing in")
                 }
+            }
+            if !social.hasPendingInvitation && !social.deletionPending && !social.isBusy {
+                Button.haptic(social.firstReplay.trips.isEmpty ? "See my travels come alive" : "Watch my replay again", systemImage: "play.circle") {
+                    withAnimation(.easeOut(duration: 0.3)) { social.firstReplay.open() }
+                }
+                .font(.subheadline.weight(.medium)).frame(minHeight: 44)
+                .accessibilityIdentifier("accountReplay")
+                // Last, once the button above has settled. A quick tap on a
+                // moving Sign in with Apple must never land here.
+                .welcomeArrival(step >= .complete)
             }
             if let message = social.errorMessage {
                 Text(message).font(.callout).accessibilityIdentifier("accountError")
@@ -90,7 +97,19 @@ struct AccountGate: View {
                 .frame(minHeight: 44)
                 .accessibilityIdentifier("accountDismissInvitation")
         }
-        .disabled(authorizing || social.isBusy)
+        .disabled(social.isBusy)
+    }
+
+    private var keepTrips: some View {
+        @Bindable var replay = social.firstReplay
+        let count = replay.trips.count { !$0.isHome }
+        let label = count == 0 ? "Add my home stamp to my Journal"
+            : count == 1 ? "Add my trip to my Journal" : "Add my \(count) trips to my Journal"
+        return Toggle(label, isOn: $replay.keepsTrips)
+            .font(.subheadline.weight(.medium)).tint(Palette.forest)
+            .disabled(social.isBusy)
+            .accessibilityIdentifier("accountKeepTrips")
+            .welcomeArrival(step >= .apple)
     }
 
     private var legalLinks: some View {
@@ -113,8 +132,24 @@ struct AccountGate: View {
         }
         .font(.subheadline.weight(.medium))
     }
+}
 
-    @ViewBuilder private var appleButton: some View {
+/// Sign in with Apple, for the account gate and the end of the first replay.
+struct AppleAccountButton: View {
+    /// On a dark background in either appearance.
+    var dark = false
+    @Environment(SocialStore.self) private var social
+    @Environment(\.colorScheme) private var scheme
+    @State private var apple = AppleSignInCoordinator()
+    @State private var authorizing = false
+
+    private var light: Bool { dark || scheme == .dark }
+
+    var body: some View {
+        button.disabled(authorizing || social.isBusy || !social.isAppleSignInAvailable)
+    }
+
+    @ViewBuilder private var button: some View {
         #if DEBUG && targetEnvironment(simulator)
         if let mode = SocialUITestFixture.gateMode {
             Button {
@@ -130,8 +165,8 @@ struct AccountGate: View {
                     .font(.headline).lineLimit(1).minimumScaleFactor(0.5)
                     .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .foregroundStyle(scheme == .dark ? Color.black : .white)
-                    .background(scheme == .dark ? Color.white : .black)
+                    .foregroundStyle(light ? Color.black : .white)
+                    .background(light ? Color.white : .black)
             }.buttonStyle(.plain).accessibilityValue("simulated")
         } else { nativeSignIn }
         #else
@@ -164,6 +199,6 @@ struct AccountGate: View {
                 }
             }
         }
-        .signInWithAppleButtonStyle(scheme == .dark ? .white : .black)
+        .signInWithAppleButtonStyle(light ? .white : .black)
     }
 }

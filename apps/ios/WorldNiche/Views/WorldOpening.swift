@@ -23,6 +23,8 @@ struct WorldOpening: View {
         if reduceMotion || voiceOver || typeSize.isAccessibilitySize || social.hasPendingInvitation
             || social.deletionPending || social.errorMessage != nil { return .finish }
         guard minimumMet else { return .wait }
+        // The replay has its own welcome. Hand over from the opening globe.
+        if social.offersFirstReplay { return .finish }
         return rendered && showWelcome ? .assemble : .finish
     }
 

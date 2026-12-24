@@ -69,15 +69,17 @@ enum SocialUITestFixture {
             mode = journalMode
         } else { return nil }
         guard let defaults = UserDefaults(suiteName: suite) else { return nil }
-        if !["resume", "ranking-cache", "gate-resume", "gate-other"].contains(mode) {
+        if !["resume", "ranking-cache", "gate-resume", "gate-other", "gate-again"].contains(mode) {
             defaults.removePersistentDomain(forName: suite)
         }
+        // Every other suite starts past the replay, where it always has.
+        if argument("-worldniche-replay-fixture") != "first" { defaults.set(true, forKey: "niche.replay.welcome.v1") }
         if argument("-worldniche-post-visits") == "simulated-cold" {
             UserDefaults.standard.set(Date().addingTimeInterval(120), forKey: coldKey)
         }
         isActive = true
         let owner = mode == "gate-other" ? SocialUIResponses.other : SocialUIResponses.owner
-        let signedOut = ["gate", "gate-guest", "gate-unconfigured", "gate-failure", "gate-cancel"].contains(mode)
+        let signedOut = ["gate", "gate-new", "gate-again", "gate-history", "gate-guest", "gate-unconfigured", "gate-failure", "gate-cancel"].contains(mode)
         if !signedOut && !["gate-other", "gate-resume"].contains(mode) {
             defaults.set(owner.uuidString, forKey: "niche.localOwnerID")
         }
@@ -288,7 +290,18 @@ private final class SocialUIResponses: @unchecked Sendable {
             ranking = seed.ranking.map(Self.object)
         }
         quizGuess = mode == "quiz" && ProcessInfo.processInfo.arguments.contains("-worldniche-completed-quiz") ? "AT" : nil
-        hasProfile = !mode.hasPrefix("signup")
+        hasProfile = !mode.hasPrefix("signup") && !["gate-new", "gate-again"].contains(mode)
+        if mode == "gate-history" {
+            // An account that already keeps two of the trips a replay finds.
+            for (country, year, month) in [("JP", 2026, 5), ("FR", 2023, 4), ("KE", 2019, 8)] {
+                let id = UUID()
+                revision += 1
+                let visit = TravelVisit(id: id, countryId: country, year: year, month: month)
+                let payload = (try? JSONSerialization.jsonObject(with: JSONEncoder().encode(visit))) ?? [:]
+                travelRows[id.uuidString] = ["id": id.uuidString, "revision": revision, "operation": UUID().uuidString,
+                                             "deleted": false, "payload": payload]
+            }
+        }
         name = hasProfile ? "Mira" : "Explorer"
         pendingName = nil; consent = hasProfile ? (mode != "manual" && mode != "existing-private") : nil
         sharing = mode == "quiz"; ownerPhotoPath = nil; pendingOwnerPhotoPath = nil; rejectedPhoto = false; automaticApprovalAt = .distantFuture
@@ -393,7 +406,9 @@ private final class SocialUIResponses: @unchecked Sendable {
             guard body["p_owner"] as? String == currentOwner.uuidString else { return (403, Data(), 0) }
             if let ids = body["p_countries"] as? [String] {
                 guard ids.count <= 2, Set(ids).count == ids.count,
-                      Set(ids).isSubset(of: passports.ownCountries) else { return (400, Data(), 0) }
+                      Set(ids).isSubset(of: Set(passports.ownCountries).union(travelRows.values.compactMap {
+                          ($0["payload"] as? [String: Any])?["countryId"] as? String
+                      })) else { return (400, Data(), 0) }
                 passports.featured = ids
             }
             value = ["featured": passports.featured]
@@ -457,7 +472,7 @@ private final class SocialUIResponses: @unchecked Sendable {
                 friend["country_ids"] = ["MA"]
                 friend["explored_count"] = 1
             }
-            value = mode.hasPrefix("signup") ? [] : [friend]
+            value = mode.hasPrefix("signup") || ["gate-new", "gate-again"].contains(mode) ? [] : [friend]
         case "/storage/v1/object/authenticated/profile-photos/\(PassportUIFixture.linaPhoto)":
             return (200, Self.portrait("ProfilePenguin"), 0)
         case "/storage/v1/object/authenticated/profile-photos/\(PassportUIFixture.samPhoto)":

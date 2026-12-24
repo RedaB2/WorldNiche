@@ -85,6 +85,9 @@ final class GuestImport {
         return hasOriginal
     }
 
+    /// This device was used before accounts were required, or can't be read yet.
+    var hasLegacyData: Bool { blocked || claimedBy != nil || hasOriginal }
+
     func hasBackup(for owner: UUID) -> Bool { !blocked && claimedBy == owner }
 
     func later(for owner: UUID) {

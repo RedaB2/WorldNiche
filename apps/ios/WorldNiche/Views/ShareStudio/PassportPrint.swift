@@ -309,6 +309,19 @@ struct StampBookArtwork: View {
         .accessibilityHidden(true)
     }
 
+    /// A stamp to move around on its own, with real holes along its edge.
+    @MainActor static func sprite(_ country: Country, index: Int, scale: CGFloat) -> CGImage? {
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = scale
+        format.opaque = false
+        format.preferredRange = .standard
+        let size = CGSize(width: 129, height: 150)
+        return UIGraphicsImageRenderer(size: size, format: format).image {
+            draw(country, index: index, in: $0.cgContext, center: CGPoint(x: size.width / 2, y: size.height / 2),
+                 unit: size.width, ground: nil, wrapName: true)
+        }.cgImage
+    }
+
     private static let styles: [(paper: Int, ink: Int, angle: CGFloat)] = [
         (0xFFE4BF, 0x9b4633, -0.076), (0xDCEDD8, 0x285b55, 0.036),
         (0xD4E6EF, 0x395479, -0.028), (0xFEE7AC, 0x885123, 0.055),
@@ -324,7 +337,7 @@ struct StampBookArtwork: View {
     }
 
     fileprivate static func draw(_ country: Country?, index: Int, in context: CGContext, center: CGPoint, unit: CGFloat,
-                                 ground: UIColor, wrapName: Bool = false, tilted: Bool = true) {
+                                 ground: UIColor?, wrapName: Bool = false, tilted: Bool = true) {
         let style = styles[index % styles.count]
         let paper = UIColor(studio: style.paper)
         let color = UIColor(studio: style.ink)
@@ -344,7 +357,12 @@ struct StampBookArtwork: View {
         let edge = UIBezierPath(rect: frame)
         context.setLineDash(phase: 0, lengths: [0.1, 6.85])
         edge.lineCapStyle = .round
-        stroke(edge, ground, 5.5)
+        if let ground {
+            stroke(edge, ground, 5.5)
+        } else {
+            edge.lineWidth = 5.5
+            edge.stroke(with: .destinationOut, alpha: 1)
+        }
         context.restoreGState()
         stroke(UIBezierPath(rect: frame.insetBy(dx: 7, dy: 7)), color, 1.2)
         color.setFill()

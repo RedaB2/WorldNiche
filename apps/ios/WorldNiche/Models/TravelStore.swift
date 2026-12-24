@@ -252,6 +252,10 @@ final class TravelStore {
     // nil means the account has never completed a pull. Once complete, the
     // last full local history remains usable offline until a partial restore.
     var canAddSelectedCountries: Bool { isAvailable && (owner == nil || log.moreToPull == false) }
+    /// Everything on the server at the last request of this session is here.
+    var isUpToDate: Bool { checked && canAddSelectedCountries }
+    /// True once this workspace has held anything, including visits since deleted.
+    var hasHistory: Bool { !log.records.isEmpty || !log.drafts.isEmpty || log.importedGuestVisits == true }
     var conflicts: [TravelVisit] { log.drafts.values.sorted(by: TravelVisit.newestFirst) }
     var suggestionSettings: Data? { log.suggestionSettings }
     var whereNextAccount: WhereNextAccount? { log.whereNextAccount }
@@ -691,7 +695,9 @@ final class TravelStore {
             return nil
         }
         var next = log
-        var history = existing
+        // Working out the days once keeps a very long history quick to check.
+        var history = [String: [PhotoVisitWindow?]]()
+        for country in countries { history[country] = existing[country, default: []].map(\.photoWindow) }
         var corrected = Set<UUID>()
         // Apply confirmed corrections first, so a formerly undated record
         // can be distinguished from a separate return in this very batch.
@@ -720,11 +726,11 @@ final class TravelStore {
                 return nil
             }
             let window = visit.photoWindow
-            guard !history[country, default: []].contains(where: { PhotoVisitWindow.mayOverlap(window, $0.photoWindow) }) else {
+            guard !history[country, default: []].contains(where: { PhotoVisitWindow.mayOverlap(window, $0) }) else {
                 errorMessage = "These visits may overlap. Tap each visit date to choose separate days, or deselect a visit."
                 return nil
             }
-            history[country, default: []].append(visit)
+            history[country, default: []].append(window)
             next.write(visit.id, value: visit)
         }
         guard !selected.isEmpty else { return 0 }

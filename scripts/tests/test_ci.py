@@ -139,8 +139,8 @@ class ChangeRoutingTests(unittest.TestCase):
                 self.broad(CHANGES.route("pull_request", {"pull_request": pr}, self.root)[0], hosted=True)
 
     def test_deleted_or_renamed_native_inputs_and_changed_workflows(self):
-        start = self.add(APP + "Views/IntroView.swift")
-        self.git("mv", APP + "Views/IntroView.swift", "outside.swift")
+        start = self.add(APP + "Views/AtlasView.swift")
+        self.git("mv", APP + "Views/AtlasView.swift", "outside.swift")
         moved = self.add("docs/other.md")
         self.broad(self.pr(moved, base=start))
         self.git("rm", "outside.swift")

@@ -41,7 +41,7 @@ def inventory(root: Path) -> dict[str, set[str]]:
     reminders = "QuizReminderUITests" if any(t.startswith("QuizReminderUITests/") for t in declared) else "DailyQuizUITests"
 
     groups = {name: set() for name in (
-        "globe", "onboarding", "journal", "profile", "settings", "friends", "quiz", "permission",
+        "globe", "onboarding", "replay", "journal", "profile", "settings", "friends", "quiz", "permission",
         "reading", "travel", "photo", "account", "analytics", "smoke", "full", "local",
     )}
 
@@ -176,18 +176,33 @@ def inventory(root: Path) -> dict[str, set[str]]:
             "testColdPassportEventDefersUpgradeAndWarmLinkInterruptsTour",
             "testPassportEventYieldsToQuizAndInvitation",
             "testSkipIntroAfterSignInStaysDismissed",
-            "testIntroExplainsDiscoveryWithoutRequiringAProfile",
+            "testFirstProfileWithoutTripsOffersTheTour",
             "testUpgradeTourReviewsRemindersAndEndsInPassportOnce",
             "testQuizNotificationDefersUpgradeAndPassportShortcut")
         add("IntroUITests", "local",
             "testWelcomeAndGuidedTour",
             "testUpgradeLargeTextSkipStaysDismissed",
             "testReturningAppleProfileResumesInterruptedTour",
-            "testIntroOpensOptionalProfileWithoutReauthentication",
+            "testInterruptedFirstProfileResumesWithoutReauthentication",
             "testIntroLargeTextKeepsSkipAndExploreReachable")
-        add("IntroInteractionUITests", "local",
-            "testLargeTextKeepsPreviewAndProfileActionsReachable",
-            "testReducedMotionShowsAConnectedPairAndOptionalProfile")
+        add("ReplayUITests", "full replay onboarding",
+            "testReplayFillsTheJournalAndLeadsToAProfile",
+            "testSkippingGoesToSignInAndTheWelcomeStaysAway")
+        add("ReplayUITests", "full replay",
+            "testReplayAnyYearAndShareTheVideo",
+            "testButtonsAnswerAcrossTheirWholeShape",
+            "testExistingJournalIsOnlyOfferedMissingTrips",
+            "testDeletedAccountLeavesNothingBehind")
+        add("ReplayUITests", "replay",
+            "testTripsCanBeLeftOutOfTheJournal",
+            "testEditedTripsAreTheOnlyOnesSaved",
+            "testRelaunchBeforeSignInKeepsTheTrips",
+            "testSearchesWithoutTripsStillReachSignIn",
+            "testSkipStopsASlowSearch",
+            "testFailedSignInStaysOnTheReplay",
+            "testInvitationComesBeforeTheReplay",
+            "testHundredsOfTripsStillFinishOnTime",
+            "testLargeTextKeepsEveryStepReachable")
     else:
         add("WorldNicheUITests", "account",
             "testAppleIsTheOnlySignInOption",
@@ -198,9 +213,6 @@ def inventory(root: Path) -> dict[str, set[str]]:
         add("IntroUITests", "local",
             "testIntroSignupOpensNativeSignInAndCancellationKeepsAppAvailable",
             "testIntroLargeTextKeepsSkipAndGuestActionsReachable")
-        add("IntroInteractionUITests", "local",
-            "testLargeTextKeepsInteractivePreviewAndSignupActionsReachable",
-            "testReducedMotionShowsAConnectedPairAndAppleOnlySignup")
 
     add("GlobeInteractionUITests", "globe",
         "testCountryTapsPreviewWithoutMovingTheGlobeOrOpeningDetails",
@@ -239,10 +251,6 @@ def inventory(root: Path) -> dict[str, set[str]]:
         "testExplorationDemo",
         "testZoomedSweepsAndCircularReversalsKeepPredictableOrientation",
         "testTouchInterruptsResetWithoutCompletingItsCameraMovement")
-    add("IntroInteractionUITests", "local",
-        "testDemoGlobeCanTurnAndZoomWithoutOpeningACountry",
-        "testPreviewsExpandOneAtATimeAndCanCollapse",
-        "testMusicRetryKeepsOverviewUsableAndDoesNotOpenBothPanels")
     add("WorldNicheUITests", "settings", "testRememberedPrivacyChoiceDoesNotPromptOnEdits")
     add("WorldNicheUITests", "local",
         "testDiscoverGuidanceAppearsAboveInteractiveGlobe",

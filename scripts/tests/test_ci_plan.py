@@ -51,10 +51,10 @@ class PlanTests(unittest.TestCase):
     def test_focused_views_select_related_swift_suites_and_build(self):
         for view, expected in [
             ("WorldGlobeView", {"globe"}),
-            ("IntroView", {"intro", "analytics"}),
+            ("Replay/FirstProfile", {"intro", "replay", "analytics", "avatars", "social"}),
             ("FriendInvitationView", {"social", "readings", "feeds"}),
             ("ProfileView", {"social", "avatars", "analytics"}),
-            ("PassportView", {"travel", "ratings", "suggestions", "avatars", "photos", "photo_scan", "photo_countries"}),
+            ("PassportView", {"travel", "ratings", "replay", "suggestions", "avatars", "photos", "photo_scan", "photo_countries"}),
         ]:
             with self.subTest(view=view):
                 result = self.select("docs/a.md", APP + f"Views/{view}.swift", UI + "JournalUITests.swift")
@@ -64,6 +64,12 @@ class PlanTests(unittest.TestCase):
         self.assertTrue(reminders["build"])
         self.assertLessEqual({"post_visits", "post_visit_queue", "reminder_offers"}, set(reminders["swift"]))
         self.assertTrue(self.select(UI + "DailyQuizUITests.swift")["build"])
+
+    def test_replay_and_journal_dependencies(self):
+        for model in ["JournalCountry", "CountryRatings", "PhotoCountryScan", "PhotoVisitReview", "PassportSummary"]:
+            with self.subTest(model=model):
+                selected = self.select(APP + f"Models/{model}.swift")
+                self.assertLessEqual({"replay", "social", "travel"}, set(selected["swift"]))
 
     def test_broad_changes_require_compilation_and_all_swift_checks(self):
         for path, lines in [

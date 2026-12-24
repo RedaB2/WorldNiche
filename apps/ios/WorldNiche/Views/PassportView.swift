@@ -12,6 +12,7 @@ struct PassportView: View {
     @State private var map = false
     @State private var manageLinks = false
     @State private var removal: TravelStore.Removal?
+    @State private var replay = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
@@ -28,6 +29,7 @@ struct PassportView: View {
                         layout {
                             VStack(spacing: 16) {
                                 booklet(summary).tourTarget(.passport)
+                                if !summary.visits.isEmpty { replayButton(summary) }
                                 if !summary.stamps.isEmpty {
                                     visitActions
                                     PostVisitOffer()
@@ -56,6 +58,7 @@ struct PassportView: View {
             .fullScreenCover(isPresented: $preview) {
                 PassportStudio(summary: summary)
             }
+            .fullScreenCover(isPresented: $replay) { TravelReplayView(year: summary.year) }
             .sheet(isPresented: $manageLinks) { PassportLinkManager() }
             .sheet(isPresented: $map) {
                 PassportMapDetail(year: summary.year)
@@ -137,6 +140,27 @@ struct PassportView: View {
         .clipShape(RoundedRectangle(cornerRadius: 24))
         .overlay(RoundedRectangle(cornerRadius: 24).stroke(Palette.line))
         .shadow(color: .black.opacity(0.08), radius: 10, y: 5)
+    }
+
+    private func replayButton(_ summary: PassportSummary) -> some View {
+        Button.haptic { replay = true } label: {
+            HStack(spacing: 14) {
+                Image(systemName: "play.fill").font(.system(size: 17)).foregroundStyle(Palette.forest)
+                    .frame(width: 42, height: 42).background(PassportMap.gold, in: Circle())
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(summary.year.map { "Replay \(String($0))" } ?? "Replay my travels")
+                        .scaledFont(size: 20, design: .serif)
+                    Text(summary.year == nil ? "Every trip, start to finish" : "Every trip that year").font(.footnote).foregroundStyle(.white.opacity(0.72))
+                }
+                Spacer()
+            }
+            .foregroundStyle(.white).padding(.horizontal, 16).padding(.vertical, 13)
+            .background(Color(cgColor: ReplayPainter.dark), in: RoundedRectangle(cornerRadius: 20))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityElement(children: .combine).accessibilityAddTraits(.isButton)
+        .accessibilityIdentifier("passportReplay")
     }
 
     private func statistic(_ name: String, _ count: Int, _ id: String) -> some View {
