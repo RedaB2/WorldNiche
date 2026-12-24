@@ -307,7 +307,7 @@ private struct EmptyAlbum: View {
     let top: CGFloat
     var body: some View {
         GeometryReader { bounds in
-            let width = bounds.size.width, y = max(top, bounds.size.height * 0.24)
+            let width = bounds.size.width, y = max(top, bounds.size.height * 0.3)
             ZStack(alignment: .topLeading) {
                 LinearGradient(colors: [Palette.pine.opacity(0.10), Palette.pine.opacity(0.04)], startPoint: .top, endPoint: .bottom)
                 Path { path in

@@ -219,12 +219,12 @@ final class TravelUITests: XCTestCase {
         let stamp = app.buttons["stamp_FR"]
         XCTAssertTrue(stamp.waitForExistence(timeout: 6))
         if !stamp.isHittable { app.scrollViews["passportScroll"].swipeUp() }
-        stamp.press(forDuration: 0.85)
+        stamp.press(forDuration: 1.4)
         tap(app.buttons["deleteStamp_FR"])
         XCTAssertTrue(app.alerts.staticTexts["Delete 2 visits to France in 2025?"].exists)
         tap(app.alerts.buttons["Cancel"])
         XCTAssertEqual(app.staticTexts["passportVisits"].label, "2")
-        stamp.press(forDuration: 0.85)
+        stamp.press(forDuration: 1.4)
         tap(app.buttons["deleteStamp_FR"])
         tap(app.alerts.buttons["Delete"])
         let remaining = app.buttons.matching(NSPredicate(format: "identifier == 'stamp_FR' AND label CONTAINS '2024'")).firstMatch
