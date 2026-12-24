@@ -15,17 +15,19 @@ struct TravelJournalView: View {
     /// Whether the person opened this page. Beside the strings one always shows.
     @State private var opened = false
     @State private var showsSheet = false
-    /// Where an editor or album is open. Folding the phone waits for it, so nothing half written is lost.
-    @State private var busy: Host?
+    @State private var paneWork = CountryPage.Work()
+    @State private var sheetWork = CountryPage.Work()
     @State private var page: PresentationDetent = .fraction(0.65)
     @State private var notice: Notice?
     /// The order on screen. A drop that no longer matches it goes back.
     @State private var seen: TravelStore.StarsSnapshot?
     @ScaledMetric(relativeTo: .caption) private var caption: CGFloat = 11.5
 
-    private enum Host { case pane, sheet }
     private struct Notice: Equatable { let id = UUID(), text: String }
     private var travel: TravelStore { social.travel }
+    /// Where an editor or album is open. The page stays there until it closes.
+    private var busy: Host? { paneWork.isOpen ? .pane : sheetWork.isOpen ? .sheet : nil }
+    private enum Host { case pane, sheet }
 
     var body: some View {
         NavigationStack {
@@ -47,7 +49,10 @@ struct TravelJournalView: View {
                 .sheet(isPresented: $showsSheet) { sheet(space) }
                 .onChange(of: showsPage, initial: true) { showsSheet = showsPage }
                 // Unfolding also takes the sheet down, but by then the page belongs beside the strings.
-                .onChange(of: showsSheet) { if !showsSheet, showsPage { opened = false } }
+                .onChange(of: showsSheet) {
+                    guard !showsSheet, showsPage else { return }
+                    if busy == nil { opened = false } else { showsSheet = true }
+                }
                 .onChange(of: beside) { pin(beside) }
                 .onChange(of: space.detent) { if page != .large { page = space.detent } }
                 .onChange(of: showsPage ? space.sheet - bounds.safeAreaInsets.bottom : 0, initial: true) { _, covered in
@@ -130,6 +135,8 @@ struct TravelJournalView: View {
         if let selected, !travel.countries.contains(where: { $0.id == selected }) {
             self.selected = nil
             opened = false
+            paneWork.clear()
+            sheetWork.clear()
         }
         if beside, selected == nil { selected = travel.countries.first?.id }
     }
@@ -190,6 +197,7 @@ struct TravelJournalView: View {
         selected = id
         opened = true
         guard space.page == 0 else { return }
+        sheetWork.clear()
         page = space.detent
         if !type.isAccessibilitySize {
             Task {
@@ -212,7 +220,7 @@ struct TravelJournalView: View {
 
     @ViewBuilder private var pane: some View {
         if let country = shown.flatMap(CountryRepository.country) {
-            CountryPage(country: country, isPane: true, rated: rated, covered: { busy = $0 ? .pane : nil }) { pin(true) }
+            CountryPage(country: country, isPane: true, rated: rated, work: paneWork) { pin(true) }
                 .id(country.id)
                 .transition(.opacity)
         }
@@ -220,7 +228,7 @@ struct TravelJournalView: View {
 
     @ViewBuilder private func sheet(_ space: JournalSpace) -> some View {
         if let country = selected.flatMap(CountryRepository.country) {
-            CountryPage(country: country, rated: rated, covered: { busy = $0 ? .sheet : nil }) { opened = false }
+            CountryPage(country: country, rated: rated, work: sheetWork) { opened = false }
                 .id(country.id)
                 .presentationDetents([space.detent, .large], selection: $page)
                 .presentationBackgroundInteraction(.enabled(upThrough: space.detent))

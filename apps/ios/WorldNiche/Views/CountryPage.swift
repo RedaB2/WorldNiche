@@ -13,11 +13,22 @@ struct CountryPage: View {
     /// Beside the strings instead of over them.
     var isPane = false
     var rated: (String) -> Void = { _ in }
-    /// True while an editor, picker or album is open over this page.
-    var covered: (Bool) -> Void = { _ in }
+    @Bindable var work: Work
     let close: () -> Void
 
-    private enum Sheet: Identifiable {
+    /// What is open over the page. Whoever shows the page keeps it, because folding
+    /// or unfolding the phone replaces every sheet and the page inside it.
+    @MainActor @Observable final class Work {
+        fileprivate var sheet: Sheet?
+        fileprivate var postcard: TravelVisit?
+        var isOpen: Bool { sheet != nil || postcard != nil }
+        func clear() {
+            sheet = nil
+            postcard = nil
+        }
+    }
+
+    fileprivate enum Sheet: Identifiable {
         case edit(TravelVisit), log, album(TravelVisit, UUID?), photos(TravelVisit), friend(TravelVisit)
         var id: String {
             switch self {
@@ -29,20 +40,11 @@ struct CountryPage: View {
             }
         }
     }
-    @State private var sheet: Sheet?
-    @State private var postcard: TravelVisit?
     @State private var removal: TravelStore.Removal?
     @State private var problem: String?
     /// Shown until the first stars, and then until this page closes.
     @State private var showsNote = false
     @State private var cover: UUID?
-    @State private var insets = EdgeInsets()
-    private var top: CGFloat { insets.top }
-    /// A closed Duo on its side keeps room at one edge only. Match it at the other so the page stays centered.
-    private var balance: EdgeInsets {
-        guard !isPane else { return EdgeInsets() }
-        return EdgeInsets(top: 0, leading: max(0, insets.trailing - insets.leading), bottom: 0, trailing: max(0, insets.leading - insets.trailing))
-    }
     /// Added while the picker covered the page. They land once it is gone.
     @State private var arriving: Set<UUID> = []
     @State private var arrivals = 0
@@ -51,11 +53,16 @@ struct CountryPage: View {
     private var place: JournalCountry? { travel.countries.first { $0.id == country.id } }
 
     var body: some View {
+        // Read the margins from outside the page. Reading them inside, where the page changes them, never settles.
+        GeometryReader { bounds in page(bounds.safeAreaInsets) }
+    }
+
+    private func page(_ insets: EdgeInsets) -> some View {
         let visits = place?.visits ?? []
         let photos = visits.flatMap { visit in travel.photos.items(for: visit.id) }
-        ScrollView {
+        return ScrollView {
             VStack(spacing: 0) {
-                cover(photos, visits: visits)
+                cover(photos, visits: visits, top: insets.top)
                 VStack(spacing: 0) {
                     Text(country.name)
                         .scaledFont(size: 34, design: .serif).tracking(-0.8)
@@ -69,7 +76,7 @@ struct CountryPage: View {
                         }
                     }
                     .padding(.top, 14)
-                    Button.haptic("Log another visit", systemImage: "plus") { sheet = .log }
+                    Button.haptic("Log another visit", systemImage: "plus") { work.sheet = .log }
                         .font(.subheadline.weight(.semibold)).buttonStyle(.bordered).buttonBorderShape(.capsule)
                         .controlSize(.large).padding(.top, 22)
                         .accessibilityIdentifier("logAnotherVisit")
@@ -80,20 +87,19 @@ struct CountryPage: View {
             }
             .frame(maxWidth: .infinity)
         }
-        // On a closed Duo held sideways the photos still reach both edges of the sheet.
         .ignoresSafeArea(edges: isPane ? .top : [.top, .horizontal])
+        // On a closed Duo the photos still reach both edges of the sheet. Held upright, ignoring the margin alone stops 8 points short.
+        .padding(.leading, isPane ? 0 : -insets.leading).padding(.trailing, isPane ? 0 : -insets.trailing)
         .scrollIndicators(.hidden)
         .background(Palette.paper)
         .foregroundStyle(Palette.pine)
-        .overlay(alignment: .top) { controls(visits) }
-        .onGeometryChange(for: EdgeInsets.self) { $0.safeAreaInsets } action: { insets = $0 }
+        .overlay(alignment: .top) { controls(visits, insets) }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("countryPage")
         .accessibilityAction(.escape, close)
         .confirmVisitRemoval($removal)
-        .onChange(of: sheet != nil || postcard != nil) { _, open in if open { covered(true) } }
         .onAppear { if !travel.hasSharedStars { showsNote = true } }
-        .sheet(item: $sheet, onDismiss: { land(); covered(false) }) { sheet in
+        .sheet(item: $work.sheet, onDismiss: land) { sheet in
             switch sheet {
             case .edit(let visit): VisitEditor(editing: visit)
             case .log: VisitEditor(country: country)
@@ -109,7 +115,7 @@ struct CountryPage: View {
                 }
             }
         }
-        .fullScreenCover(item: $postcard, onDismiss: { covered(false) }) { PostcardComposer(visit: $0, country: country) }
+        .fullScreenCover(item: $work.postcard) { PostcardComposer(visit: $0, country: country) }
         .sensoryFeedback(.impact(weight: .light), trigger: arrivals)
         .task(id: travel.starsSent) { await social.refreshCountryRatings() }
         .onChange(of: country.id) {
@@ -122,13 +128,13 @@ struct CountryPage: View {
 
     // MARK: Top
 
-    @ViewBuilder private func cover(_ photos: [TravelPhoto], visits: [TravelVisit]) -> some View {
+    @ViewBuilder private func cover(_ photos: [TravelPhoto], visits: [TravelVisit], top: CGFloat) -> some View {
         // On iPad the tab bar floats over the photos. Leave the frames clear of it.
         let height: CGFloat = isPane ? 318 + max(0, top - 50) : 236
         ZStack {
             if photos.isEmpty {
                 if let visit = visits.first {
-                    Button.haptic { sheet = .photos(visit) } label: {
+                    Button.haptic { work.sheet = .photos(visit) } label: {
                         EmptyAlbum(title: visits.count > 1 ? "Add photos to \(visit.city.isEmpty ? visit.travelDate : visit.city)" : "Add photos",
                                    top: isPane && top > 50 ? top + 74 : 0)
                     }
@@ -140,7 +146,7 @@ struct CountryPage: View {
                 TabView(selection: Binding(get: { cover ?? photos.first?.id }, set: { cover = $0 })) {
                     ForEach(photos) { photo in
                         Button {
-                            if let visit = visits.first(where: { $0.id == photo.visitID }) { sheet = .album(visit, photo.id) }
+                            if let visit = visits.first(where: { $0.id == photo.visitID }) { work.sheet = .album(visit, photo.id) }
                         } label: {
                             VisitPhotoImage(id: photo.id).frame(height: height).frame(maxWidth: .infinity).clipped()
                                 .contentShape(.rect)
@@ -161,8 +167,10 @@ struct CountryPage: View {
         .clipped()
     }
 
-    private func controls(_ visits: [TravelVisit]) -> some View {
-        HStack {
+    private func controls(_ visits: [TravelVisit], _ insets: EdgeInsets) -> some View {
+        // A closed Duo on its side keeps room at one edge only. Match it at the other so the page stays centered.
+        let extra = isPane ? 0 : insets.trailing - insets.leading
+        return HStack {
             if !isPane {
                 Button(action: close) { Label("Close", systemImage: "xmark").labelStyle(.iconOnly).frame(width: 20, height: 20) }
                     .accessibilityIdentifier("closeCountryPage")
@@ -188,7 +196,8 @@ struct CountryPage: View {
         }
         .font(.system(size: 15, weight: .semibold))
         .buttonStyle(.glass).buttonBorderShape(.circle).controlSize(.large)
-        .padding(.horizontal, 14).padding(.top, 14).padding(balance)
+        .padding(.horizontal, 14).padding(.top, 14)
+        .padding(.leading, max(0, extra)).padding(.trailing, max(0, -extra))
     }
 
     @ViewBuilder private var rating: some View {
@@ -235,7 +244,7 @@ struct CountryPage: View {
             .filter { !$0.isEmpty }.joined(separator: " · ")
         return VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 6) {
-                Button { sheet = .edit(visit) } label: {
+                Button { work.sheet = .edit(visit) } label: {
                     VStack(alignment: .leading, spacing: 3) {
                         Text(title).scaledFont(size: 17, design: .serif).lineLimit(6)
                         if !details.isEmpty { Text(details).scaledFont(size: 13).foregroundStyle(Palette.muted) }
@@ -249,9 +258,9 @@ struct CountryPage: View {
                 .accessibilityAction(named: "Delete visit") { removal = travel.removal(of: visit) }
                 .accessibilityIdentifier("editVisit_\(visit.countryId)")
                 Menu {
-                    Button("Make a postcard", systemImage: "photo.on.rectangle") { postcard = visit }
+                    Button("Make a postcard", systemImage: "photo.on.rectangle") { work.postcard = visit }
                         .accessibilityIdentifier("makePostcard")
-                    Button("Send to a friend", systemImage: "person.2") { sheet = .friend(visit) }
+                    Button("Send to a friend", systemImage: "person.2") { work.sheet = .friend(visit) }
                         .accessibilityIdentifier("sendPostcard")
                 } label: {
                     Label("Share this visit", systemImage: "square.and.arrow.up").labelStyle(.iconOnly)
@@ -267,7 +276,7 @@ struct CountryPage: View {
         .padding(.top, 12).padding(.bottom, 14)
         .overlay(alignment: .top) { Rectangle().fill(Palette.line).frame(height: 1) }
         .contextMenu {
-            Button("Edit visit", systemImage: "pencil") { sheet = .edit(visit) }
+            Button("Edit visit", systemImage: "pencil") { work.sheet = .edit(visit) }
             Button("Delete visit", systemImage: "trash", role: .destructive) { removal = travel.removal(of: visit) }
                 .accessibilityIdentifier("deleteOne_\(visit.countryId)")
         }
@@ -277,7 +286,7 @@ struct CountryPage: View {
         LazyVGrid(columns: [GridItem(.adaptive(minimum: 62, maximum: 82), spacing: 8)], alignment: .leading, spacing: 8) {
             ForEach(Array(photos.enumerated()), id: \.element.id) { index, photo in
                 let waiting = arriving.contains(photo.id) && !reduceMotion
-                Button { sheet = .album(visit, photo.id) } label: {
+                Button { work.sheet = .album(visit, photo.id) } label: {
                     Color.clear.aspectRatio(1, contentMode: .fit)
                         .overlay { VisitThumbnail(id: photo.id) }
                         .clipShape(RoundedRectangle(cornerRadius: 10))
@@ -290,7 +299,7 @@ struct CountryPage: View {
                 .accessibilityIdentifier("visitPhoto_\(index)")
             }
             if photos.count < TravelPhotoStore.limit {
-                Button.haptic { sheet = .photos(visit) } label: {
+                Button.haptic { work.sheet = .photos(visit) } label: {
                     RoundedRectangle(cornerRadius: 10)
                         .strokeBorder(Palette.muted.opacity(0.55), style: StrokeStyle(lineWidth: 1.2, dash: [4, 4]))
                         .aspectRatio(1, contentMode: .fit)

@@ -22,6 +22,18 @@ struct VisitEditor: View {
     private let initial: TravelVisit
     private let calendar = TravelVisit.tripCalendar
 
+    /// Folding or unfolding the phone replaces every open sheet with a new one.
+    /// Unsaved changes wait here for the editor that takes over.
+    private struct Unsaved {
+        let editor: UUID, workspaceID: UUID?, reminderSince: Date?, original: TravelVisit?
+        let draft: TravelVisit, days: String, date: Date, precision: Precision
+        let stars: TravelStore.StarsEdit, photos: [Data], savedVisit: TravelVisit?
+    }
+    private static var unsaved: Unsaved?
+    @State private var editor = UUID()
+    /// Set when the person or the app closes the editor on purpose.
+    @State private var closed = false
+
     private enum Precision: String, CaseIterable {
         case unknown = "Unknown", year = "Year", month = "Month", day = "Day"
     }
@@ -71,8 +83,41 @@ struct VisitEditor: View {
 
     var body: some View {
         content
-        .onChange(of: social.travel.workspaceID) { dismiss() }
-        .onChange(of: social.deletionPending) { if social.deletionPending { dismiss() } }
+        .onChange(of: social.travel.workspaceID) { close() }
+        .onChange(of: social.deletionPending) { if social.deletionPending { close() } }
+        .onDisappear(perform: keep)
+    }
+
+    private var hasChanges: Bool { candidate != initial || stars != .keep || !pendingPhotos.isEmpty }
+
+    private func close() {
+        closed = true
+        dismiss()
+    }
+
+    private func keep() {
+        guard !closed, hasChanges else { return }
+        Self.unsaved = Unsaved(editor: editor, workspaceID: workspaceID, reminderSince: reminderSince, original: original,
+                               draft: draft, days: days, date: date, precision: precision,
+                               stars: stars, photos: pendingPhotos, savedVisit: savedVisit)
+    }
+
+    private func resume() {
+        guard let last = Self.unsaved else { return }
+        guard last.workspaceID == workspaceID else { Self.unsaved = nil; return }
+        // Only for the same visit, unchanged since, or the same new one.
+        guard last.original == original, last.reminderSince == reminderSince,
+              original != nil || initial.countryId.isEmpty || last.draft.countryId == initial.countryId else { return }
+        Self.unsaved = nil
+        // This editor was only covered. It still has everything.
+        guard last.editor != editor else { return }
+        draft = last.draft
+        days = last.days
+        date = last.date
+        precision = last.precision
+        stars = last.stars
+        pendingPhotos = last.photos
+        savedVisit = last.savedVisit
     }
 
     private var content: some View {
@@ -193,7 +238,7 @@ struct VisitEditor: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { dismiss() }.accessibilityIdentifier("cancelVisit")
+                    Button("Cancel") { close() }.accessibilityIdentifier("cancelVisit")
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Save") { commit(deleting: false) }
@@ -208,9 +253,10 @@ struct VisitEditor: View {
                     draft.countryId = country.id
                 }
             }
-            .interactiveDismissDisabled(candidate != initial || stars != .keep || !pendingPhotos.isEmpty)
+            .interactiveDismissDisabled(hasChanges)
             .onAppear {
                 if workspaceID == nil { workspaceID = social.travel.workspaceID }
+                resume()
             }
             .alert("Delete this visit?", isPresented: $confirmDelete) {
                 Button("Delete", role: .destructive) { commit(deleting: true) }
@@ -261,7 +307,7 @@ struct VisitEditor: View {
         saving = true
         defer { saving = false }
         if deleting {
-            if let previous = savedVisit ?? original, social.travel.delete(previous) { dismiss() }
+            if let previous = savedVisit ?? original, social.travel.delete(previous) { close() }
             else { failed = true }
             return
         }
@@ -279,6 +325,6 @@ struct VisitEditor: View {
             guard social.travel.photos.add(next, to: entry.id) else { failed = true; return }
             pendingPhotos.removeFirst()
         }
-        dismiss()
+        close()
     }
 }
