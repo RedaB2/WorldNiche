@@ -190,10 +190,12 @@ struct ReplayIcon: View {
 
     var body: some View {
         Button.haptic(action: action) {
+            // The replay underneath takes any touch these buttons don't claim.
             Image(systemName: symbol).font(.system(size: 17, weight: .medium)).frame(width: 44, height: 44)
+                .foregroundStyle(.white)
+                .background(.black.opacity(0.22), in: Circle())
+                .contentShape(Rectangle())
         }
-        .foregroundStyle(.white)
-        .background(.black.opacity(0.22), in: Circle())
         .buttonStyle(.plain)
         .accessibilityLabel(title)
     }

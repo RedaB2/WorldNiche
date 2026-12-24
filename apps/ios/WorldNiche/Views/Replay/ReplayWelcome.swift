@@ -71,14 +71,14 @@ struct ReplayWelcome: View {
                 if clock?.ended != true {
                     Button.haptic("Skip") { if let clock { clock.seek(clock.story.finale) } }
                         .accessibilityIdentifier("replaySkipAhead")
-                        .modifier(ReplayPill(dark: true))
+                        .buttonStyle(ReplayPill(dark: true))
                 } else {
                     ReplayIcon("Close replay", symbol: "xmark", action: leave).accessibilityIdentifier("replayClose")
                 }
             } else {
                 Button.haptic("Skip", action: leave)
                     .accessibilityIdentifier("replaySkip")
-                    .modifier(ReplayPill(dark: builder.stage == .building))
+                    .buttonStyle(ReplayPill(dark: builder.stage == .building))
             }
         }
         .padding(.horizontal, 16)
@@ -152,13 +152,12 @@ struct ReplayWelcome: View {
                     .font(.footnote).foregroundStyle(.white.opacity(0.75))
                     .accessibilityIdentifier("replayKeep")
             }
-            HStack(spacing: 22) {
+            HStack(spacing: 0) {
                 Button.haptic("Edit trips") { editing = true }.accessibilityIdentifier("replayEdit")
                 Button.haptic("Watch again") { clock?.seek(0) }.accessibilityIdentifier("replayAgain")
                 if let privacy = social.privacyPolicyURL { Link("Privacy", destination: privacy) }
             }
-            .font(.subheadline.weight(.medium))
-            .frame(minHeight: 44)
+            .buttonStyle(ReplayLink())
             .disabled(social.isBusy)
         }
         .multilineTextAlignment(.center)
@@ -203,14 +202,28 @@ struct ReplayWelcome: View {
     }
 }
 
-struct ReplayPill: ViewModifier {
+struct ReplayPill: ButtonStyle {
     let dark: Bool
 
-    func body(content: Content) -> some View {
-        content.font(.subheadline.weight(.medium)).buttonStyle(.plain)
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label.font(.subheadline.weight(.medium))
             .foregroundStyle(dark ? .white : Palette.pine)
             .padding(.horizontal, 16).frame(minHeight: 44)
             .background(dark ? .black.opacity(0.22) : Palette.pine.opacity(0.07), in: Capsule())
+            .contentShape(Rectangle())
+            .opacity(configuration.isPressed ? 0.6 : 1)
+    }
+}
+
+/// Plain words that are as easy to hit as a button.
+struct ReplayLink: ButtonStyle {
+    @Environment(\.isEnabled) private var enabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label.font(.subheadline.weight(.medium))
+            .padding(.horizontal, 11).frame(minHeight: 44)
+            .contentShape(Rectangle())
+            .opacity(configuration.isPressed ? 0.6 : enabled ? 1 : 0.5)
     }
 }
 

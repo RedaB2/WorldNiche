@@ -253,7 +253,10 @@ final class PhotoImportUITests: XCTestCase {
             XCTAssertTrue(app.buttons["pickVisitCountry"].waitForExistence(timeout: 6))
             app.buttons["cancelVisit"].tap()
             app.buttons["cancelPhotoReview"].tap()
-            app.buttons["Journal"].firstMatch.tap()
+            // Scrolling down to the photo button makes the tab bar smaller.
+            let journal = app.buttons["Journal"].firstMatch
+            for _ in 0..<4 where !journal.exists { app.scrollViews.firstMatch.swipeDown() }
+            journal.tap()
             XCTAssertTrue(app.buttons["journalFindVisits"].waitForExistence(timeout: 5))
             app.terminate()
         }

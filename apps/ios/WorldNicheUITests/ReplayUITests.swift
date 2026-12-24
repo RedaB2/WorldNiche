@@ -231,7 +231,15 @@ final class ReplayUITests: XCTestCase {
         tap(app.buttons["introContinue"])
         name("Mira", in: app)
         tap(app.buttons["introContinue"])
-        for country in ["JP", "FR"] { reveal(app.buttons["favorite_" + country], in: app).tap() }
+        let next = app.buttons["introContinue"]
+        for country in ["JP", "FR"] {
+            let stamp = app.buttons["favorite_" + country]
+            XCTAssertTrue(stamp.waitForExistence(timeout: 8))
+            // A stamp behind the buttons at the bottom still reports itself as hittable.
+            for _ in 0..<8 where stamp.frame.midY > next.frame.minY - 20 { drag(app) }
+            tap(stamp)
+            XCTAssertTrue(stamp.wait(for: \.isSelected, toEqual: true, timeout: 5), country)
+        }
         capture("Favorites with large text", app)
         tap(app.buttons["introContinue"])
         tap(app.buttons["completeProfileWithoutChecks"])
@@ -269,7 +277,39 @@ final class ReplayUITests: XCTestCase {
         capture("Video ready to share", app)
     }
 
+    /// The replay underneath reacts to touches too. A button that only answers
+    /// on its symbol loses the rest of its circle to it.
+    @MainActor func testButtonsAnswerAcrossTheirWholeShape() {
+        let app = launch("travel", photos: nil, extra: ["-worldniche-skip-intro"])
+        tap(app.buttons["Passport"].firstMatch)
+        tap(reveal(app.buttons["passportReplay"], in: app))
+        let skip = app.buttons["replaySkipAhead"], sound = app.buttons["replaySound"], again = app.buttons["replayAgain"]
+        XCTAssertTrue(skip.wait(for: \.isHittable, toEqual: true, timeout: 20))
+        let label = sound.label
+        tapCorner(sound)
+        XCTAssertTrue(sound.wait(for: \.label, toEqual: label == "Mute" ? "Turn sound on" : "Mute", timeout: 5))
+        tapCorner(sound)
+        XCTAssertTrue(sound.wait(for: \.label, toEqual: label, timeout: 5))
+        tapCorner(skip)
+        XCTAssertTrue(again.wait(for: \.isHittable, toEqual: true, timeout: 12))
+        tapCorner(again)
+        XCTAssertTrue(skip.wait(for: \.isHittable, toEqual: true, timeout: 8))
+        tapCorner(skip)
+        tap(app.buttons["replayShare"])
+        XCTAssertTrue(app.descendants(matching: .any)["replaySharePreview"].firstMatch.waitForExistence(timeout: 8))
+        app.navigationBars.buttons["Close"].firstMatch.tap()
+        let close = app.buttons["replayClose"]
+        XCTAssertTrue(close.wait(for: \.isHittable, toEqual: true, timeout: 8))
+        tapCorner(close)
+        XCTAssertTrue(app.buttons["passportReplay"].wait(for: \.isHittable, toEqual: true, timeout: 8))
+        XCTAssertFalse(close.exists)
+    }
+
     // MARK: Helpers
+
+    @MainActor private func tapCorner(_ element: XCUIElement) {
+        element.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.2)).tap()
+    }
 
     @MainActor private func launch(_ mode: String, photos: String? = "world", extra: [String] = []) -> XCUIApplication {
         let app = XCUIApplication()
@@ -334,14 +374,16 @@ final class ReplayUITests: XCTestCase {
     @discardableResult
     @MainActor private func reveal(_ element: XCUIElement, in app: XCUIApplication) -> XCUIElement {
         XCTAssertTrue(element.waitForExistence(timeout: 8))
-        for _ in 0..<10 where !element.isHittable {
-            // On Duo the app frame keeps portrait coordinates, so drag inside the page.
-            let scroll = app.scrollViews.allElementsBoundByIndex.first { $0.isHittable } ?? app
-            scroll.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.7))
-                .press(forDuration: 0.05, thenDragTo: scroll.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.4)),
-                       withVelocity: .slow, thenHoldForDuration: 0.1)
-        }
+        for _ in 0..<10 where !element.isHittable { drag(app) }
         return element
+    }
+
+    @MainActor private func drag(_ app: XCUIApplication) {
+        // On Duo the app frame keeps portrait coordinates, so drag inside the page.
+        let scroll = app.scrollViews.allElementsBoundByIndex.first { $0.isHittable } ?? app
+        scroll.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.7))
+            .press(forDuration: 0.05, thenDragTo: scroll.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.4)),
+                   withVelocity: .slow, thenHoldForDuration: 0.1)
     }
 
     @MainActor private func tap(_ element: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {

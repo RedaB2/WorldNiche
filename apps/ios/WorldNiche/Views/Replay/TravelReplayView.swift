@@ -39,7 +39,7 @@ struct TravelReplayView: View {
                 Spacer()
                 if builder.stage == .playing, clock?.ended == false {
                     Button.haptic("Skip") { if let clock { clock.seek(clock.story.finale) } }
-                        .modifier(ReplayPill(dark: true)).accessibilityIdentifier("replaySkipAhead")
+                        .buttonStyle(ReplayPill(dark: true)).accessibilityIdentifier("replaySkipAhead")
                 }
                 ReplayIcon("Close replay", symbol: "xmark") { dismiss() }.accessibilityIdentifier("replayClose")
             }
@@ -85,11 +85,11 @@ struct TravelReplayView: View {
                     }
                 } label: {
                     HStack { Text(summary.year.map(String.init) ?? "All time"); Image(systemName: "chevron.down").font(.caption2) }
-                        .modifier(ReplayPill(dark: true))
                 }
+                .menuStyle(.button).buttonStyle(ReplayPill(dark: true))
                 .accessibilityIdentifier("replayPeriod")
                 Button.haptic { clock?.seek(0) } label: { Label("Watch again", systemImage: "arrow.counterclockwise") }
-                    .modifier(ReplayPill(dark: true)).accessibilityIdentifier("replayAgain")
+                    .buttonStyle(ReplayPill(dark: true)).accessibilityIdentifier("replayAgain")
             }
         }
         .foregroundStyle(.white)

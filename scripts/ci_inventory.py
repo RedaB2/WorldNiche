@@ -168,6 +168,7 @@ def inventory(root: Path) -> dict[str, set[str]]:
             "testSkippingGoesToSignInAndTheWelcomeStaysAway")
         add("ReplayUITests", "full replay",
             "testReplayAnyYearAndShareTheVideo",
+            "testButtonsAnswerAcrossTheirWholeShape",
             "testExistingJournalIsOnlyOfferedMissingTrips",
             "testDeletedAccountLeavesNothingBehind")
         add("ReplayUITests", "replay",
