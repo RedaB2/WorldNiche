@@ -418,8 +418,10 @@ final class TravelUITests: XCTestCase {
         let japan = Stamps.stamp("JP", in: app)
         XCTAssertTrue(japan.waitForExistence(timeout: 6))
         // France has no stars yet. Carry it to the front of the top string.
-        let front = app.windows.firstMatch.coordinate(withNormalizedOffset: .zero)
-            .withOffset(CGVector(dx: japan.frame.minX - 20, dy: max(105, japan.frame.midY - 40)))
+        // On its side the Duo pushes that string off the top, so hold nearer the edge to scroll back to it.
+        let window = app.windows.firstMatch, isWide = window.frame.width > window.frame.height
+        let front = window.coordinate(withNormalizedOffset: .zero)
+            .withOffset(CGVector(dx: japan.frame.minX - 20, dy: isWide ? 60 : max(105, japan.frame.midY - 40)))
         Stamps.hold("FR", to: front, for: 2, in: app)
         Stamps.expect("FR", "Your number 1,", in: app)
         tap(app.buttons["Explore"].firstMatch)

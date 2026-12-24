@@ -320,8 +320,11 @@ final class JournalLineUITests: XCTestCase {
         let name = app.staticTexts["countryPageName"]
         if ProcessInfo.processInfo.environment["WORLDNICHE_UI_TEST_DISPLAY_ID"] == "3" {
             // The inner display is a quarter turn from the device, so this is its wide side.
+            let before = XCUIDevice.shared.orientation
             XCUIDevice.shared.orientation = .portraitUpsideDown
-            addTeardownBlock { @MainActor in XCUIDevice.shared.orientation = .portrait }
+            addTeardownBlock { @MainActor in
+                XCUIDevice.shared.orientation = before.isValidInterfaceOrientation ? before : .landscapeLeft
+            }
             XCTAssertTrue(name.waitForExistence(timeout: 8), "Expected the unfolded Duo on its side")
         }
         guard name.exists || app.frame.width >= 700 else { throw XCTSkip("Only wide screens keep a page beside the strings") }
