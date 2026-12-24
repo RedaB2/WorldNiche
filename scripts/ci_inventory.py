@@ -128,7 +128,7 @@ def inventory(root: Path) -> dict[str, set[str]]:
             "testEmptyJournalOpensPassportToLog",
             "testLargeTextListKeepsEveryActionReachable",
             "testRatingWithoutTheAverageServiceStaysQuiet")
-        add("JournalLineUITests", "full photo", "testAddPhotosToAVisitAndRemoveOne")
+        add("JournalLineUITests", "full photo", "testAddPhotosToAVisitAndRemoveOne", "testPickerOffersTheWholeTrip")
         # Long journals, held drags near an edge, three launches in a row and the page
         # that only an unfolded screen keeps beside the strings stay local.
         add("JournalLineUITests", "local",

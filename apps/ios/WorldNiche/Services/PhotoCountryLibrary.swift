@@ -47,6 +47,8 @@ nonisolated enum PhotoCountryLibrary {
             access: { access }, progress: progress
         ) { position in
             let asset = assets.object(at: position)
+            // A saved map or message is no sign of being there.
+            guard !asset.mediaSubtypes.contains(.photoScreenshot) else { return nil }
             guard let point = asset.location?.coordinate, CLLocationCoordinate2DIsValid(point) else { return nil }
             // Coordinates stay inside this one iteration. Only a country code
             // and an optional creation date are used in the local tally.

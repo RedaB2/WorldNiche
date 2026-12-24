@@ -3,7 +3,6 @@ import Foundation
 /// PhotoKit supplies an instant but no capture time zone. Use only the calendar
 /// components that agree across the country's time zones at that instant.
 nonisolated struct PhotoCalendar {
-    static let shared = try? PhotoCalendar()
     private let zones: [String: [TimeZone]]
     private let calendar: Calendar
 
@@ -22,15 +21,6 @@ nonisolated struct PhotoCalendar {
         var gregorian = Calendar(identifier: .gregorian)
         gregorian.timeZone = .gmt
         calendar = gregorian
-    }
-
-    /// Every instant that could fall on these days somewhere in the country.
-    /// `start` and `end` are midnights in UTC, and `end` is not included.
-    func interval(from start: Date, to end: Date, in country: String) -> DateInterval? {
-        guard let candidates = zones[country], !candidates.isEmpty, start < end else { return nil }
-        let first = candidates.map { $0.secondsFromGMT(for: start) }.max()!
-        let last = candidates.map { $0.secondsFromGMT(for: end) }.min()!
-        return DateInterval(start: start.addingTimeInterval(-Double(first)), end: end.addingTimeInterval(-Double(last)))
     }
 
     func date(_ instant: Date, in country: String) -> DateComponents? {

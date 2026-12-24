@@ -51,14 +51,14 @@ nonisolated enum PhotoCountryScan {
         let creationDate: Date?
     }
 
-    private struct Observations {
+    fileprivate struct Observations {
         var count = 0
         var dates = Set<DateComponents>()
         var days = [Int]()
         var evidence = PhotoCountryHint.Evidence.single
     }
 
-    private struct Tally {
+    fileprivate struct Tally {
         var count = 0
         var days = [Int: Observations]()
     }
@@ -66,7 +66,7 @@ nonisolated enum PhotoCountryScan {
     /// Between two consecutive days in the same country, every other
     /// observed day is necessarily abroad. Use UTC only for the ordering
     /// and gaps. A burst counts once, irrespective of the photo count.
-    private struct Timeline {
+    struct Timeline {
         let gap: Int
         let days: [Int]
         let positions: [Int: Int]
@@ -92,7 +92,7 @@ nonisolated enum PhotoCountryScan {
             return end - start >= gap ? .gap : nil
         }
 
-        func hints(for country: String, tally: Tally) throws -> [(PhotoCountryHint, PhotoStay?)] {
+        fileprivate func hints(for country: String, tally: Tally) throws -> [(PhotoCountryHint, PhotoStay?)] {
             var groups = [Observations]()
             var current = Observations()
             var previous: Int?

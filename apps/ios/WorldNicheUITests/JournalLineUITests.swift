@@ -224,6 +224,43 @@ final class JournalLineUITests: XCTestCase {
         XCTAssertTrue(app.buttons["visitPhoto_1"].exists)
     }
 
+    /// An imported visit keeps only its last day, or no day at all. Its photos still cover the trip.
+    @MainActor func testPickerOffersTheWholeTrip() {
+        let app = launch("trips", library: "trips")
+        // The UK visit has no date. Two weeks of photos show when it was.
+        Stamps.open("GB", in: app)
+        app.buttons["addCountryPhotos"].tap()
+        let first = app.buttons["photo_trip_0"]
+        XCTAssertTrue(first.waitForExistence(timeout: 8))
+        XCTAssertTrue(app.staticTexts["May be from this trip"].exists)
+        XCTAssertTrue(first.label.contains("August 1, 2025"), first.label)
+        capture("Two weeks in the United Kingdom", app)
+        app.buttons["closePhotoPicker"].tap()
+        XCTAssertTrue(first.waitForNonExistence(timeout: 6))
+        Stamps.close(app)
+
+        // May 18 has two photos, and the trip began on May 5. The trip in 2024 stays out.
+        Stamps.open("FR", in: app)
+        app.buttons["addCountryPhotos"].tap()
+        XCTAssertTrue(first.waitForExistence(timeout: 8))
+        XCTAssertTrue(app.staticTexts["From this trip"].exists)
+        XCTAssertTrue(first.label.contains("May 5, 2026"), first.label)
+        capture("The whole trip to France", app)
+        let last = app.buttons["photo_trip_118"]
+        for _ in 0..<12 where !last.exists { app.scrollViews["photoGrid"].firstMatch.swipeUp() }
+        XCTAssertTrue(last.waitForExistence(timeout: 6))
+        XCTAssertTrue(last.label.contains("May 18, 2026"), last.label)
+        XCTAssertFalse(app.buttons["photo_trip_119"].exists)
+        // Clear of the button that floats over the grid.
+        let bar = app.buttons["confirmPhotos"].frame.minY - 20
+        for _ in 0..<5 where last.frame.maxY > bar { app.scrollViews["photoGrid"].firstMatch.swipeUp(velocity: .slow) }
+        last.tap()
+        capture("The last photo of the trip", app)
+        XCTAssertEqual(last.value as? String, "Selected, number 1")
+        app.buttons["confirmPhotos"].tap()
+        XCTAssertTrue(app.buttons["visitPhoto_0"].waitForExistence(timeout: 10))
+    }
+
     @MainActor func testPhotoAccessStatesAndRetry() {
         let denied = launch(library: "denied")
         Stamps.open("US", in: denied)

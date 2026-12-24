@@ -39,7 +39,7 @@ Reading, bookmarks and country notes are private and never count as travel. Trav
 
 A week in Lebanon, a month in the United States and a second trip to Lebanon can produce two Lebanon suggestions even if the US visit is already in Journal. Select each trip you remember. Two confirmed Lebanon visits give you two private visits on one country page and one stamp. A photo day does not establish arrival or duration. Tap a selected date to choose another day from that trip, enter a date, save just the year or leave a new visit undated.
 
-The on-device scan groups geotagged photos by country and UTC day, independent of library order. Multiple photos on the same day contribute one day of evidence. Photos with uncertain locations, invalid timestamps or future dates cannot separate visits. A country with no usable date can still appear once for manual review.
+The on-device scan groups geotagged photos, except screenshots, by country and UTC day, independent of library order. Multiple photos on the same day contribute one day of evidence. Photos with uncertain locations, invalid timestamps or future dates cannot separate visits. A country with no usable date can still appear once for manual review.
 
 - For a return, the two observations in the same country must be at least four UTC dates apart, with photos elsewhere in between spanning at least two UTC date boundaries. This avoids splitting a stay for a quick border crossing or airport burst.
 - With sparse photos, a gap of at least seven days can qualify if a photo elsewhere falls at least two UTC dates from either end.
@@ -89,7 +89,17 @@ Stars a person sets in this version count toward the country’s average, never 
 
 ### Photos
 
-Tap the space at the top of a country page, or the dashed tile next to a visit, to add photos. The picker shows photos from the visit’s dates first, then the whole library. It asks for library access only after that tap. With limited access it shows the allowed photos and offers more. Without access it links to Settings and to Apple’s picker. Originals that are only in iCloud download with progress, and a photo that fails can be tried again without adding the others twice.
+Tap the space at the top of a country page, or the dashed tile next to a visit, to add photos. The picker shows photos from the trip first, then the whole library. It asks for library access only after that tap. With limited access it shows the allowed photos and offers more. Without access it links to Settings and to Apple’s picker. Originals that are only in iCloud download with progress, and a photo that fails can be tried again without adding the others twice.
+
+An import saves only the last day a trip was photographed, so the visit’s date alone would show one day of it. When the picker opens, `TripPhotoSearch` works out the rest from the dates and places of the photos around that day. Nothing it finds is saved, so visits that are already in Journal need no update.
+
+- Photos in the country form stays, split by the same rule as [return trips](#return-trips-in-photos), with a silent gap of 90 days. The visit takes the nearest stay within 14 days.
+- Photos without a location join when the closest located photo is from the trip. Screenshots and photos from other countries stay out. They remain under **All photos**.
+- Two visits logged within one stay part at the longest pause between them.
+- A length entered for the visit sets the days. The date can be either the first or the last of them.
+- A visit with only a month or a year shows the stays in that period that no dated visit accounts for. An undated visit shows the latest such stay. The heading then says **May be from this trip**.
+- In a country with most of the photos over half a year, the picker stays within 14 days of the date. An undated visit there has no trip section.
+- When no photo places the trip, it shows photos within three days of the date, without those known to be from elsewhere.
 
 ## Removing visits and stamps
 
@@ -147,6 +157,8 @@ These launch arguments start a synthetic Journal. Add `-worldniche-skip-intro`.
 | `-worldniche-journal-fixture reset` | An empty Journal |
 | `-worldniche-journal-fixture resume` | Whatever the previous run left |
 | `-worldniche-journal-fixture ratings-missing` | A service without the average functions |
+| `-worldniche-journal-fixture trips` | Two dated visits to France and an undated one to the United Kingdom, as an import saves them |
+| `-worldniche-photo-library trips` | The photos of those trips and of home, searched like a real library |
 | `-worldniche-photo-library full` | 2,400 drawn photos, nine of them inside any dated trip |
 | `-worldniche-photo-library limited`, `denied`, `cloud` or `empty` | Seven allowed photos, no access, slow originals where the second fails once, or no photos |
 

@@ -1,14 +1,16 @@
 import Photos
 import UIKit
 
-/// The photos someone can choose from. Nothing is read beyond what they scroll
-/// past, and only the photos they add are opened in full.
+/// The photos someone can choose from. Dates and places are read on the device
+/// to find a trip, and only the photos they add are opened in full.
 @MainActor
 protocol PhotoLibrarySource: AnyObject {
     var access: PhotoCountryAccess { get }
     func requestAccess() async -> PhotoCountryAccess
-    /// Photos taken during a trip, oldest first, then the whole library, newest first.
-    func load(during trip: DateInterval?) -> (trip: PhotoShelf, all: PhotoShelf)
+    /// The whole library, newest first.
+    func load() -> PhotoShelf
+    /// The photos of one trip, oldest first.
+    func photos(for trip: TripPhotoSearch) async -> PhotoShelf
     /// May call back twice, first with a quick preview.
     func thumbnail(_ id: String, side: CGFloat, show: @escaping @MainActor (UIImage) -> Void) -> PhotoRequestToken?
     func prepare(_ ids: [String], side: CGFloat)
@@ -57,8 +59,8 @@ final class SystemPhotoLibrary: NSObject, PhotoLibrarySource {
     var access: PhotoCountryAccess { PhotoCountryLibrary.access }
     func requestAccess() async -> PhotoCountryAccess { await PhotoCountryLibrary.requestAccess() }
 
-    func load(during trip: DateInterval?) -> (trip: PhotoShelf, all: PhotoShelf) {
-        guard access == .full || access == .limited else { return (.empty, .empty) }
+    func load() -> PhotoShelf {
+        guard access == .full || access == .limited else { return .empty }
         if watcher == nil {
             let watcher = Watcher { [weak self] in Task { @MainActor in self?.changed?() } }
             PHPhotoLibrary.shared().register(watcher)
@@ -68,21 +70,21 @@ final class SystemPhotoLibrary: NSObject, PhotoLibrarySource {
         let all = PHFetchOptions()
         all.sortDescriptors = [NSSortDescriptor(key: "creationDate", ascending: false)]
         let library = PHAsset.fetchAssets(with: .image, options: all)
-        guard let trip else { return (.empty, shelf(library)) }
-        let dated = PHFetchOptions()
-        dated.predicate = NSPredicate(format: "creationDate >= %@ AND creationDate < %@ AND NOT ((mediaSubtypes & %d) != 0)",
-                                      trip.start as NSDate, trip.end as NSDate, PHAssetMediaSubtype.photoScreenshot.rawValue)
-        dated.sortDescriptors = [NSSortDescriptor(key: "creationDate", ascending: true)]
-        return (shelf(PHAsset.fetchAssets(with: .image, options: dated)), shelf(library))
+        return shelf(library, count: library.count) { $0 }
     }
 
-    private func shelf(_ result: PHFetchResult<PHAsset>) -> PhotoShelf {
-        PhotoShelf(count: result.count, id: { [weak self] index in
-            guard index < result.count else { return "" }
-            let asset = result.object(at: index)
+    func photos(for trip: TripPhotoSearch) async -> PhotoShelf {
+        guard let match = try? await TripPhotoLibrary.find(trip) else { return .empty }
+        return shelf(match.assets, count: match.positions.count) { match.positions[$0] }
+    }
+
+    private func shelf(_ result: PHFetchResult<PHAsset>, count: Int, position: @escaping (Int) -> Int) -> PhotoShelf {
+        PhotoShelf(count: count, id: { [weak self] index in
+            guard index < count else { return "" }
+            let asset = result.object(at: position(index))
             self?.assets.setObject(asset, forKey: asset.localIdentifier as NSString)
             return asset.localIdentifier
-        }, date: { index in index < result.count ? result.object(at: index).creationDate : nil })
+        }, date: { index in index < count ? result.object(at: position(index)).creationDate : nil })
     }
 
     private func asset(_ id: String) -> PHAsset? {
@@ -209,12 +211,14 @@ enum PhotoLibraries {
 }
 
 #if DEBUG && targetEnvironment(simulator)
-/// Drawn photos for `-worldniche-photo-library full|limited|denied|cloud|empty|removed`.
+/// Drawn photos for `-worldniche-photo-library full|limited|denied|cloud|empty|removed|trips`.
 @MainActor
 final class PhotoLibraryFixture: PhotoLibrarySource {
     var changed: (() -> Void)?
     private let mode: String
     private var total: Int
+    /// Oldest first. Only `trips` has photos with dates and places of their own.
+    private let taken: [TripPhotoSearch.Photo]
     private var answered = false
     private var attempts: [String: Int] = [:]
 
@@ -227,8 +231,26 @@ final class PhotoLibraryFixture: PhotoLibrarySource {
 
     private init(_ mode: String) {
         self.mode = mode
-        total = mode == "limited" ? 7 : mode == "empty" ? 0 : 2400
+        taken = mode == "trips" ? Self.travels : []
+        total = mode == "limited" ? 7 : mode == "empty" ? 0 : mode == "trips" ? taken.count : 2400
     }
+
+    /// Two trips to France, two weeks in the United Kingdom and a photo most
+    /// days at home. The last day in France has only two photos.
+    private static let travels: [TripPhotoSearch.Photo] = {
+        func stay(_ place: TripPhotoSearch.Place, _ from: String, days: Int, photos: Int) -> [TripPhotoSearch.Photo] {
+            let start = try! Date(from + "T10:00:00Z", strategy: .iso8601)
+            return (0..<days * photos).map { index in
+                .init(date: start.addingTimeInterval(Double(index / photos * 86400 + index % photos * 1200)), place: place)
+            }
+        }
+        let trips = stay(.country("FR"), "2024-06-01", days: 10, photos: 8)
+            + stay(.country("GB"), "2025-08-01", days: 14, photos: 12) + stay(.none, "2025-08-03", days: 1, photos: 5)
+            + stay(.country("FR"), "2026-05-05", days: 13, photos: 9) + stay(.country("FR"), "2026-05-18", days: 1, photos: 2)
+        let away = Set(trips.map(\.day))
+        let home = stay(.country("US"), "2024-01-01", days: 1000, photos: 1).filter { !away.contains($0.day) }
+        return (trips + home).sorted { $0.date < $1.date }
+    }()
 
     var access: PhotoCountryAccess {
         switch mode {
@@ -240,14 +262,22 @@ final class PhotoLibraryFixture: PhotoLibrarySource {
 
     func requestAccess() async -> PhotoCountryAccess { answered = true; return access }
 
-    func load(during trip: DateInterval?) -> (trip: PhotoShelf, all: PhotoShelf) {
-        guard access == .full || access == .limited else { return (.empty, .empty) }
-        // Nine photos fall inside any dated trip.
-        let dated = trip.map { trip in
-            PhotoShelf(count: min(9, total), id: { "photo-\($0)" }, date: { trip.start.addingTimeInterval(Double($0) * 3600) })
+    func load() -> PhotoShelf {
+        guard access == .full || access == .limited else { return .empty }
+        guard taken.isEmpty else {
+            return PhotoShelf(count: total, id: { [total] in "photo-\(total - 1 - $0)" }, date: { [taken] in taken[taken.count - 1 - $0].date })
         }
-        return (dated ?? .empty, PhotoShelf(count: total, id: { "photo-\($0)" },
-                                            date: { Date(timeIntervalSince1970: 1_780_000_000 - Double($0) * 86400) }))
+        return PhotoShelf(count: total, id: { "photo-\($0)" }, date: { Date(timeIntervalSince1970: 1_780_000_000 - Double($0) * 86400) })
+    }
+
+    func photos(for trip: TripPhotoSearch) async -> PhotoShelf {
+        guard taken.isEmpty else {
+            let found = trip.find(in: taken)
+            return PhotoShelf(count: found.count, id: { "photo-\(found[$0])" }, date: { [taken] in taken[found[$0]].date })
+        }
+        // Nine photos belong to any dated trip.
+        guard let range = trip.range else { return .empty }
+        return PhotoShelf(count: min(9, total), id: { "photo-\($0)" }, date: { range.start.addingTimeInterval(Double($0) * 3600) })
     }
 
     private static let drawn = NSCache<NSNumber, UIImage>()

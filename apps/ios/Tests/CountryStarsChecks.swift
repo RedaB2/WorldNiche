@@ -388,27 +388,4 @@ extension TravelChecks {
         phone.activate(nil)
         precondition(!phone.hasSharedStars)
     }
-
-    /// Trip photos follow the country's calendar, whatever the phone's time zone.
-    static func checkPhotoDates() {
-        let format = ISO8601DateFormatter()
-        func contains(_ visit: TravelVisit, _ instants: [String]) -> [Bool] {
-            instants.map { visit.photoDates!.contains(format.date(from: $0)!) }
-        }
-        let own = NSTimeZone.default
-        defer { NSTimeZone.default = own }
-        for zone in ["UTC", "Pacific/Pago_Pago", "Pacific/Kiritimati"] {
-            NSTimeZone.default = TimeZone(identifier: zone)!
-            let day = ["2025-07-09T23:59:00", "2025-07-10T00:01:00", "2025-07-10T23:59:00", "2025-07-11T00:01:00"]
-            let japan = TravelVisit(countryId: "JP", year: 2025, month: 7, day: 10, durationDays: 1)
-            precondition(contains(japan, day.map { $0 + "+09:00" }) == [false, true, true, false])
-            let kiribati = TravelVisit(countryId: "KI", year: 2025, month: 7, day: 10, durationDays: 1)
-            precondition(contains(kiribati, day.map { $0 + "+14:00" })[1])
-            let states = TravelVisit(countryId: "US", year: 2025, month: 7, day: 10, durationDays: 3)
-            precondition(contains(states, ["2025-07-10T00:01:00-04:00", "2025-07-12T23:59:00-10:00", "2025-07-13T12:00:00-10:00"]) == [true, true, false])
-            let month = TravelVisit(countryId: "JP", year: 2025, month: 2)
-            precondition(contains(month, ["2025-02-01T00:01:00+09:00", "2025-02-28T23:59:00+09:00", "2025-03-01T00:01:00+09:00"]) == [true, true, false])
-        }
-        precondition(TravelVisit(countryId: "JP").photoDates == nil)
-    }
 }

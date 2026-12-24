@@ -121,7 +121,7 @@ struct CountryPage: View {
             case .album(let visit, let photo): VisitAlbum(visit: visit, opening: photo, choice: $work.albumChoice)
             case .friend(let visit): ShareWithFriendsView(visit: visit)
             case .photos(let visit):
-                LibraryPhotoPicker(trip: visit.photoDates, tripTitle: "From this trip",
+                LibraryPhotoPicker(trip: TripPhotoSearch(visit, among: travel.visits),
                                    limit: TravelPhotoStore.limit - travel.photos.items(for: visit.id).count, chosen: $work.chosen) { data in
                     let before = Set(travel.photos.items(for: visit.id).map(\.id))
                     guard travel.photos.add(data, to: visit.id) else { return false }
