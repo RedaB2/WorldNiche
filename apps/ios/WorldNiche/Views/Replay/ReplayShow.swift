@@ -6,6 +6,8 @@ import SwiftUI
     let trips: [ReplayTrip]
     let world: ReplayWorld
     private(set) var art = ReplayArt()
+    /// The share screen redraws often, so its version is laid out once.
+    private(set) var share: ReplayPainter?
 
     private static let regions = Dictionary(uniqueKeysWithValues: CountryRepository.countries.map { ($0.id, $0.travelRegion) })
     private static let names = Dictionary(uniqueKeysWithValues: CountryRepository.countries.map { ($0.id, $0.name) })
@@ -33,7 +35,8 @@ import SwiftUI
 
     init?(_ trips: [ReplayTrip], world: ReplayWorld, photos: [UUID: CGImage]) {
         guard ReplayStory(trips, cut: .full, places: world.places) != nil else { return nil }
-        self.trips = trips
+        // Sorted once. Every version of the story starts from the same list.
+        self.trips = trips.sorted(by: ReplayTrip.chronological)
         self.world = world
         art.photos = photos
         // The Passport gives each country its color by position in its code order.
@@ -46,6 +49,7 @@ import SwiftUI
             }
         }
         art.logo = Self.logo
+        share = painter(.share)
     }
 
     func painter(_ cut: ReplayStory.Cut, from longitude: Double = -20, photos: Bool = true) -> ReplayPainter? {

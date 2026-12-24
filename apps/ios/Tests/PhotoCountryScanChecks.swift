@@ -35,7 +35,13 @@ struct PhotoCountryScanChecks {
         ])
         // The return boundary must not grow to include assets, identifiers,
         // timestamps, coordinates, image data or the set of excluded visits.
-        precondition(Set(Mirror(reflecting: report).children.compactMap(\.label)) == ["hints", "total", "located"])
+        precondition(Set(Mirror(reflecting: report).children.compactMap(\.label)) == ["hints", "total", "located", "stays"])
+        // Stays are whole days and counts, only for the countries returned.
+        precondition(Set(report.stays.keys).isSubset(of: report.hints.map(\.id)))
+        precondition(report.stays.count == 2 && report.stays.values.allSatisfy { $0.days == 1 && $0.first == $0.last })
+        for stay in report.stays.values {
+            precondition(Set(Mirror(reflecting: stay).children.compactMap(\.label)) == ["days", "first", "last"])
+        }
         for hint in report.hints {
             precondition(Set(Mirror(reflecting: hint).children.compactMap(\.label)) == ["country", "count", "dates", "index", "evidence"])
         }

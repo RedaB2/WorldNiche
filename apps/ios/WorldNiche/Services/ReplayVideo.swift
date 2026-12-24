@@ -15,9 +15,11 @@ nonisolated enum ReplayVideo {
 
     @concurrent
     static func render(_ painter: ReplayPainter, to url: URL, size: CGSize = size, sound: Bool = true, progress: @escaping @Sendable (Double) -> Void) async throws {
-        try? FileManager.default.removeItem(at: url)
+        // Its own file until it is complete. A cancelled export can still be
+        // winding down while the next one starts.
+        let draft = url.deletingLastPathComponent().appendingPathComponent(UUID().uuidString + ".mp4")
         try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-        let writer = try AVAssetWriter(outputURL: url, fileType: .mp4)
+        let writer = try AVAssetWriter(outputURL: draft, fileType: .mp4)
         writer.shouldOptimizeForNetworkUse = true
         let video = AVAssetWriterInput(mediaType: .video, outputSettings: [
             AVVideoCodecKey: AVVideoCodecType.h264, AVVideoWidthKey: Int(size.width), AVVideoHeightKey: Int(size.height),
@@ -88,9 +90,12 @@ nonisolated enum ReplayVideo {
             writer.endSession(atSourceTime: CMTime(value: CMTimeValue(total), timescale: CMTimeScale(frames)))
             await writer.finishWriting()
             guard writer.status == .completed else { throw writer.error ?? CocoaError(.fileWriteUnknown) }
+            try Task.checkCancellation()
+            try? FileManager.default.removeItem(at: url)
+            try FileManager.default.moveItem(at: draft, to: url)
         } catch {
             if writer.status == .writing { writer.cancelWriting() }
-            try? FileManager.default.removeItem(at: url)
+            try? FileManager.default.removeItem(at: draft)
             throw error
         }
     }

@@ -142,7 +142,7 @@ final class FirstReplay {
 
     static func missing(from travel: TravelStore, _ trips: [ReplayTrip]) -> [ReplayTrip] {
         let unsettled = Set(travel.conflicts.map(\.countryId))
-        let saved = Dictionary(grouping: travel.visits, by: \.countryId)
+        let saved = Dictionary(grouping: travel.visits, by: \.countryId).mapValues { $0.map(\.photoWindow) }
         return trips.filter { trip in
             guard !trip.isHome, !unsettled.contains(trip.country) else { return false }
             return !saved[trip.country, default: []].contains { trip.mayBe($0) }

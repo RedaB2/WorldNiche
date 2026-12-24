@@ -26,6 +26,8 @@ private func day(_ value: String) -> Date { try! Date(value + "T12:00:00Z", stra
         geography()
         lengths()
         motion()
+        extremeHistories()
+        largeLibraries()
         featured()
         finding()
         await journal()
@@ -100,6 +102,70 @@ private func day(_ value: String) -> Date { try! Date(value + "T12:00:00Z", stra
         }
         let pacific = ReplayStory([ReplayTrip(country: "FJ", year: 2020), ReplayTrip(country: "WS", year: 2021)], cut: .full, places: world.places)!
         check(pacific.stops[1].angle < 20, "Flights cross the date line the short way")
+    }
+
+    static func extremeHistories() {
+        let poles = [
+            "N": ReplayPlace(latitude: 90, longitude: 180),
+            "S": ReplayPlace(latitude: -90, longitude: 0),
+            "E": ReplayPlace(latitude: 0, longitude: 179.999),
+            "W": ReplayPlace(latitude: 0, longitude: -179.999),
+            "O": ReplayPlace(latitude: 0, longitude: 0.001)
+        ]
+        let route = ["N", "S", "E", "W", "O", "N", "S", "N", "S"].enumerated().map {
+            ReplayTrip(country: $1, year: 2000 + $0)
+        }
+        let large = trips(100_000)
+        for cut in [ReplayStory.Cut.full, .share] {
+            let story = ReplayStory(large, cut: cut, places: world.places)!
+            check(story.tripCount == large.count && story.countries == 195, "The close-up limit preserves totals")
+            check(story.stops.count == cut.closeUps, "A huge history still has a bounded number of stops")
+            check(story.duration <= (cut == .share ? 15.0001 : 31), "The maximum duration holds at 100,000 trips")
+            check(story.stops.allSatisfy { $0.leaves - $0.arrives >= 1 }, "Every close-up gets at least a second")
+            var reached = 0, year = 0
+            for frame in 0...Int(story.duration * 30) {
+                let time = Double(frame) / 30
+                let count = story.tripsReached(at: time), current = story.year(at: time) ?? year
+                check(count >= reached && current >= year, "Skipping thousands of trips never reverses time")
+                reached = count
+                year = current
+            }
+            check(reached == large.count, "The last frame includes every trip")
+            let polar = ReplayStory(route, cut: cut, places: poles, startLongitude: -735)!
+            for frame in 0...Int(polar.duration * 60) {
+                let camera = polar.camera(at: Double(frame) / 60)
+                check(camera.longitude.isFinite && (-90...90).contains(camera.latitude)
+                      && (100...460).contains(camera.radius), "Polar and antipodal hops stay finite")
+            }
+        }
+    }
+
+    /// Every five days since 1970, the case that used to be slow.
+    static func largeLibraries() {
+        let codes = Array(world.places.keys.sorted().prefix(100))
+        var hints = [PhotoCountryHint](), stays = [String: PhotoStay]()
+        for index in 0... {
+            let number = index * 5, country = codes[index % codes.count]
+            let date = Date(timeIntervalSince1970: Double(number) * 86400)
+            var calendar = Calendar(identifier: .gregorian)
+            calendar.timeZone = .gmt
+            guard date < day("2026-12-01") else { break }
+            let hint = PhotoCountryHint(country: country, count: 5, dates: [calendar.dateComponents([.year, .month, .day], from: date)],
+                                        index: index / codes.count, evidence: .abroad)
+            hints.append(hint)
+            stays[hint.id] = PhotoStay(days: 1, first: number, last: number)
+        }
+        let clock = ContinuousClock(), start = clock.now
+        let found = ReplayTrips.find(in: PhotoCountryReport(hints: hints, total: 50_000, located: 50_000, stays: stays), now: day("2026-12-01"), region: nil)
+        check(found.trips.count == hints.count, "Every separate stay survives")
+        check(clock.now - start < .seconds(5), "A lifetime of trips is sorted out quickly, \(clock.now - start)")
+
+        // Evening photos can lose their local day. They still count as days.
+        let evenings = PhotoCountryHint(country: "CA", count: 60, dates: [DateComponents(year: 2026, month: 5)], evidence: .abroad)
+        let trip = PhotoCountryHint(country: "PT", count: 9, dates: [DateComponents(year: 2026, month: 8, day: 3), DateComponents(year: 2026, month: 8, day: 4)], evidence: .abroad)
+        let report = PhotoCountryReport(hints: [evenings, trip], total: 69, located: 69,
+                                        stays: [evenings.id: PhotoStay(days: 30, first: 20_574, last: 20_604), trip.id: PhotoStay(days: 2, first: 20_668, last: 20_669)])
+        check(ReplayTrips.find(in: report, now: day("2026-12-01"), region: "CA").home?.country == "CA", "Unknown local days still count toward home")
     }
 
     static func featured() {

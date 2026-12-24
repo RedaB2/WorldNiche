@@ -24,6 +24,8 @@ final class ReplayBuilder {
     /// Where the globe was when the opening began.
     private(set) var longitude = 18.0
     @ObservationIgnored private var work: Task<Void, Never>?
+    /// A search that was stopped may still report progress for a moment.
+    @ObservationIgnored private var run = 0
     @ObservationIgnored private var pictures: [UUID: CGImage] = [:]
 
     #if DEBUG && targetEnvironment(simulator)
@@ -60,7 +62,8 @@ final class ReplayBuilder {
         self.longitude = longitude
         work?.cancel()
         work = Task { [weak self] in
-            guard let self else { return }
+            // Skipping can come before this has even started.
+            guard let self, !Task.isCancelled else { return }
             var permission = access
             if permission == .undecided {
                 stage = .asking
@@ -78,7 +81,9 @@ final class ReplayBuilder {
             do {
                 let report = try await scan()
                 try Task.checkCancellation()
-                found = ReplayTrips.find(in: report)
+                let result = await ReplayTrips.search(report)
+                try Task.checkCancellation()
+                found = result
                 guard !found.trips.isEmpty else {
                     // Everything looked like a stopover or home. Let the person decide.
                     if !found.stopovers.isEmpty { found.trips = found.stopovers; found.stopovers = [] }
@@ -98,9 +103,10 @@ final class ReplayBuilder {
     }
 
     private func scan() async throws -> PhotoCountryReport {
+        let run = self.run
         let progress: @Sendable (Int, Int) -> Void = { [weak self] count, total in
             Task { @MainActor in
-                guard let self, self.stage == .building else { return }
+                guard let self, self.stage == .building, self.run == run else { return }
                 self.checked = max(self.checked, count)
                 self.total = total
             }
@@ -115,7 +121,9 @@ final class ReplayBuilder {
         // resident's holiday photos don't become a trip every month.
         async let report = PhotoCountryLibrary.scan(excluding: [], gap: 90, progress: progress)
         async let recent = ReplayPhotos.recent()
-        falling = await recent
+        let pictures = await recent
+        try Task.checkCancellation()
+        falling = pictures
         return try await report
     }
 
@@ -124,20 +132,23 @@ final class ReplayBuilder {
     func replay(_ visits: [TravelVisit], photos: TravelPhotoStore) {
         work?.cancel()
         work = Task { [weak self] in
-            guard let self else { return }
+            guard let self, !Task.isCancelled else { return }
             begin()
             let trips = visits.map(ReplayTrip.init)
             headline = "Packing your trips"
             detail = trips.count == 1 ? "1 trip from your Journal" : "\(trips.count) trips from your Journal"
-            guard let world = await ReplayShow.world() else { stage = .failed; return }
+            let loaded = await ReplayShow.world()
+            guard !Task.isCancelled else { return }
+            guard let world = loaded else { stage = .failed; return }
             // A photo someone chose for a visit always comes first.
-            pictures = [:]
+            var chosen = [UUID: CGImage]()
             for trip in ReplayShow.featured(trips, in: world) {
                 guard let item = photos.items(for: trip.id).first, let data = await photos.thumbnail(for: item.id),
                       let image = UIImage(data: data).flatMap(ReplayPhotos.upright) else { continue }
-                pictures[trip.id] = image
+                chosen[trip.id] = image
             }
             guard !Task.isCancelled else { return }
+            pictures = chosen
             falling = Array(pictures.values.prefix(12))
             do { try await prepare(trips) } catch { if !Task.isCancelled { stage = .failed } }
         }
@@ -146,6 +157,7 @@ final class ReplayBuilder {
     // MARK: Both
 
     private func begin() {
+        run += 1
         checked = 0
         total = 0
         headline = ""
@@ -158,7 +170,7 @@ final class ReplayBuilder {
     func change(to trips: [ReplayTrip]) {
         work?.cancel()
         work = Task { [weak self] in
-            guard let self else { return }
+            guard let self, !Task.isCancelled else { return }
             begin()
             headline = "Packing your trips"
             detail = trips.count == 1 ? "1 trip" : "\(trips.count) trips"
@@ -167,17 +179,18 @@ final class ReplayBuilder {
     }
 
     private func prepare(_ trips: [ReplayTrip]) async throws {
-        guard let world = await ReplayShow.world() else { throw CocoaError(.fileReadCorruptFile) }
+        let loaded = await ReplayShow.world()
+        try Task.checkCancellation()
+        guard let world = loaded else { throw CocoaError(.fileReadCorruptFile) }
         self.world = world
         let wanted = ReplayShow.featured(trips, in: world).filter { pictures[$0.id] == nil }
         #if DEBUG && targetEnvironment(simulator)
         if fixture != nil {
             for (index, trip) in wanted.enumerated() { pictures[trip.id] = PhotoImportFixture.picture(index) }
-        } else { pictures.merge(await ReplayPhotos.pictures(for: wanted)) { old, _ in old } }
+        } else { try await add(wanted) }
         #else
-        pictures.merge(await ReplayPhotos.pictures(for: wanted)) { old, _ in old }
+        try await add(wanted)
         #endif
-        try Task.checkCancellation()
         guard let show = ReplayShow(trips, world: world, photos: pictures) else { throw CocoaError(.fileReadCorruptFile) }
         if headline.isEmpty {
             try await hold(2.2)
@@ -191,6 +204,12 @@ final class ReplayBuilder {
         // Take over from wherever the globe has turned to.
         painter = show.painter(.full, from: ReplayPainter.longitude(at: Date.now.timeIntervalSince(started), from: longitude))
         stage = painter == nil ? .failed : .playing
+    }
+
+    private func add(_ trips: [ReplayTrip]) async throws {
+        let new = await ReplayPhotos.pictures(for: trips)
+        try Task.checkCancellation()
+        pictures.merge(new) { old, _ in old }
     }
 
     private func hold(_ seconds: Double) async throws {

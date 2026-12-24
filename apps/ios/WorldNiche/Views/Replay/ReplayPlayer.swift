@@ -100,7 +100,10 @@ struct ReplayPlayer<Ending: View>: View {
         .onChange(of: cueID) { hear() }
         // A call, a fold or leaving the app can end a touch without telling the gesture.
         .onChange(of: holding) { _, held in if !held { release() } }
-        .onChange(of: scene) { _, phase in if phase == .active, !holding { release() } }
+        .onChange(of: scene) { _, phase in
+            // Come back to the same moment, not to one that passed unseen.
+            if phase != .active { clock.pause(true) } else if !holding { release() }
+        }
         .onDisappear { player?.stop() }
     }
 

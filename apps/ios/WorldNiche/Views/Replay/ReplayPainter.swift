@@ -416,8 +416,13 @@ nonisolated struct ReplayPainter: @unchecked Sendable {
     static func text(_ context: CGContext, _ string: String, at point: CGPoint, size: CGFloat, color: CGColor, alpha: Double,
                      tight: CGFloat = 0, face: Face = .serif, width: CGFloat = 360) {
         guard alpha > 0.004, !string.isEmpty else { return }
-        let line = line(string, size: size, color: color.copy(alpha: color.alpha * min(1, alpha))!, face: face, tight: tight)
-        let natural = CTLineGetTypographicBounds(line, nil, nil, nil)
+        var line = line(string, size: size, color: color.copy(alpha: color.alpha * min(1, alpha))!, face: face, tight: tight)
+        var natural = CTLineGetTypographicBounds(line, nil, nil, nil)
+        // Shrink to half at most, then cut. Smaller than that nobody can read it.
+        if natural > width * 2, let cut = CTLineCreateTruncatedLine(line, width * 2, .end, Self.line("…", size: size, color: color.copy(alpha: color.alpha * min(1, alpha))!, face: face, tight: tight)) {
+            line = cut
+            natural = CTLineGetTypographicBounds(line, nil, nil, nil)
+        }
         write(context, line, center: point, size: size, scale: min(1, width / max(1, natural)))
     }
 

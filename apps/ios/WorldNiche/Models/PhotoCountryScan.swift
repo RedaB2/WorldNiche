@@ -27,10 +27,20 @@ nonisolated struct PhotoCountryHint: Identifiable, Sendable, Equatable {
     }
 }
 
+/// Days with photos in one stay, in UTC and counted from 1970. A local date can
+/// be unknown for evening photos, but the number of days never is.
+nonisolated struct PhotoStay: Sendable {
+    let days: Int
+    let first: Int
+    let last: Int
+}
+
 nonisolated struct PhotoCountryReport: Sendable {
     let hints: [PhotoCountryHint]
     let total: Int
     let located: Int
+    /// By the identifier of each hint. A hint without dates has none.
+    var stays: [String: PhotoStay] = [:]
 }
 
 /// Consume one asset at a time. A nil sample has no valid geotag. A sample
@@ -44,6 +54,7 @@ nonisolated enum PhotoCountryScan {
     private struct Observations {
         var count = 0
         var dates = Set<DateComponents>()
+        var days = [Int]()
         var evidence = PhotoCountryHint.Evidence.single
     }
 
@@ -81,7 +92,7 @@ nonisolated enum PhotoCountryScan {
             return end - start >= gap ? .gap : nil
         }
 
-        func hints(for country: String, tally: Tally) throws -> [PhotoCountryHint] {
+        func hints(for country: String, tally: Tally) throws -> [(PhotoCountryHint, PhotoStay?)] {
             var groups = [Observations]()
             var current = Observations()
             var previous: Int?
@@ -95,6 +106,7 @@ nonisolated enum PhotoCountryScan {
                 let observations = tally.days[day]!
                 current.count += observations.count
                 current.dates.formUnion(observations.dates)
+                current.days.append(day)
                 previous = day
             }
             groups.append(current)
@@ -104,8 +116,9 @@ nonisolated enum PhotoCountryScan {
                 }
                 // Photos without a usable date never start or split a trip.
                 let count = groups.count == 1 ? tally.count : group.count
-                return PhotoCountryHint(country: country, count: count, dates: dates,
-                                        index: index, evidence: group.evidence)
+                let stay = group.days.first.map { PhotoStay(days: group.days.count, first: $0, last: group.days.last ?? $0) }
+                return (PhotoCountryHint(country: country, count: count, dates: dates,
+                                         index: index, evidence: group.evidence), stay)
             }
         }
     }
@@ -162,12 +175,15 @@ nonisolated enum PhotoCountryScan {
         let ordered = tallies.filter { !excluding.contains($0.key) }.sorted {
             $0.value.count == $1.value.count ? $0.key < $1.key : $0.value.count > $1.value.count
         }
-        var hints = [PhotoCountryHint]()
+        var hints = [PhotoCountryHint](), stays = [String: PhotoStay]()
         for (country, tally) in ordered {
             try validate()
-            hints += try timeline.hints(for: country, tally: tally)
+            for (hint, stay) in try timeline.hints(for: country, tally: tally) {
+                hints.append(hint)
+                stays[hint.id] = stay
+            }
         }
         try validate()
-        return PhotoCountryReport(hints: hints, total: total, located: located)
+        return PhotoCountryReport(hints: hints, total: total, located: located, stays: stays)
     }
 }

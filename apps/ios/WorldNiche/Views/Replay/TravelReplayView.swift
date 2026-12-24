@@ -159,9 +159,15 @@ struct ReplayShareView: View {
         .onDisappear { work?.cancel() }
     }
 
+    private var painter: ReplayPainter? {
+        var painter = show.share
+        painter?.showsPhotos = photos
+        return painter
+    }
+
     /// The places and photos in the video, in words, before it goes anywhere.
     private var contents: String {
-        guard let painter = show.painter(.share, photos: photos) else { return "" }
+        guard let painter = painter else { return "" }
         let stops = painter.story.stops.map(\.trip)
         let places = stops.map { trip in
             let city = trip.city.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -172,7 +178,7 @@ struct ReplayShareView: View {
     }
 
     @ViewBuilder private var preview: some View {
-        if let painter = show.painter(.share, photos: photos) {
+        if let painter = painter {
             // With less motion, every stop is still shown, one picture at a time.
             let stills = painter.story.stops.map { min($0.leaves - 0.25, $0.arrives + 1) } + [painter.story.duration]
             TimelineView(.animation(minimumInterval: reduceMotion ? 0.5 : 1 / 30, paused: progress != nil)) { timeline in
@@ -190,7 +196,7 @@ struct ReplayShareView: View {
     }
 
     private func export() {
-        guard progress == nil, let owner = social.activeOwner, let painter = show.painter(.share, photos: photos) else { return }
+        guard progress == nil, let owner = social.activeOwner, let painter = painter else { return }
         let url = social.replayVideoURL
         progress = 0
         work = Task {
