@@ -11,7 +11,6 @@ struct PassportView: View {
     @State private var map = false
     @State private var manageLinks = false
     @State private var removal: TravelStore.Removal?
-    @State private var ranking = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
@@ -46,24 +45,12 @@ struct PassportView: View {
             .foregroundStyle(Palette.pine).background(Palette.paper)
             .toolbar(.hidden, for: .navigationBar)
             .confirmVisitRemoval($removal)
-            .sheet(isPresented: $ranking) {
-                NavigationStack {
-                    VStack(spacing: 0) {
-                        TravelSyncNotice()
-                        CountryRankingView()
-                    }
-                    .frame(maxWidth: .infinity)
-                    .background(Palette.paper)
-                    .navigationTitle("Rank countries").navigationBarTitleDisplayMode(.inline)
-                    .toolbar { Button("Done") { ranking = false } }
-                }
-            }
             .sheet(isPresented: $log) { VisitEditor() }
             .fullScreenCover(isPresented: $findingVisits) {
                 PhotoCountryReview { year = nil; findingVisits = false }
             }
             .sheet(item: $selected) { country in
-                PassportCountryView(country: country, year: summary.year)
+                CountrySheet(country: country, year: summary.year)
             }
             .fullScreenCover(isPresented: $preview) {
                 PassportStudio(summary: summary)
@@ -179,13 +166,6 @@ struct PassportView: View {
         .accessibilityIdentifier("passportFindVisits")
     }
 
-    @ViewBuilder private var stampHeading: some View {
-        Text("Country stamps").scaledFont(size: 26, design: .serif)
-        Button("Rank countries", systemImage: "list.number") { ranking = true }
-            .font(.subheadline.weight(.medium)).buttonStyle(.bordered)
-            .accessibilityIdentifier("passportRanking")
-    }
-
     private func stamps(_ summary: PassportSummary) -> some View {
         VStack(alignment: .leading, spacing: 16) {
             if summary.stamps.isEmpty {
@@ -197,10 +177,7 @@ struct PassportView: View {
                     PostVisitOffer()
                 }.frame(maxWidth: .infinity).padding(.vertical, 16)
             } else {
-                ViewThatFits(in: .horizontal) {
-                    HStack { stampHeading }.fixedSize(horizontal: true, vertical: false)
-                    VStack(alignment: .leading) { stampHeading }
-                }
+                Text("Country stamps").scaledFont(size: 26, design: .serif).accessibilityAddTraits(.isHeader)
                 // Match the Studio’s country-code order for color and tilt, while keeping recent visits first.
                 let codes = summary.stamps.map(\.id).sorted()
                 let positions = Dictionary(uniqueKeysWithValues: zip(codes, codes.indices))
@@ -214,7 +191,7 @@ struct PassportView: View {
                         }
                         .buttonStyle(.plain).accessibilityIdentifier("stamp_\(stamp.id)")
                         .contextMenu {
-                            Button("View visits", systemImage: "book") { selected = stamp.country }
+                            Button("Open", systemImage: "book") { selected = stamp.country }
                             Button(role: .destructive) {
                                 removal = social.travel.removal(ofCountry: stamp.id, year: summary.year)
                             } label: {
@@ -346,37 +323,23 @@ private struct PassportMapDetail: View {
                 }.padding(20)
             }.background(Palette.paper).navigationTitle(summary.period).navigationBarTitleDisplayMode(.inline)
                 .toolbar { Button("Done") { dismiss() } }
-                .sheet(item: $focus) { PassportCountryView(country: $0, year: year) }
+                .sheet(item: $focus) { CountrySheet(country: $0, year: year) }
                 .onChange(of: visits.isEmpty) { if visits.isEmpty { dismiss() } }
         }
     }
 }
 
-private struct PassportCountryView: View {
-    @Environment(SocialStore.self) private var social
+/// The same country page as in Journal.
+private struct CountrySheet: View {
     @Environment(\.dismiss) private var dismiss
     let country: Country
     // Keep the opened period fixed if deleting its last visit resets Passport to Lifetime.
     @State var year: Int?
-    @State private var logging = false
-    @State private var removal: TravelStore.Removal?
+
     var body: some View {
-        let visits = social.travel.visits.filter { $0.countryId == country.id && (year == nil || $0.year == year) }
-        NavigationStack {
-            List {
-                ForEach(visits) { visit in
-                    SwipeableVisit(visit: visit, group: visits, year: year, removal: $removal)
-                }
-                Button("Log another visit", systemImage: "plus") { logging = true }
-                    .buttonStyle(.bordered).listRowSeparator(.hidden).listRowBackground(Color.clear)
-            }
-            .listStyle(.insetGrouped).scrollContentBackground(.hidden)
-            .refreshable { await social.syncTravel() }
-            .confirmVisitRemoval($removal)
-            .onChange(of: visits.isEmpty) { if visits.isEmpty { dismiss() } }
-            .background(Palette.paper).navigationTitle(country.name).navigationBarTitleDisplayMode(.inline)
-                .toolbar { Button("Done") { dismiss() } }
-                .sheet(isPresented: $logging) { VisitEditor(country: country) }
-        }
+        CountryPage(country: country, year: year) { dismiss() }
+            .presentationDragIndicator(.visible)
+            .presentationCornerRadius(32)
+            .presentationBackground(Palette.paper)
     }
 }

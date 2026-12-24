@@ -12,7 +12,7 @@ struct VisitEditor: View {
     @State private var confirmDelete = false
     @State private var failed = false
     @State private var saving = false
-    @State private var importing = false
+    @State private var stars: TravelStore.StarsEdit = .keep
     @State private var pendingPhotos: [Data] = []
     @State private var savedVisit: TravelVisit?
     private let reminderSince: Date?
@@ -63,16 +63,14 @@ struct VisitEditor: View {
         return result
     }
 
-    @State private var invitation: TravelStore.RankingInvitation?
+    /// Stars belong to the country, so every visit to it shows the same ones.
+    private var currentStars: Int? {
+        if case .set(let value) = stars { return value }
+        return social.travel.countries.first { $0.id == draft.countryId }?.stars
+    }
 
     var body: some View {
-        Group {
-            if let invitation {
-                RankNewCountries(invitation) { dismiss() }
-            } else {
-                content
-            }
-        }
+        content
         .onChange(of: social.travel.workspaceID) { dismiss() }
         .onChange(of: social.deletionPending) { if social.deletionPending { dismiss() } }
     }
@@ -111,13 +109,13 @@ struct VisitEditor: View {
                     Text("Visit details")
                 } footer: {
                     if alreadyLogged {
-                        Text("Already logged. Use Log visit in Journal for another trip.")
+                        Text("Already logged. Use Log visit in Passport for another trip.")
                     }
                     if draft.city.unicodeScalars.count > 120 { Text("Shorten the place name to 120 characters.").foregroundStyle(.red) }
                 }
                 Section {
-                    VisitPhotoPicker(loading: $importing,
-                        count: TravelPhotoStore.limit - social.travel.photos.items(for: draft.id).count - pendingPhotos.count) { data in
+                    AddPhotosButton(visit: candidate,
+                        limit: TravelPhotoStore.limit - social.travel.photos.items(for: draft.id).count - pendingPhotos.count) { data in
                         pendingPhotos.append(data)
                         return true
                     }
@@ -140,19 +138,15 @@ struct VisitEditor: View {
                         }
                     }
                 }
-                Section("Rating and cost") {
-                    HStack(spacing: 4) {
-                        ForEach(1...5, id: \.self) { value in
-                            Button {
-                                draft.rating = draft.rating == value ? nil : value
-                            } label: {
-                                Image(systemName: value <= (draft.rating ?? 0) ? "star.fill" : "star")
-                                    .font(.title3).foregroundStyle(Palette.clay).frame(maxWidth: .infinity, minHeight: 44)
-                            }.buttonStyle(.plain).accessibilityLabel("\(value) stars")
-                                .accessibilityAddTraits(draft.rating == value ? .isSelected : [])
-                                .accessibilityIdentifier("visitRating\(value)")
-                        }
-                    }
+                Section {
+                    CountryStars(stars: currentStars) { stars = .set($0) }
+                        .frame(maxWidth: .infinity)
+                } header: {
+                    Text("Your stars for this country")
+                } footer: {
+                    if social.sharesStars { Text(CountryStars.note) }
+                }
+                Section("Cost") {
                     Picker("What you spent", selection: $draft.budget) {
                         Text("Skip").tag(Int?.none)
                         ForEach(1...3, id: \.self) { tier in
@@ -203,14 +197,14 @@ struct VisitEditor: View {
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Save") { commit(deleting: false) }
-                        .disabled(saving || importing || alreadyLogged || !candidate.isValid() || social.deletionPending)
+                        .disabled(saving || alreadyLogged || !candidate.isValid() || social.deletionPending)
                         .accessibilityIdentifier("saveVisit")
                 }
             }
             .sheet(isPresented: $chooseCountry) {
                 DiscoveryLibrary(picking: true) { draft.countryId = $0.id }
             }
-            .interactiveDismissDisabled(candidate != initial || importing || !pendingPhotos.isEmpty)
+            .interactiveDismissDisabled(candidate != initial || stars != .keep || !pendingPhotos.isEmpty)
             .onAppear {
                 if workspaceID == nil { workspaceID = social.travel.workspaceID }
             }
@@ -268,21 +262,19 @@ struct VisitEditor: View {
             return
         }
         let entry = candidate
-        guard social.travel.save(entry, replacing: savedVisit ?? original) else { failed = true; return }
+        guard social.travel.save(entry, replacing: savedVisit ?? original, stars: stars) else { failed = true; return }
         if let reminderSince, entry.countryId == initial.countryId, original == nil, savedVisit == nil {
             PostVisitReminders.shared.recordedReminder(countryID: entry.countryId, since: reminderSince,
                                                       createdAt: Date(timeIntervalSince1970: entry.createdAt))
         }
-        savedVisit = entry
+        // The saved visit carries the country’s stars. Compare against that if photos need another try.
+        savedVisit = social.travel.visits.first { $0.id == entry.id }
+        stars = .keep
         didSave?()
         while let next = pendingPhotos.first {
             guard social.travel.photos.add(next, to: entry.id) else { failed = true; return }
             pendingPhotos.removeFirst()
         }
-        if original == nil, let next = social.travel.beginRankingInvitation(for: [entry.countryId]) {
-            invitation = next
-        } else {
-            dismiss()
-        }
+        dismiss()
     }
 }
