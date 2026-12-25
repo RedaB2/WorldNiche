@@ -97,7 +97,7 @@ For branch protection, require only **Required checks**. The final job verifies 
 
 For wider regression testing, run [Checks](https://github.com/RedaB2/WorldNiche/actions/workflows/ci.yml) on the intended ref. For public release candidates, use a ready `release/` PR or verify the manual full run on the candidate commit. CI never signs, uploads or releases the app.
 
-The `xcode-27` runner uses Xcode 27.2. Compilation-only jobs have 20 minutes. Full jobs have 120 minutes for compilation, `test-without-building` on disposable iPhone 17 Pro Max simulators with iOS 27.2 build 24B8117, and result uploads. They use synthetic data and keep logs, summaries and result bundles for seven days. Only the known XCTest bootstrap stall before the first test can trigger one retry on a fresh phone. Assertions, hangs after test start, missing results and unexpected IDs fail the job.
+The `xcode-27` runner uses Xcode 27.2. Compilation-only jobs have 20 minutes. Full jobs have 210 minutes for compilation, `test-without-building` on disposable iPhone 17 Pro Max simulators with iOS 27.2 build 24B8117, and result uploads. They use synthetic data and keep logs, summaries and result bundles for seven days. Only the known XCTest bootstrap stall before the first test can trigger one retry on a fresh phone. Assertions, hangs after test start, missing results and unexpected IDs fail the job.
 
 Run `bash scripts/check.sh private` for routing, inventory, gate and retry regression tests. Review the [event comparison](../scripts/ci_changes.py) and [input rules](../scripts/ci_plan.py) when adding dependencies. Assign each UI method to hosted or local coverage in the [inventory](../scripts/ci_inventory.py). Keep the Swift inventory aligned with `scripts/check.sh swift`.
 
