@@ -107,7 +107,7 @@ jobs:
       verified: ${{ steps.simulator.outputs.verified }}
     runs-on: xcode-27
     # Only full UI runs need time for two simulator boots, Deny and result upload.
-    timeout-minutes: ${{ fromJSON(needs.secrets.outputs.plan).ui[0] != null && 120 || 20 }}
+    timeout-minutes: ${{ fromJSON(needs.secrets.outputs.plan).ui[0] != null && 210 || 20 }}
     env:
       DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
     steps:

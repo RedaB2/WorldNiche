@@ -123,8 +123,9 @@ final class TravelUITests: XCTestCase {
         tap(app.buttons["Passport"].firstMatch)
         XCTAssertFalse(app.buttons["passportRanking"].exists)
         let scroll = app.scrollViews["passportScroll"], france = app.buttons["stamp_FR"]
-        XCTAssertTrue(france.waitForExistence(timeout: 6))
-        if !france.isHittable { scroll.swipeUp() }
+        XCTAssertTrue(app.buttons["stamp_JP"].waitForExistence(timeout: 6))
+        // Stamps further down exist only once they are near the screen.
+        for _ in 0..<5 where !(france.exists && france.frame.midY < app.frame.height * 0.75) { scroll.swipeUp(velocity: .slow) }
         tap(france)
         XCTAssertTrue(app.staticTexts["countryPageName"].waitForExistence(timeout: 6))
         Stamps.rate(5, in: app)

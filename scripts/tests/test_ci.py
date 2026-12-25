@@ -186,11 +186,12 @@ class SimulatorVerdictTests(unittest.TestCase):
         self.assertEqual(SIMULATOR.test_minutes(38), 45)
         self.assertEqual(SIMULATOR.test_minutes(49), 74)
         self.assertEqual(SIMULATOR.test_minutes(60), 90)
-        self.assertEqual(SIMULATOR.test_minutes(80), 90)
+        self.assertEqual(SIMULATOR.test_minutes(80), 120)
+        self.assertEqual(SIMULATOR.test_minutes(109), 150)
         workflow = (ROOT / ".github/workflows/ci.yml").read_text()
         native = workflow.split("\n  native:", 1)[1].split("\n  gate:", 1)[0]
         has_ui = "fromJSON(needs.secrets.outputs.plan).ui[0] != null"
-        self.assertIn("timeout-minutes: ${{ " + has_ui + " && 120 || 20 }}", native)
+        self.assertIn("timeout-minutes: ${{ " + has_ui + " && 210 || 20 }}", native)
         for flag in (" --check-environment", ""):
             command = f"run: python3 scripts/ci_simulator.py{flag}\n"
             self.assertIn(command, native)

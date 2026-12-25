@@ -84,11 +84,11 @@ def check_environment():
 
 
 def test_minutes(count):
-    # The 49-test run took 54 minutes before the separate Deny check.
-    # Reserve up to 90 seconds per test for larger selections.
+    # Tests average 55 seconds on the hosted Mac, so all 109 need about 100 minutes.
+    # Reserve up to 90 seconds per test for larger selections, below the job limit.
     if count <= 38:
         return 45
-    return min(90, (3 * count + 1) // 2)
+    return min(150, (3 * count + 1) // 2)
 
 
 def run_attempt(number, permission, expected):

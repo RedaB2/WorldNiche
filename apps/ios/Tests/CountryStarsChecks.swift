@@ -7,12 +7,17 @@ extension TravelChecks {
     }
     private static func stars(_ store: TravelStore, _ id: String) -> Int? { store.countries.first { $0.id == id }?.stars }
     private static func rank(_ store: TravelStore, _ id: String) -> Int? { store.countries.first { $0.id == id }?.rank }
-    private static func waitForStars(_ server: SyntheticTravelServer, _ count: Int) async {
-        for _ in 0..<400 {
-            if await server.ratings.count >= count { return }
+    /// Waits for the thing itself. A fixed pause is too short on a busy machine.
+    private static func waitUntil(_ expected: String, _ ready: () async -> Bool) async {
+        for _ in 0..<1000 {
+            if await ready() { return }
             try? await Task.sleep(for: .milliseconds(5))
         }
-        preconditionFailure("Expected \(count) ratings")
+        preconditionFailure("Expected \(expected)")
+    }
+
+    private static func waitForStars(_ server: SyntheticTravelServer, _ count: Int) async {
+        await waitUntil("\(count) ratings") { await server.ratings.count >= count }
     }
 
     static func checkCountryStars(in root: URL) async throws {
@@ -219,9 +224,10 @@ extension TravelChecks {
         try? await Task.sleep(for: .milliseconds(60))
         await server.set(.normal)
         await server.refuseStars(SyntheticTravelServer.Unavailable())
+        var requests = await server.starRequests
         phone.activate(owner, transport: server)
         await phone.synchronize()
-        try? await Task.sleep(for: .milliseconds(80))
+        await waitUntil("a failed request") { await server.starRequests > requests }
         precondition(stars(phone, "JP") == 5 && phone.errorMessage == nil && !phone.hasPendingChanges && phone.status == nil,
                      "A missing average is never the person's problem")
         await server.refuseStars(nil)
@@ -232,17 +238,18 @@ extension TravelChecks {
         await waitForStars(server, 3)
         let sent = await server.ratings.dropFirst().sorted { $0.country < $1.country }
         precondition(sent.map(\.country) == ["IT", "JP"] && sent.map(\.stars) == [nil, 5])
-        precondition(phone.starsSent > 0)
+        await waitUntil("both to be finished") { phone.starsSent == 2 }
 
         // A refusal is final. The last visit takes unsent stars with it.
         await server.refuseStars(CountryStarsRefused())
         precondition(phone.rate("JP", stars: 1) == .saved)
         await phone.synchronize()
-        try? await Task.sleep(for: .milliseconds(80))
+        await waitUntil("the refusal to be finished") { phone.starsSent == 3 }
         await server.refuseStars(SyntheticTravelServer.Unavailable())
+        requests = await server.starRequests
         precondition(phone.rate("FR", stars: 1) == .saved)
         await phone.synchronize()
-        try? await Task.sleep(for: .milliseconds(60))
+        await waitUntil("a failed request") { await server.starRequests > requests }
         precondition(phone.delete(phone.removal(ofCountry: "FR")))
         await phone.synchronize()
         await server.refuseStars(nil)
@@ -352,14 +359,14 @@ extension TravelChecks {
     /// The wait starts again with every change, and a late choice can't undo a newer one.
     static func checkStarsTiming(in root: URL) async throws {
         let owner = UUID(), server = SyntheticTravelServer(owner)
-        let phone = TravelStore(directory: root.appending(path: "stars-timing"), retryDelays: [], starsDelay: .milliseconds(400))
+        let phone = TravelStore(directory: root.appending(path: "stars-timing"), retryDelays: [], starsDelay: .milliseconds(1200))
         phone.activate(owner, transport: server)
         precondition(phone.save(TravelVisit(countryId: "BR", year: 2024)) && !phone.hasSharedStars)
         await phone.synchronize()
         for value in [1, 2, 5] {
             precondition(phone.rate("BR", stars: value) == .saved && phone.hasSharedStars)
             await phone.synchronize()
-            try await Task.sleep(for: .milliseconds(260))
+            try await Task.sleep(for: .milliseconds(500))
         }
         let early = await server.ratings
         precondition(early.isEmpty, "Nothing is sent while someone is still choosing")
@@ -377,7 +384,7 @@ extension TravelChecks {
         precondition(duo.rate("BR", stars: nil) == .saved)
         await duo.synchronize()
         await waitForStars(server, 2)
-        try await Task.sleep(for: .milliseconds(600))
+        try await Task.sleep(for: .milliseconds(1500))
         let final = await server.ratings
         precondition(final.map(\.stars) == [5, nil], "Cleared stars stay cleared")
 
