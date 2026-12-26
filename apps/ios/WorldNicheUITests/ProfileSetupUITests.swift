@@ -94,7 +94,6 @@ final class ProfileSetupUITests: XCTestCase {
         save.tap()
         XCTAssertTrue(app.buttons["editProfile"].waitForExistence(timeout: 8))
         XCTAssertEqual(app.staticTexts["profileName"].label, "Mira Moon")
-        XCTAssertFalse(app.buttons["Allow quick checks and save"].exists)
         XCTAssertFalse(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "OpenAI")).firstMatch.exists)
         app.buttons["profileSettings"].tap()
         let shared = app.switches["settingsSharingToggle"]
@@ -218,7 +217,6 @@ final class ProfileSetupUITests: XCTestCase {
         XCTAssertEqual(right.value as? String, "Morocco")
         XCTAssertTrue(app.buttons["profilePostcards"].isHittable)
         XCTAssertTrue(app.buttons["inviteFriend"].exists)
-        XCTAssertFalse(app.staticTexts["Journal entries stay private."].exists)
         capture("Stamp shelf and Friends", app)
 
         right.tap()

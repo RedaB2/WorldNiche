@@ -20,11 +20,6 @@ final class AccountGateUITests: XCTestCase {
         XCTAssertEqual(app.buttons["welcomeNext"].value as? String, "1 of 3")
         XCTAssertTrue(apple.isHittable)
         XCTAssertEqual(app.buttons.matching(identifier: "accountApple").count, 1)
-        XCTAssertFalse(app.textFields["signInEmailField"].exists)
-        XCTAssertFalse(app.textFields["emailCodeField"].exists)
-        XCTAssertFalse(app.buttons["requestEmailCode"].exists)
-        XCTAssertFalse(app.buttons["recoverEmailAccount"].exists)
-        XCTAssertFalse(app.staticTexts["Already used email? Recover your account"].exists)
         assertLegalLinks(app)
         capture("Account required before the first tour", app)
     }

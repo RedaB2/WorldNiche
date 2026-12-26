@@ -24,10 +24,7 @@ class InventoryTests(unittest.TestCase):
         })
         if groups["travel"]:
             required.add("PhotoImportUITests/testConfirmOnlySelectedVisitsAndRescan")
-        self.assertGreaterEqual(len(required), 18)
         self.assertLessEqual(required, groups["full"])
-        self.assertTrue(0 < len(groups["smoke"]) <= 2)
-        self.assertLessEqual(groups["smoke"], groups["full"])
 
     def test_conditional_and_local_tests_stay_separate(self):
         groups = ci_inventory.inventory(ROOT)

@@ -5,6 +5,7 @@ check_dir="$(mktemp -d "${TMPDIR:-/tmp}/worldniche-social-checks.XXXXXX")"
 trap 'rm -rf "$check_dir"' EXIT
 cp "$project_dir"/WorldNiche/Resources/{countries,daily-quiz,where-next-discovery}.json "$check_dir/"
 swiftc -swift-version 6 \
+  ${WORLDNICHE_LOCAL_FIXTURES:+"$project_dir/Tests/LocalFixtureStorage.swift"} \
   "$project_dir/WorldNiche/Models/TravelVisit.swift" \
   "$project_dir/WorldNiche/Models/TravelSuggestions.swift" \
   "$project_dir/WorldNiche/Models/CountryRatings.swift" \

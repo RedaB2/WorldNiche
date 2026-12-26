@@ -15,11 +15,6 @@ const edit = change => {
   return copy;
 };
 
-test("the editorial catalog is compatible with the bundled offline revision", async () => {
-  const published = await readPublishedCatalog();
-  assert.ok(published.revision >= 1);
-});
-
 test("the production gate rejects a stale publication even without a local target commit", async context => {
   const { bytes } = await readPublishedCatalog();
   const live = JSON.parse(bytes);

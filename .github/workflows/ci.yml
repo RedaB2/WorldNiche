@@ -104,6 +104,10 @@ jobs:
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
+          sparse-checkout: |
+            apps/ios
+            scripts
+            tools/analytics
           persist-credentials: false
       - name: Run selected Swift logic suites
         id: logic
@@ -137,6 +141,9 @@ jobs:
         with: *build-cache
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
+          sparse-checkout: |
+            apps/ios
+            scripts
           persist-credentials: false
       - name: Compile application and UI tests
         id: compile

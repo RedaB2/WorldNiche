@@ -359,15 +359,17 @@ extension TravelChecks {
     /// The wait starts again with every change, and a late choice can't undo a newer one.
     static func checkStarsTiming(in root: URL) async throws {
         let owner = UUID(), server = SyntheticTravelServer(owner)
-        let phone = TravelStore(directory: root.appending(path: "stars-timing"), retryDelays: [], starsDelay: .milliseconds(1200))
+        let phone = TravelStore(directory: root.appending(path: "stars-timing"), retryDelays: [],
+                                starsDelay: .milliseconds(1200), settleDelay: .milliseconds(100))
         phone.activate(owner, transport: server)
         precondition(phone.save(TravelVisit(countryId: "BR", year: 2024)) && !phone.hasSharedStars)
         await phone.synchronize()
         for value in [1, 2, 5] {
-            precondition(phone.rate("BR", stars: value) == .saved && phone.hasSharedStars)
+            precondition(phone.rate("BR", stars: value) == .saved && phone.hasSharedStars && phone.isChangingStars)
             await phone.synchronize()
             try await Task.sleep(for: .milliseconds(500))
         }
+        await waitUntil("the last edit to settle automatically") { !phone.isChangingStars }
         let early = await server.ratings
         precondition(early.isEmpty, "Nothing is sent while someone is still choosing")
         await waitForStars(server, 1)

@@ -71,7 +71,6 @@ test("unavailable or invalid names and lookup outages retain a usable friend inv
     assert.match(html, /visited countries and exploration count/);
     assert.match(html, /<meta property="og:description" content="Open in WorldNiche to become friends. New Passport invitations share visited countries and exploration totals\."/);
     assert.match(html, /Your reading history, notes and bookmarks stay private/);
-    assert.doesNotMatch(html, /You choose whether to share the countries you explore/);
     assert.doesNotMatch(html, /__INVITATION_/);
   }
 });

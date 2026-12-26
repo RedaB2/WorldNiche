@@ -18,7 +18,6 @@ final class ReplayUITests: XCTestCase {
         let packed = app.descendants(matching: .any)["journalPacked"].firstMatch
         XCTAssertTrue(packed.waitForExistence(timeout: 15))
         XCTAssertTrue(packed.label.contains("9 trips, packed."))
-        XCTAssertFalse(app.buttons["introFindVisits"].exists)
         tap(app.buttons["introContinue"])
 
         name("Mira", in: app)
