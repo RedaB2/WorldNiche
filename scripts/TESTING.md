@@ -40,3 +40,5 @@ The review covered 105 test and harness files. The decisions below apply to the 
 | Automation and analytics | 9 | Delete the unused smoke grouping and arbitrary count checks. Test local suite selection directly. Keep exact inventory, failure propagation, consent and release checks. |
 
 Use the same Swift inventory locally and in CI. Run every suite locally with `bash scripts/check.sh swift`. The disposable PostHog crash probe remains separate.
+
+When the Mac locks, fully protected files become inaccessible. The local check command compiles [a fixture override](../apps/ios/Tests/LocalFixtureStorage.swift) into six command-line test programs so they can still write and reopen their synthetic data. Those programs use protection until first user authentication and still exercise atomic writes, file permissions and recovery. CI, simulator builds and the app use the original Foundation protection options. To exercise those options on an unlocked Mac, run `CI=true bash scripts/check.sh swift`.
