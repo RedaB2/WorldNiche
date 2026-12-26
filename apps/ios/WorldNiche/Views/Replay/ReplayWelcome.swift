@@ -13,6 +13,9 @@ struct ReplayWelcome: View {
     @State private var clock: ReplayClock?
     @State private var opened = Date.now
     @State private var editing = false
+    @State private var anchor = UIView()
+    @State private var managing = false
+    @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.verticalSizeClass) private var height
 
     var body: some View {
@@ -24,10 +27,12 @@ struct ReplayWelcome: View {
                 if let painter = builder.painter, let clock {
                     ReplayPlayer(painter: painter, clock: clock) { signIn }
                 } else { Color(cgColor: ReplayPainter.dark).ignoresSafeArea() }
-            case .denied, .restricted, .empty, .failed: dead
+            case .denied, .restricted, .empty, .failed: recovery
             }
         }
-        .overlay(alignment: .top) { controls }
+        .overlay(alignment: .top) {
+            if builder.stage == .playing || builder.stage == .building { controls }
+        }
         .statusBarHidden(builder.stage == .playing || builder.stage == .building)
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.3), value: builder.stage == .building)
         .task {
@@ -37,7 +42,7 @@ struct ReplayWelcome: View {
         .onChange(of: builder.stage) { _, stage in
             guard stage == .playing, let story = builder.painter?.story, let show = builder.show else { return }
             clock = ReplayClock(story, still: reduceMotion || voiceOver)
-            social.firstReplay.keep(show.trips)
+            if social.firstReplay.trips != show.trips { social.firstReplay.keep(show.trips) }
         }
         .onChange(of: scene) { _, phase in
             if phase == .background, builder.stage == .building { builder.cancel() }
@@ -56,7 +61,10 @@ struct ReplayWelcome: View {
     }
 
     private func longitude(_ date: Date) -> Double { 18 - (reduceMotion ? 0 : 9 * date.timeIntervalSince(opened)) }
-    private func search() { builder.searchPhotos(from: longitude(.now)) }
+    private func search() {
+        social.firstReplay.expire()
+        builder.searchPhotos(from: longitude(.now), keeping: social.firstReplay.trips)
+    }
     private func leave() {
         Telemetry.shared.record(.onboardingSkipped)
         builder.cancel()
@@ -88,51 +96,63 @@ struct ReplayWelcome: View {
     // MARK: Before
 
     private var invitation: some View {
-        GeometryReader { geometry in
-            let layout = ReplayLayout(CGSize(width: geometry.size.width, height: geometry.size.height + geometry.safeAreaInsets.top + geometry.safeAreaInsets.bottom))
-            ZStack(alignment: layout.wide ? .trailing : .top) {
-                TimelineView(.animation(paused: reduceMotion || scene != .active)) { timeline in
-                    Canvas { graphics, size in
-                        guard let world = builder.world else { return }
-                        graphics.withCGContext {
-                            ReplayPainter.welcome(longitude(timeline.date), world: world, dark: scheme == .dark, in: $0, size: size)
+        VStack(spacing: 0) {
+            controls
+            GeometryReader { geometry in
+                let size = geometry.size
+                let wide = size.width >= 560 && size.width > size.height
+                HStack(spacing: 0) {
+                    if wide { globe.frame(width: size.width * 0.46).padding(.leading, 16) }
+                    ScrollView {
+                        VStack(spacing: 14) {
+                            Text("Every trip you’ve\never taken.")
+                                .scaledFont(size: 39, design: .serif).tracking(-1.2)
+                                .accessibilityAddTraits(.isHeader)
+                                .accessibilityIdentifier("replayTitle")
+                            Text("It’s already in your photos.").font(.body).foregroundStyle(Palette.muted)
+                            if !wide {
+                                Spacer(minLength: 0)
+                                globe.frame(height: min(350, size.height * (typeSize.isAccessibilitySize ? 0.28 : 0.43)))
+                                Spacer(minLength: 0)
+                            }
+                            Button.haptic(action: search) {
+                                Text("Show me my world").font(.headline)
+                                    .padding(.horizontal, 16).padding(.vertical, 10)
+                                    .frame(maxWidth: .infinity, minHeight: 56)
+                                    .foregroundStyle(.white).background(Palette.forest, in: Capsule())
+                            }
+                            .buttonStyle(.plain)
+                            .disabled(builder.stage == .asking)
+                            .accessibilityIdentifier("replayStart")
+                            Text("Photos are read on this iPhone and never uploaded.")
+                                .font(.footnote).foregroundStyle(Palette.muted)
                         }
-                    }
-                }
-                .ignoresSafeArea()
-                .accessibilityHidden(true)
-                VStack(spacing: 14) {
-                    if layout.wide { Spacer() }
-                    Text("Every trip you’ve\never taken.")
-                        .scaledFont(size: 39, design: .serif).tracking(-1.2)
-                        .minimumScaleFactor(0.6)
-                        .accessibilityAddTraits(.isHeader)
-                        .accessibilityIdentifier("replayTitle")
-                    Text("It’s already in your photos.").font(.body).foregroundStyle(Palette.muted)
-                    if layout.wide { Color.clear.frame(height: 24) } else { Spacer() }
-                    Button.haptic(action: search) {
-                        Text("Show me my world").font(.headline).frame(maxWidth: .infinity, minHeight: 56)
-                            .foregroundStyle(.white).background(Palette.forest, in: Capsule())
-                    }
-                    .buttonStyle(.plain)
-                    .disabled(builder.stage == .asking)
-                    .accessibilityIdentifier("replayStart")
-                    Text("Photos are read on this iPhone and never uploaded.")
-                        .font(.footnote).foregroundStyle(Palette.muted)
                         .fixedSize(horizontal: false, vertical: true)
-                    if layout.wide { Spacer() }
+                        .padding(.horizontal, wide ? 18 : 28)
+                        .padding(.top, 8).padding(.bottom, 20)
+                        .frame(maxWidth: 460, minHeight: size.height)
+                        .frame(maxWidth: .infinity)
+                    }
+                    .scrollBounceBehavior(.basedOnSize)
                 }
                 .multilineTextAlignment(.center)
-                .padding(.horizontal, 28)
-                .padding(.top, layout.wide ? (height == .compact ? 52 : 0) : max(56, geometry.size.height * 0.07))
-                .padding(.bottom, 20)
-                .frame(maxWidth: layout.wide ? geometry.size.width * 0.46 : 460)
-                .dynamicTypeSize(...DynamicTypeSize.accessibility2)
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
+        .dynamicTypeSize(...DynamicTypeSize.accessibility2)
         .foregroundStyle(Palette.pine)
         .background(Palette.paper.ignoresSafeArea())
+    }
+
+    private var globe: some View {
+        TimelineView(.animation(paused: reduceMotion || scene != .active)) { timeline in
+            Canvas { graphics, size in
+                guard let world = builder.world else { return }
+                graphics.withCGContext {
+                    ReplayPainter.welcome(longitude(timeline.date), world: world, dark: scheme == .dark, in: $0, size: size)
+                }
+            }
+        }
+        .accessibilityHidden(true)
     }
 
     // MARK: After
@@ -144,8 +164,18 @@ struct ReplayWelcome: View {
                 .frame(height: short ? 44 : 50)
                 .clipShape(Capsule())
                 .accessibilityIdentifier("replayApple")
-            if let message = social.errorMessage {
-                Text(message).font(.footnote).lineLimit(3).minimumScaleFactor(0.8).accessibilityIdentifier("accountError")
+            if !social.isAppleSignInAvailable {
+                Text(SocialError.notConfigured.localizedDescription).font(.footnote)
+                    .accessibilityIdentifier("appleSignInNotConfigured")
+            } else if social.isBusy {
+                HStack(spacing: 8) {
+                    ProgressView().tint(.white)
+                    Text("Signing in…").font(.footnote)
+                }
+                .accessibilityElement(children: .combine)
+                .accessibilityIdentifier("replaySigningIn")
+            } else if let message = social.errorMessage {
+                Text(message).font(.footnote).accessibilityIdentifier("accountError")
             } else {
                 Text(journalMessage)
                     .font(.footnote).foregroundStyle(.white.opacity(0.75))
@@ -172,39 +202,67 @@ struct ReplayWelcome: View {
             : "All \(tripCount) trips go straight into your private Journal."
     }
 
-    private var dead: some View {
+    private var recovery: some View {
         let words: (String, String, String) = switch builder.stage {
         case .denied: ("photo.on.rectangle.angled", "Photos are off", "Allow access in Settings to see your replay. You can also add trips by hand later.")
         case .restricted: ("lock", "Photos aren’t available", "This device doesn’t allow it. You can add trips by hand instead.")
+        case .empty where builder.limited: ("photo.badge.plus", "Your first stamp is waiting", "We didn’t find trips in the photos you selected. Choose more photos or add trips by hand later.")
         case .empty: ("airplane.departure", "Your first stamp is waiting", "We didn’t find trips in these photos. Start with the next one, or add past trips by hand.")
         default: ("arrow.clockwise", "That didn’t work", "Something interrupted the search. Your photos are unchanged.")
         }
-        return VStack(spacing: 16) {
-            Spacer()
-            Image(systemName: words.0).font(.system(size: 44, weight: .light)).foregroundStyle(Palette.clay).accessibilityHidden(true)
-            Text(words.1).scaledFont(size: 33, design: .serif).tracking(-0.8).accessibilityAddTraits(.isHeader)
-                .accessibilityIdentifier("replayMessage")
-            Text(words.2).foregroundStyle(Palette.muted).frame(maxWidth: 330)
-            Spacer()
-            Button.haptic(action: leave) {
-                Text("Continue").font(.headline).frame(maxWidth: .infinity, minHeight: 56)
-                    .foregroundStyle(.white).background(Palette.forest, in: Capsule())
+        return GeometryReader { geometry in
+            ScrollView {
+                VStack(spacing: 16) {
+                    Spacer(minLength: 0)
+                    Image(systemName: words.0).font(.system(size: 44, weight: .light)).foregroundStyle(Palette.clay).accessibilityHidden(true)
+                    Text(words.1).scaledFont(size: 33, design: .serif).tracking(-0.8).accessibilityAddTraits(.isHeader)
+                        .accessibilityIdentifier("replayMessage")
+                    Text(words.2).font(.callout).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 12)
+                    Button.haptic(action: leave) {
+                        Text("Continue").font(.headline).padding(.vertical, 10).frame(maxWidth: .infinity, minHeight: 56)
+                            .foregroundStyle(.white).background(Palette.forest, in: Capsule())
+                    }
+                    .buttonStyle(.plain).accessibilityIdentifier("replayContinue")
+                    if builder.stage == .denied {
+                        Button.haptic("Open Settings") {
+                            if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
+                        }.frame(minHeight: 44)
+                    } else if builder.stage == .failed {
+                        Button.haptic("Try again", action: search).frame(minHeight: 44)
+                    }
+                    if builder.limited && (builder.stage == .empty || builder.stage == .failed) {
+                        Button.haptic("Choose more photos", action: managePhotos)
+                            .font(.subheadline.weight(.semibold))
+                            .fixedSize(horizontal: false, vertical: true)
+                            .frame(minHeight: 44).accessibilityIdentifier("replayChoosePhotos")
+                            .background(PickerHost(anchor: anchor).frame(width: 1, height: 1).allowsHitTesting(false))
+                    }
+                }
+                .disabled(managing)
+                .multilineTextAlignment(.center)
+                .padding(.horizontal, 28).padding(.vertical, 20)
+                .frame(maxWidth: 460, minHeight: geometry.size.height)
+                .frame(maxWidth: .infinity)
             }
-            .buttonStyle(.plain).accessibilityIdentifier("replayContinue")
-            if builder.stage == .denied {
-                Button.haptic("Open Settings") {
-                    if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
-                }.frame(minHeight: 44)
-            } else if builder.stage == .failed {
-                Button.haptic("Try again", action: search).frame(minHeight: 44)
-            }
+            .scrollBounceBehavior(.basedOnSize)
         }
-        .multilineTextAlignment(.center)
         .foregroundStyle(Palette.pine)
-        .padding(.horizontal, 28).padding(.bottom, 20)
-        .frame(maxWidth: 460).frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Palette.paper.ignoresSafeArea())
     }
+
+    private func managePhotos() {
+        guard !managing, var presenter = anchor.window?.rootViewController else { return }
+        while let presented = presenter.presentedViewController { presenter = presented }
+        managing = true
+        Task {
+            await builder.chooseMore(from: presenter)
+            managing = false
+            guard social.firstReplay.isOpen else { return }
+            search()
+        }
+    }
+
 }
 
 struct ReplayPill: ButtonStyle {
@@ -265,8 +323,8 @@ struct ReplayTripEditor: View {
                     Section { row(home) } header: { Text("Where you live") } footer: { Text("Adds a stamp for it, without a date.") }
                 }
             }
-            .scrollContentBackground(.hidden).background(Palette.paper)
-            .navigationTitle(title).navigationBarTitleDisplayMode(.inline)
+            .paperList()
+            .navigationTitle(title)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
@@ -296,7 +354,7 @@ struct ReplayTripEditor: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain).foregroundStyle(Palette.pine)
-        .listRowBackground(Palette.card)
+        .paperRows()
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(on ? .isSelected : [])
         .accessibilityIdentifier("replayTrip_\(trip.country)")

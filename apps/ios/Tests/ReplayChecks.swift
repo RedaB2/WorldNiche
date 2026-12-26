@@ -177,6 +177,19 @@ private func day(_ value: String) -> Date { try! Date(value + "T12:00:00Z", stra
         check(story.stops.last!.visit > 1, "A return knows its number")
         let home = ReplayStory([ReplayTrip(country: "CA", isHome: true), ReplayTrip(country: "MX", year: 2020)], cut: .full, places: world.places)!
         check(home.tripCount == 1 && home.countries == 2 && home.stops[0].trip.isHome, "Home opens the story without counting as a trip")
+
+        let cities = [ReplayTrip(country: "FR", year: 2020, month: 3, day: 2, city: " Lyon "),
+                      ReplayTrip(country: "JP", year: 2021), ReplayTrip(country: "MA", year: 2022),
+                      ReplayTrip(country: "PT", year: 2023), ReplayTrip(country: "NZ", year: 2024)]
+        let cut = ReplayStory(cities, cut: .share, places: world.places)!
+        let contents = ReplayVideoContents(story: cut, names: ["FR": "France"], photos: Set(cities.map(\.id)))
+        check(contents.summary.contains("Lyon, France, \(cities[0].dateLabel)") && contents.summary.contains("2020 to 2024"),
+              "Video details name both city and country and disclose the displayed dates")
+        check(contents.otherCountries.count == 1 && contents.summary.contains(contents.otherCountries[0]),
+              "Globe-only countries are disclosed")
+        check(contents.photoCount == "4 photos", "Photos outside of the shared cut do not count")
+        let hidden = ReplayVideoContents(story: cut, names: [:], photos: [])
+        check(hidden.summary.contains("No photos") && !hidden.summary.contains("with a photo"), "Turning photos off updates the disclosure")
     }
 
     static func report(_ photos: [(String, String)], total: Int? = nil) -> PhotoCountryReport {
@@ -205,6 +218,15 @@ private func day(_ value: String) -> Date { try! Date(value + "T12:00:00Z", stra
         check(ReplayTrips.find(in: report([]), now: now, region: nil) == ReplayTrips(), "An empty library is empty")
         let layover = ReplayTrips.find(in: report(life + away + [("QA", "2024-04-04")], total: 700), now: now, region: nil)
         check(layover.stopovers.map(\.country) == ["QA"] && !layover.trips.contains { $0.country == "QA" }, "A single airport photo is only suggested")
+        let selected = [layover.home!, layover.trips[1], layover.stopovers[0]]
+        let fresh = ReplayTrips.find(in: report(life + away + [("QA", "2024-04-04"), ("JP", "2026-03-05")]), now: now, region: nil)
+        let replay = fresh.replaying(selected)
+        check(replay.selected == selected, "A fresh search keeps the exact selection, including home and stopovers")
+        check(replay.choices.home == selected[0] && replay.choices.trips.contains(selected[1]) && replay.choices.trips.contains(selected[2]),
+              "Selected trips have the same IDs in Edit trips after a rescan")
+        check(replay.choices.trips.count == 4 && replay.choices.trips.count { $0.country == "JP" } == 2,
+              "Removed trips and new stays can be checked again, without duplicating the draft")
+        check(ReplayTrips().replaying(selected).selected == selected, "A changed library never substitutes for reviewed trips")
         // Whatever is shown must be possible to save in one batch.
         for list in [found, layover] {
             let all = list.trips + list.stopovers + [list.home].compactMap { $0 }

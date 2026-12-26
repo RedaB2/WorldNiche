@@ -38,6 +38,49 @@ nonisolated struct ReplayCamera: Equatable, Sendable {
     var radius: Double
 }
 
+/// Describe the actual share cut. Countries without close-ups still light up
+/// on the globe. Only photos in close-ups appear in the video.
+nonisolated struct ReplayVideoContents {
+    struct Stop: Identifiable {
+        let id: UUID
+        let place: String
+        let date: String
+        let photo: Bool
+    }
+
+    let stops: [Stop]
+    let otherCountries: [String]
+    let years: String
+
+    init(story: ReplayStory, names: [String: String], photos: Set<UUID>) {
+        years = story.years
+        stops = story.stops.map { stop in
+            let trip = stop.trip, country = names[trip.country] ?? trip.country
+            let city = trip.city.trimmingCharacters(in: .whitespacesAndNewlines)
+            return Stop(id: trip.id, place: city.isEmpty ? country : "\(city), \(country)",
+                        date: trip.dateLabel, photo: photos.contains(trip.id))
+        }
+        let featured = Set(story.stops.map(\.trip.country))
+        otherCountries = story.stamps.filter { !featured.contains($0.country) }.map { names[$0.country] ?? $0.country }
+    }
+
+    var photoCount: String {
+        let count = stops.count(where: \.photo)
+        return count == 0 ? "No photos" : count == 1 ? "1 photo" : "\(count) photos"
+    }
+
+    var globe: String {
+        guard !otherCountries.isEmpty else { return "" }
+        return "The globe also shows " + otherCountries.formatted(.list(type: .and)) + "."
+    }
+
+    var summary: String {
+        let places = stops.map { "\($0.place), \($0.date)" + ($0.photo ? ", with a photo." : ".") }
+        return ([years, photoCount].filter { !$0.isEmpty }.map { $0 + "." } + places + [globe])
+            .joined(separator: " ").trimmingCharacters(in: .whitespaces)
+    }
+}
+
 /// The whole replay as a function of time. The screen and the shared video
 /// draw the same story, and a tap can land on any moment.
 nonisolated struct ReplayStory: Sendable {

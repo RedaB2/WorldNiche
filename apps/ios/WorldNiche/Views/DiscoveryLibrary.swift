@@ -16,7 +16,7 @@ struct DiscoveryLibrary: View {
     @State private var collection: DiscoveryCollection
     @State private var region = "All"
     @State private var detail: Country?
-    @State private var noteCountry: Country?
+    @State private var noteDraft: JournalNoteDraft?
     let picking: Bool
     let select: (Country) -> Void
 
@@ -96,7 +96,7 @@ struct DiscoveryLibrary: View {
                 if !picking && collection == .all && !empty { Telemetry.shared.record(.atlasSearched) }
             }
             .sheet(item: $detail) { CountryDetailView(country: $0) }
-            .sheet(item: $noteCountry) { JournalNoteView(country: $0) }
+            .sheet(item: $noteDraft) { JournalNoteView(note: $0) }
             .onChange(of: collection) { search = "" }
             .task {
                 if collection == .all { searchFocused = true }
@@ -172,7 +172,7 @@ struct DiscoveryLibrary: View {
 
     private func noteButton(_ country: Country) -> some View {
         let note = journal.note(for: country.id)
-        return Button.haptic { noteCountry = country } label: {
+        return Button.haptic { noteDraft = JournalNoteDraft(country, journal: journal, social: social) } label: {
             HStack(alignment: .top, spacing: 10) {
                 Image(systemName: "square.and.pencil")
                 VStack(alignment: .leading, spacing: 5) {
@@ -206,67 +206,95 @@ struct CountryRow: View {
     }
 }
 
-struct JournalNoteView: View {
+/// The presenter holds the draft so a replacement sheet on an unfolded phone can reuse it.
+@MainActor @Observable
+final class JournalNoteDraft: Identifiable {
     let country: Country
+    let workspaceID: UUID
+    var text: String
+
+    init(_ country: Country, journal: DiscoveryJournal, social: SocialStore) {
+        self.country = country
+        workspaceID = social.travel.workspaceID
+        text = journal.note(for: country.id)
+    }
+}
+
+struct JournalNoteView: View {
+    @Bindable var note: JournalNoteDraft
+    private var country: Country { note.country }
     @Environment(DiscoveryJournal.self) private var journal
     @Environment(\.dismiss) private var dismiss
-    @State private var draft = ""
     @Environment(SocialStore.self) private var social
-    @State private var workspaceID: UUID?
     @FocusState private var focused: Bool
+
+    private var clearButton: some View {
+        Button.haptic("Clear note", role: .destructive) { note.text = ""; focused = false }
+            .font(.subheadline).disabled(note.text.isEmpty).frame(minHeight: 44)
+            .accessibilityIdentifier("clearJournalNote")
+    }
+
+    private var characterCount: some View {
+        Text("\(note.text.unicodeScalars.count)/\(DiscoveryJournal.noteLimit)")
+            .font(.caption).monospacedDigit().foregroundStyle(Palette.muted)
+    }
 
     var body: some View {
         NavigationStack {
-            VStack(alignment: .leading, spacing: 16) {
-                TextEditor(text: $draft)
-                    .font(.body).scrollContentBackground(.hidden)
-                    .padding(12).background(Palette.card, in: RoundedRectangle(cornerRadius: 18))
-                    .focused($focused)
-                    .accessibilityLabel("Private note for \(country.name)")
-                    .accessibilityIdentifier("journalNoteEditor")
-                    .onChange(of: draft) { _, value in
-                        if value.unicodeScalars.count > DiscoveryJournal.noteLimit { draft = String(String.UnicodeScalarView(value.unicodeScalars.prefix(DiscoveryJournal.noteLimit))) }
+            GeometryReader { space in
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 16) {
+                        TextEditor(text: $note.text)
+                            .font(.body).foregroundStyle(Palette.pine).scrollContentBackground(.hidden)
+                            .padding(12).frame(minHeight: 150, maxHeight: .infinity)
+                            .background(Palette.card, in: RoundedRectangle(cornerRadius: 18))
+                            .focused($focused)
+                            .accessibilityLabel("Private note for \(country.name)")
+                            .accessibilityIdentifier("journalNoteEditor")
+                            .onChange(of: note.text) { _, value in
+                                if value.unicodeScalars.count > DiscoveryJournal.noteLimit {
+                                    note.text = String(String.UnicodeScalarView(value.unicodeScalars.prefix(DiscoveryJournal.noteLimit)))
+                                }
+                            }
+                        Label(journal.snapshot.localImport?.contains("\(country.id).note") == true
+                              ? "This note is on this device. Saved edits sync privately."
+                              : "Only you can see this", systemImage: "lock")
+                            .font(.caption).foregroundStyle(Palette.muted)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .accessibilityIdentifier("journalNotePrivacy")
+                        ViewThatFits(in: .horizontal) {
+                            HStack { clearButton; Spacer(); characterCount }
+                            VStack(alignment: .leading) { characterCount; clearButton }
+                        }
                     }
-                VStack(alignment: .leading, spacing: 8) {
-                    Label(journal.snapshot.localImport?.contains("\(country.id).note") == true
-                          ? "This note is on this device. Saved edits sync privately."
-                          : "Only you can see this", systemImage: "lock")
-                        .font(.caption).foregroundStyle(Palette.muted)
-                    HStack {
-                        Button.haptic("Clear note", role: .destructive) { draft = ""; focused = false }
-                            .disabled(draft.isEmpty).frame(minHeight: 44)
-                            .accessibilityIdentifier("clearJournalNote")
-                        Spacer()
-                        Text("\(draft.unicodeScalars.count)/\(DiscoveryJournal.noteLimit)")
-                            .font(.caption).monospacedDigit().foregroundStyle(Palette.muted)
-                    }.font(.subheadline)
+                    .padding(20)
+                    .frame(maxWidth: 720, minHeight: space.size.height, alignment: .top)
+                    .frame(maxWidth: .infinity)
                 }
+                .scrollDismissesKeyboard(.interactively)
+                .scrollBounceBehavior(.basedOnSize)
             }
-            .padding(24).frame(maxWidth: 720).frame(maxWidth: .infinity)
             .background(Palette.paper)
             .navigationTitle(country.name).navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button.haptic("Cancel") { dismiss() }.accessibilityIdentifier("cancelJournalNote") }
                 ToolbarItem(placement: .confirmationAction) {
                     Button.haptic("Save") {
-                        guard workspaceID == social.travel.workspaceID, let owner = social.activeOwner,
+                        guard note.workspaceID == social.travel.workspaceID, let owner = social.activeOwner,
                               owner == journal.owner else { return }
                         let previous = journal.note(for: country.id)
-                        journal.saveNote(draft, for: country)
+                        journal.saveNote(note.text, for: country)
                         if previous != journal.note(for: country.id) { Telemetry.shared.record(.noteSaved) }
                         dismiss()
                     }.accessibilityIdentifier("saveJournalNote")
                 }
                 ToolbarItemGroup(placement: .keyboard) { Spacer(); Button.haptic("Done") { focused = false } }
             }
-            .onAppear {
-                guard workspaceID == nil, social.activeOwner != nil else { return }
-                workspaceID = social.travel.workspaceID
-                Telemetry.shared.record(.noteOpened)
-                draft = journal.note(for: country.id)
+            .onAppear { Telemetry.shared.record(.noteOpened) }
+            .onChange(of: social.travel.workspaceID, initial: true) { _, current in
+                if current != note.workspaceID { note.text = ""; dismiss() }
             }
-            .onChange(of: social.travel.workspaceID) { draft = ""; dismiss() }
-            .interactiveDismissDisabled(draft != journal.note(for: country.id))
+            .interactiveDismissDisabled(note.text != journal.note(for: country.id))
         }
     }
 }

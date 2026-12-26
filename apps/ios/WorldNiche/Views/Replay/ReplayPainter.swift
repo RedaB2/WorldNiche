@@ -489,15 +489,11 @@ extension ReplayPainter {
         layout.wide ? CGPoint(x: 232, y: 300) : CGPoint(x: 196.5, y: 432)
     }
 
-    /// The light globe behind the invitation to watch.
+    /// The welcome gives the globe its own space between the text and the buttons.
     nonisolated static func welcome(_ longitude: Double, world: ReplayWorld, dark: Bool, in context: CGContext, size: CGSize) {
-        let layout = ReplayLayout(size)
-        context.saveGState()
-        context.translateBy(x: layout.origin.x, y: layout.origin.y)
-        context.scaleBy(x: layout.unit, y: layout.unit)
-        ReplayGlobe(context: context, world: world, center: start(layout), radius: 158 * layout.zoom, latitude: 16, longitude: longitude, night: dark ? 0.75 : 0)
-            .surface { _ in nil }
-        context.restoreGState()
+        let center = CGPoint(x: size.width / 2, y: size.height / 2)
+        ReplayGlobe(context: context, world: world, center: center, radius: min(size.width, size.height) / 2,
+                    latitude: 16, longitude: longitude, night: dark ? 0.75 : 0).surface { _ in nil }
     }
 }
 

@@ -141,7 +141,7 @@ struct WelcomeArtwork: View {
                                spinToken: 0, allowsCountrySelection: false, mode: .opening, firstFrame: firstFrame, onSelect: { _ in })
                     .allowsHitTesting(false).padding(5).tag(0)
                 samplePassport.tag(1)
-                sampleList.tag(2)
+                sampleJournal.tag(2)
             }
             .tabViewStyle(.page(indexDisplayMode: .never))
             .frame(height: height)
@@ -196,20 +196,30 @@ struct WelcomeArtwork: View {
         .rotationEffect(.degrees(-5))
     }
 
-    private var sampleList: some View {
-        VStack(spacing: 6) {
-            ForEach(Array(["🇯🇵   Japan", "🇲🇦   Morocco", "🇮🇹   Italy"].enumerated()), id: \.offset) { index, name in
-                HStack(spacing: 18) {
-                    Text("\(index + 1)").foregroundStyle(Palette.clay).monospacedDigit()
-                    Text(name)
-                    Spacer()
-                    Image(systemName: "line.3.horizontal").foregroundStyle(Palette.muted)
+    private var sampleJournal: some View {
+        GeometryReader { geometry in
+            let width = geometry.size.width
+            let stamp = min(width * 0.26, geometry.size.height * 0.48)
+            let drop = (geometry.size.height - stamp * 128 / 108) / 2
+            let pins = [CGPoint(x: width * 0.18, y: drop - 5),
+                        CGPoint(x: width * 0.5, y: drop + 9),
+                        CGPoint(x: width * 0.82, y: drop - 5)]
+            ZStack(alignment: .topLeading) {
+                StarLevel(stars: 5, size: 14)
+                    .dynamicTypeSize(.medium)
+                    .frame(width: width)
+                    .offset(y: drop - 34)
+                StringPath(points: [CGPoint(x: 0, y: drop - 22)] + pins + [CGPoint(x: width, y: drop - 22)])
+                    .stroke(Twine.onPaper, lineWidth: 2)
+                ForEach(Array(["JP", "MA", "IT"].enumerated()), id: \.offset) { index, code in
+                    if let country = CountryRepository.country(id: code) {
+                        StampFace(country: country, index: index, width: stamp, date: "", isSelected: false, isLoose: false)
+                            .rotationEffect(.degrees([-9.0, 3.0, 8.0][index]), anchor: .top)
+                            .offset(x: pins[index].x - stamp / 2, y: pins[index].y + 5)
+                    }
                 }
-                .font(.system(size: 17, weight: .medium))
-                .padding(.horizontal, 18).frame(height: compact ? 42 : 54)
-                .background(Palette.card, in: RoundedRectangle(cornerRadius: 14))
-                .offset(x: CGFloat(index - 1) * 9)
             }
-        }.frame(maxWidth: 254).shadow(color: .black.opacity(0.06), radius: 5, y: 3)
+        }
+        .frame(maxWidth: 356)
     }
 }

@@ -142,6 +142,18 @@ final class PostVisitUITests: XCTestCase {
         toggle(postVisit)
         let cancel = app.buttons["postVisitCancel"]
         XCTAssertTrue(cancel.waitForExistence(timeout: 5))
+        app.buttons["chooseHomeCountry"].tap()
+        let search = app.searchFields.firstMatch
+        XCTAssertTrue(search.waitForExistence(timeout: 5))
+        search.tap()
+        search.typeText("zzzzz")
+        XCTAssertTrue(app.staticTexts["No countries found"].waitForExistence(timeout: 5))
+        capture("Empty home search", app)
+        app.buttons["clearHomeSearch"].tap()
+        search.tap()
+        search.typeText("Germany")
+        app.buttons["home_DE"].tap()
+        XCTAssertTrue(cancel.wait(for: \.isHittable, toEqual: true, timeout: 5))
         cancel.tap()
         XCTAssertEqual(postVisit.value as? String, "0")
         XCTAssertFalse(app.buttons["changeHome"].exists)
@@ -304,6 +316,17 @@ final class PostVisitUITests: XCTestCase {
         XCTAssertTrue(app.descendants(matching: .any)["visitPrecision"].exists)
         capture("Departed country before saving", app)
         if run == "cancel" {
+            // A reminder opens its own hosting controller. Its picker needs the same journal and facts as Passport.
+            app.buttons["Change"].tap()
+            let search = app.searchFields.firstMatch
+            XCTAssertTrue(search.waitForExistence(timeout: 6))
+            search.tap()
+            search.typeText("Tokyo")
+            let japan = app.buttons["countryRow_JP"]
+            XCTAssertTrue(japan.waitForExistence(timeout: 6))
+            japan.tap()
+            XCTAssertTrue(app.staticTexts["Japan"].firstMatch.waitForExistence(timeout: 6))
+            capture("Changed suggestion before saving", app)
             app.buttons["cancelVisit"].tap()
             XCTAssertEqual(app.staticTexts["passportVisits"].label, "0")
             return

@@ -31,7 +31,8 @@ final class ProfileSetupUITests: XCTestCase {
         let name = app.textFields["profileNameField"]
         XCTAssertTrue(name.waitForExistence(timeout: 5))
         name.tap()
-        name.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 4) + "Mira Updated")
+        app.buttons["clearProfileName"].tap()
+        name.typeText("Mira Updated")
         app.buttons["saveProfile"].tap()
         let addFriend = app.buttons["inviteFriend"]
         XCTAssertTrue(addFriend.waitForExistence(timeout: 10))
@@ -47,6 +48,7 @@ final class ProfileSetupUITests: XCTestCase {
         let app = openSetup()
         let name = app.textFields["profileNameField"]
         XCTAssertEqual(name.value as? String, "Your name")
+        XCTAssertTrue(app.descendants(matching: .any)["profilePreview"].firstMatch.exists)
         for _ in 0..<7 where !app.buttons["completeProfileSetup"].exists { form(in: app).swipeUp() }
         XCTAssertTrue(app.buttons["completeProfileSetup"].exists)
         XCTAssertFalse(app.buttons["completeProfileSetup"].isEnabled)
@@ -54,7 +56,14 @@ final class ProfileSetupUITests: XCTestCase {
         for _ in 0..<7 where !name.isHittable { form(in: app).swipeDown() }
         XCTAssertTrue(name.isHittable)
         name.tap()
-        name.typeText("Mira Sun")
+        name.typeText("Explorer")
+        let warning = app.staticTexts["profileNameError"]
+        XCTAssertTrue(warning.waitForExistence(timeout: 4))
+        if app.keyboards.firstMatch.exists {
+            XCTAssertLessThanOrEqual(warning.frame.maxY, app.keyboards.firstMatch.frame.minY)
+        }
+        name.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 8) + "Mira Sun")
+        XCTAssertFalse(app.staticTexts["profileNameError"].exists)
         dismissNameKeyboard(name, in: app)
         let sharing = app.switches["profileSharingToggle"]
         reveal(sharing, in: app)
@@ -90,7 +99,9 @@ final class ProfileSetupUITests: XCTestCase {
         XCTAssertTrue(name.isHittable)
         XCTAssertGreaterThanOrEqual(name.frame.minY, save.frame.maxY)
         name.tap()
-        name.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 8) + "Mira Moon")
+        app.buttons["clearProfileName"].tap()
+        name.typeText("Mira Moon")
+        XCTAssertEqual(name.value as? String, "Mira Moon")
         save.tap()
         XCTAssertTrue(app.buttons["editProfile"].waitForExistence(timeout: 8))
         XCTAssertEqual(app.staticTexts["profileName"].label, "Mira Moon")
@@ -239,7 +250,8 @@ final class ProfileSetupUITests: XCTestCase {
         XCTAssertTrue(fox.isSelected)
         let name = app.textFields["profileNameField"]
         name.tap()
-        name.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 4) + "Hana")
+        app.buttons["clearProfileName"].tap()
+        name.typeText("Hana")
         dismissNameKeyboard(name, in: app)
         capture("Live portrait and stamp preview", app)
         app.buttons["saveProfile"].tap()

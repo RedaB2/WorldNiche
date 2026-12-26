@@ -90,8 +90,9 @@ struct PassportLinkReview: View {
             } footer: {
                 Text("Creating a link is separate from sharing with friends. It won’t change your friend settings.")
             }
+            .paperRows()
         }
-        .scrollContentBackground(.hidden)
+        .paperList()
         .safeAreaInset(edge: .bottom) {
             Button { reviewing = true } label: {
                 Text("Review link (\(selected.count) of 12)").frame(maxWidth: .infinity)
@@ -217,53 +218,85 @@ private struct PassportRichPreview: UIViewRepresentable {
 }
 
 struct PassportLinkManager: View {
+    var onRefresh: ((Bool) -> Void)? = nil
     @Environment(SocialStore.self) private var social
     @Environment(\.dismiss) private var dismiss
     @State private var records: [PassportLinkRecord]?
-    @State private var failed = false
+    @State private var failure: String?
     @State private var busy = false
 
     var body: some View {
         NavigationStack {
             List {
-                if failed {
-                    Text("Couldn’t confirm active links. Check your connection.")
-                    Button("Try again") { Task { await refresh() } }
+                if let failure {
+                    Section {
+                        PaperNotice(symbol: "exclamationmark.circle", title: "Couldn’t check your links", detail: failure)
+                        Button("Try again", systemImage: "arrow.clockwise") { Task { await refresh() } }
+                            .accessibilityIdentifier("retryPassportLinks")
+                    }.paperRows()
                 } else if let records {
-                    if records.isEmpty { Text("No active links") }
-                    ForEach(records) { record in
-                        VStack(alignment: .leading, spacing: 8) {
-                            Text("\(record.design.title) · \(record.palette.label) · \(record.format.label)").font(.headline)
-                            Text(record.countries.compactMap { CountryRepository.country(id: $0)?.name }.joined(separator: ", "))
-                            if let expiration = record.expiration {
-                                Text("Expires \(expiration.formatted(date: .abbreviated, time: .shortened))").font(.footnote)
-                            }
-                            Button("Revoke link", role: .destructive) {
-                                Task { await refresh(revoking: record.id) }
-                            }.disabled(busy).accessibilityIdentifier("revokeLink")
-                        }.padding(.vertical, 6)
+                    if records.isEmpty {
+                        PaperNotice(symbol: "link", title: "No active links",
+                                    detail: "There are no Passport links to revoke. You can still share a Passport image.")
+                            .paperRows()
+                    } else {
+                        Text("Revoking stops new views. Copies and cached previews may remain.")
+                            .font(.subheadline).foregroundStyle(Palette.muted)
+                            .listRowBackground(Color.clear)
+                        ForEach(records) { record in linkSection(record) }
                     }
-                } else { ProgressView() }
-                Text("Revoking stops new views. Copies and cached previews may remain.").font(.footnote)
+                } else {
+                    ProgressView("Checking your Passport links…")
+                        .frame(maxWidth: .infinity).padding(.vertical, 12).paperRows()
+                }
             }
-            .navigationTitle("Passport links").navigationBarTitleDisplayMode(.inline)
-            .toolbar { Button("Done") { dismiss() }.disabled(busy) }
-            .interactiveDismissDisabled(busy)
+            .paperList()
+            .navigationTitle("Passport links")
+            .toolbar { Button("Done") { dismiss() }.disabled(busy && records != nil) }
+            .interactiveDismissDisabled(busy && records != nil)
+            .onChange(of: social.activeOwner) { dismiss() }
             .task { await refresh() }
         }
     }
 
+    private func linkSection(_ record: PassportLinkRecord) -> some View {
+        Section {
+            VStack(alignment: .leading, spacing: 8) {
+                Text(record.countries.compactMap { CountryRepository.country(id: $0)?.name }.joined(separator: ", "))
+                    .foregroundStyle(Palette.pine)
+                if let expiration = record.expiration {
+                    Text("Expires \(expiration.formatted(date: .abbreviated, time: .shortened))")
+                        .font(.footnote).foregroundStyle(Palette.muted)
+                }
+            }.padding(.vertical, 6)
+            Button("Revoke link", role: .destructive) {
+                Task { await refresh(revoking: record.id) }
+            }.disabled(busy).accessibilityIdentifier("revokeLink")
+        } header: {
+            PaperSectionTitle("\(record.design.title) · \(record.palette.label) · \(record.format.label)")
+        }
+        .paperRows()
+    }
+
     private func refresh(revoking id: UUID? = nil) async {
         guard !busy else { return }
-        guard let api = social.api, let owner = social.activeOwner else { failed = true; return }
+        guard let api = social.api, let owner = social.activeOwner else {
+            failure = "Connect to your account to check and revoke Passport links."
+            return
+        }
         busy = true
-        failed = false
+        failure = nil
         defer { busy = false }
         do {
             if let id { try await api.revokePassport(owner: owner, id: id) }
             let response = try await api.passportLinks(owner: owner)
             guard social.activeOwner == owner else { return }
             records = response
-        } catch { failed = true }
+            onRefresh?(!response.isEmpty)
+        } catch {
+            records = nil
+            failure = id == nil ? "Check your connection and try again."
+                : "We couldn’t confirm that the link is closed. Reconnect to check which links are still active."
+        }
     }
 }

@@ -32,7 +32,7 @@ struct GuestImportView: View {
                         }
                         .multilineTextAlignment(.leading).font(.subheadline)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(18).editorialCard()
+                        .editorialCard()
                         if let error {
                             Text(error).font(.callout).accessibilityIdentifier("guestImportError")
                         }
@@ -125,31 +125,37 @@ private struct GuestBackupView: View {
     var body: some View {
         List {
             if let original, social.activeOwner == owner, original.owner == owner {
-                Text("Read-only backup. Clearing this account’s data on this device or deleting the account removes it.")
-                    .font(.callout)
+                PaperNotice(symbol: "archivebox", title: "Read-only backup",
+                            detail: "Clearing this account’s data on this device or deleting the account removes this backup.")
+                    .paperRows()
                 if let profile = original.profile {
-                    Section("Earlier profile") {
+                    Section {
                         Text(profile.displayName)
                         if let id = profile.localAvatarID, let data = AvatarPhotoFiles.load(id, directory: nil),
                            let image = UIImage(data: data) {
-                            Image(uiImage: image).resizable().scaledToFit().accessibilityLabel("Earlier profile photo")
+                            Image(uiImage: image).resizable().scaledToFit().frame(maxHeight: 160)
+                                .clipShape(RoundedRectangle(cornerRadius: 16)).accessibilityLabel("Earlier profile photo")
                         }
-                    }
+                    } header: { PaperSectionTitle("Earlier profile") }
+                    .paperRows()
                 }
                 if !original.ranking.isEmpty {
-                    Section("Ranking") {
+                    Section {
                         ForEach(original.ranking.indices, id: \.self) { index in
                             Text("\(index + 1). \(country(original.ranking[index]))")
                         }
-                    }
+                    } header: { PaperSectionTitle("Ranking") }
+                    .paperRows()
                 }
                 if !original.visits.isEmpty {
-                    Section("Visits") {
+                    Section {
                         ForEach(original.visits) { visit in
                             DisclosureGroup(country(visit.countryId)) {
                                 Text(visit.travelDate)
                                 if let days = visit.durationDays { Text(days == 1 ? "1 day" : "\(days) days") }
-                                if let rating = visit.rating { Label("\(rating)", systemImage: "star.fill") }
+                                if let rating = visit.rating {
+                                    Label("\(rating)", systemImage: "star.fill").foregroundStyle(Palette.clay)
+                                }
                                 if let budget = visit.budget { Text(String(repeating: "$", count: budget)) }
                                 if !visit.styles.isEmpty { Text(visit.styles.joined(separator: " · ")) }
                                 if !visit.city.isEmpty { Text(visit.city) }
@@ -162,36 +168,53 @@ private struct GuestBackupView: View {
                                 }
                             }
                         }
-                    }
+                    } header: { PaperSectionTitle("Visits") }
+                    .paperRows()
                 }
-                Section("Countries") {
-                    ForEach(original.journal.entries.values.sorted { $0.countryId < $1.countryId }) { entry in
-                        VStack(alignment: .leading, spacing: 8) {
-                            Text(country(entry.countryId)).font(.headline)
-                            if entry.saved { Label("Saved", systemImage: "bookmark") }
-                            if let last = entry.lastExploredAt {
-                                Text("Explored \(Date(timeIntervalSince1970: last), style: .date)")
-                            }
-                            if !entry.note.isEmpty { Text(entry.note).textSelection(.enabled) }
-                        }
-                    }
+                if !original.journal.entries.isEmpty {
+                    countrySection(original)
                 }
                 if !original.quiz.isEmpty {
-                    Section("Quiz history") {
+                    Section {
                         ForEach(original.quiz.values.sorted { $0.day > $1.day }, id: \.day) { attempt in
                             Label("\(attempt.day) · \(country(attempt.choice))", systemImage: attempt.correct ? "checkmark" : "xmark")
                         }
-                    }
+                    } header: { PaperSectionTitle("Quiz history") }
+                    .paperRows()
                 }
             } else {
-                Text("Couldn’t open the original. Unlock this device and try again.")
+                Section {
+                    PaperNotice(symbol: "lock", title: "Couldn’t open the original",
+                                detail: "Unlock this device and try again.")
+                    Button("Try again", action: load)
+                }.paperRows()
             }
         }
+        .paperList()
+        .foregroundStyle(Palette.pine)
         .navigationTitle("Original journal")
-        .onAppear {
-            guard social.activeOwner == owner else { return }
-            original = try? social.guestImport.backup(for: owner)
-        }
+        .onAppear(perform: load)
+    }
+
+    private func countrySection(_ original: GuestImport.Backup) -> some View {
+        Section {
+            ForEach(original.journal.entries.values.sorted { $0.countryId < $1.countryId }) { entry in
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(country(entry.countryId)).font(.headline)
+                    if entry.saved { Label("Saved", systemImage: "bookmark") }
+                    if let last = entry.lastExploredAt {
+                        Text("Explored \(Date(timeIntervalSince1970: last), style: .date)")
+                    }
+                    if !entry.note.isEmpty { Text(entry.note).textSelection(.enabled) }
+                }
+            }
+        } header: { PaperSectionTitle("Countries") }
+        .paperRows()
+    }
+
+    private func load() {
+        guard social.activeOwner == owner else { return }
+        original = try? social.guestImport.backup(for: owner)
     }
 
     private func country(_ id: String) -> String { CountryRepository.country(id: id)?.name ?? id }

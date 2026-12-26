@@ -54,7 +54,9 @@ struct ReplayPlayer<Ending: View>: View {
 
     var body: some View {
         GeometryReader { geometry in
-            let layout = ReplayLayout(geometry.size)
+            let safe = geometry.safeAreaInsets
+            let layout = ReplayLayout(CGSize(width: geometry.size.width + safe.leading + safe.trailing,
+                                             height: geometry.size.height + safe.top + safe.bottom))
             ZStack(alignment: .topLeading) {
                 TimelineView(.animation(paused: clock.paused || scene == .background)) { timeline in
                     let time = clock.time(at: timeline.date)
@@ -76,14 +78,23 @@ struct ReplayPlayer<Ending: View>: View {
                     clock.seek(clock.story.jump(from: clock.time(), forward: direction == .increment))
                 }
                 if clock.ended {
-                    ending()
-                        .frame(width: layout.actions.width, height: layout.actions.height, alignment: .top)
-                        .offset(x: layout.actions.minX, y: layout.actions.minY)
+                    // The canvas is full bleed. Keep real controls clear of the
+                    // home indicator, even with a long sign-in error or in landscape.
+                    let actions = layout.actions.intersection(CGRect(origin: CGPoint(x: safe.leading, y: safe.top), size: geometry.size))
+                    if !actions.isEmpty {
+                        ScrollView {
+                            ending().fixedSize(horizontal: false, vertical: true)
+                        }
+                        .scrollBounceBehavior(.basedOnSize)
+                        .frame(width: actions.width, height: actions.height, alignment: .top)
+                        .offset(x: actions.minX, y: actions.minY)
                         .transition(.opacity)
+                    }
                 }
             }
+            .frame(width: layout.size.width, height: layout.size.height)
+            .offset(x: -safe.leading, y: -safe.top)
         }
-        .ignoresSafeArea()
         .animation(.easeOut(duration: 0.35), value: clock.ended)
         .sensoryFeedback(.impact(weight: .heavy), trigger: beat)
         .task(id: cueID) { await follow() }
@@ -206,6 +217,8 @@ struct ReplayGoldButton: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(.headline)
+            .multilineTextAlignment(.center)
+            .padding(.horizontal, 16).padding(.vertical, 8)
             .frame(maxWidth: .infinity, minHeight: 50)
             .foregroundStyle(Palette.forest)
             .background(Color(cgColor: ReplayPainter.gold), in: Capsule())
