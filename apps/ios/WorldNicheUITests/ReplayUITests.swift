@@ -82,9 +82,7 @@ final class ReplayUITests: XCTestCase {
         tap(app.buttons["replayClose"])
         let keep = app.switches["accountKeepTrips"].firstMatch
         XCTAssertTrue(keep.waitForExistence(timeout: 8))
-        XCTAssertEqual(keep.value as? String, "1")
-        tap(keep.switches.firstMatch.exists ? keep.switches.firstMatch : keep)
-        XCTAssertEqual(keep.value as? String, "0")
+        turnOff(keep)
         tap(app.buttons["accountReplay"])
         watch(app)
         XCTAssertEqual(app.staticTexts["replayKeep"].label, "Nothing from this replay will be added to your Journal.")
@@ -308,8 +306,9 @@ final class ReplayUITests: XCTestCase {
                 XCTAssertTrue(preview.label.contains(detail), preview.label)
             }
             let photos = reveal(app.switches["replaySharePhotos"].firstMatch, in: app)
-            tap(photos.switches.firstMatch.exists ? photos.switches.firstMatch : photos)
-            XCTAssertTrue(preview.label.contains("No photos"), preview.label)
+            turnOff(photos)
+            let updated = expectation(for: NSPredicate(format: "label CONTAINS 'No photos'"), evaluatedWith: preview)
+            wait(for: [updated], timeout: 6)
             XCTAssertFalse(preview.label.contains("with a photo"), preview.label)
         }
         tap(app.buttons["replayExport"])
@@ -430,6 +429,23 @@ final class ReplayUITests: XCTestCase {
         scroll.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.7))
             .press(forDuration: 0.05, thenDragTo: scroll.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.4)),
                    withVelocity: .slow, thenHoldForDuration: 0.1)
+    }
+
+    @MainActor private func turnOff(_ row: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {
+        XCTAssertEqual(row.value as? String, "1", file: file, line: line)
+        let control = row.switches.firstMatch
+        if control.exists {
+            // A brief tap can leave the hosted switch on. Move its thumb once.
+            XCTAssertTrue(control.wait(for: \.isHittable, toEqual: true, timeout: 12), file: file, line: line)
+            XCTAssertTrue(control.isEnabled, file: file, line: line)
+            let on = control.coordinate(withNormalizedOffset: CGVector(dx: 0.75, dy: 0.5))
+            let off = control.coordinate(withNormalizedOffset: CGVector(dx: 0.25, dy: 0.5))
+            on.press(forDuration: 0.35, thenDragTo: off, withVelocity: .slow, thenHoldForDuration: 0.2)
+        } else {
+            tap(row, file: file, line: line)
+        }
+        let changed = expectation(for: NSPredicate(format: "value == '0'"), evaluatedWith: row)
+        wait(for: [changed], timeout: 6)
     }
 
     @MainActor private func tap(_ element: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {
