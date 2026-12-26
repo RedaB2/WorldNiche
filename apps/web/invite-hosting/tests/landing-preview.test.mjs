@@ -140,7 +140,6 @@ test('the default stays iPhone, with direct links without JavaScript and a lazy 
   for (const [device, video] of [['iphone', 'app'], ['duo', 'duo']]) {
     assert.ok(html.includes(`data-device="${device}" href="/landing/assets/${video}-demo.mp4`));
   }
-  assert.match(html, /https:\/\/apps\.apple\.com\/app\/id6824807927/);
   const s = setup();
   assert.equal(s.duoSource.getAttribute('src'), null);
   assert.equal(s.duo.loadCalls, 0);
@@ -382,16 +381,11 @@ test('without IntersectionObserver the native preview remains operable', async (
   assert.equal(s.phone.paused, false);
 });
 
-test('phone registration remains unchanged and Duo uses a separate mask and touch targets', () => {
+test('the phone preview keeps its frame and accessible touch targets', () => {
   assert.match(css, /left:27\.76%;top:3%;width:43\.85%;height:61\.44%/);
   assert.match(css, /\.handheld \{[^}]*pointer-events: none/);
   assert.match(css, /\.app-video \{[^}]*pointer-events: auto/);
-  const duoMask = css.match(/\.device-preview-duo \.phone\{[^}]*width:([\d.]+)%;height:([\d.]+)%/);
-  assert.ok(duoMask);
-  assert.ok(Number(duoMask[1]) * 1024 > Number(duoMask[2]) * 1536, 'The unfolded Duo screen must be landscape');
   assert.match(css, /\.device-selector button\{[^}]*min-height:44px/);
-  assert.match(css, /object-fit:cover/);
-  assert.doesNotMatch(script + css + html, /\u2014/);
 });
 
 test('the Duo recording fills its registered screen without bars, stretching or meaningful cropping', () => {

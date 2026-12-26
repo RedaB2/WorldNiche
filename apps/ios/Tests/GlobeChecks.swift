@@ -13,7 +13,7 @@ struct GlobeChecks {
         let size = CGSize(width: 390, height: 355)
         let center = CGPoint(x: size.width / 2, y: size.height / 2)
         var viewport = GlobeViewport()
-        expect(viewport.zoomPercent == 100, "Starting composition is unchanged")
+        expect(viewport.offset == .zero && viewport.zoomPercent == 100, "Initial framing")
         viewport.zoom(by: 100, around: center, in: size)
         expect(viewport.zoomPercent == 400, "Magnification stops at four times the original view")
         viewport.zoom(by: 100, around: center, in: size)
@@ -51,7 +51,6 @@ struct GlobeChecks {
         viewport.zoom(by: 0.001, around: center, in: size)
         expect(viewport.offset.x.isFinite && viewport.offset.y.isFinite, "Zooming out from an offscreen center stays finite")
         viewport = GlobeViewport()
-        expect(viewport.offset == .zero && viewport.zoomPercent == 100, "Reset restores the original camera")
         viewport.move(by: CGPoint(x: 20, y: 20), in: .zero)
         viewport.zoom(by: 2, around: .zero, in: .zero)
         expect(viewport.offset == .zero && viewport.zoomPercent == 100, "A transient zero-sized layout is safe")
@@ -91,8 +90,14 @@ struct GlobeChecks {
         for frame in [initial, closeUp, shifted] {
             for latitude in [-85.0, -60, -32, 0, 32, 60, 85] {
                 let original = GlobeOrientation(latitude: latitude, longitude: 179)
-                for samples in [1, 15, 30, 60, 120, 240] {
-                    for origin in [center, CGPoint(x: 40, y: 60), CGPoint(x: 340, y: 290)] {
+                for origin in [center, CGPoint(x: 40, y: 60), CGPoint(x: 340, y: 290)] {
+                    let vertical = original.dragging(from: origin, to: CGPoint(x: origin.x, y: origin.y + 80), in: size, viewport: frame)
+                    expect(abs(vertical.longitude - original.longitude) < 0.0000001,
+                           "A vertical sweep never introduces a ninety-degree longitude turn")
+                    let end = CGPoint(x: origin.x + 140, y: origin.y)
+                    let single = original.dragging(from: origin, to: end, in: size, viewport: frame)
+                    expect(abs(single.latitude - original.latitude) < 0.0000001, "A single sweep preserves latitude")
+                    for samples in [15, 30, 60, 120, 240] {
                         var turn = original
                         var previous = origin
                         for step in 1...samples {
@@ -102,12 +107,8 @@ struct GlobeChecks {
                                    "A horizontal sweep must not pull toward either pole, including at the limb")
                             previous = point
                         }
-                        let single = original.dragging(from: origin, to: previous, in: size, viewport: frame)
                         expect(abs((turn.longitude - single.longitude).remainder(dividingBy: 2 * .pi)) < 0.0000001,
                                "The same horizontal travel gives the same turn at every event rate and touch location")
-                        let vertical = original.dragging(from: origin, to: CGPoint(x: origin.x, y: origin.y + 80), in: size, viewport: frame)
-                        expect(abs(vertical.longitude - original.longitude) < 0.0000001,
-                               "A vertical sweep never introduces a ninety-degree longitude turn")
                         let reverse = turn.dragging(from: previous, to: origin, in: size, viewport: frame)
                         expect(abs((reverse.longitude - original.longitude).remainder(dividingBy: 2 * .pi)) < 0.0000001,
                                "Reversing a horizontal drag returns to the same orientation")

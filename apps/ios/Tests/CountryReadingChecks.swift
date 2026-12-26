@@ -18,7 +18,7 @@ struct CountryReadingChecks {
             guard let intro = country.introduction else { preconditionFailure("Missing history for \(country.id)") }
             let sentences = intro.text.components(separatedBy: ". ").count
             precondition((1...2).contains(sentences) && intro.text.hasSuffix("."), "\(country.id) history length")
-            precondition(!intro.text.isEmpty && !intro.sourceName.isEmpty && intro.sourceURL.scheme == "https" &&
+            precondition(!intro.sourceName.isEmpty && intro.sourceURL.scheme == "https" &&
                          intro.sourceURL.host != nil && !intro.sourceURL.path.isEmpty && intro.sourceURL.path != "/")
             precondition((country.population2025 ?? 0) > 0 && country.populationLabel?.contains("2025 UN projection") == true)
             precondition(country.populationCaption?.hasSuffix("people · 2025") == true)

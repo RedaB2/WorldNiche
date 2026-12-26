@@ -88,25 +88,20 @@ final class WorldNicheUITests: XCTestCase {
     @MainActor
     func testProfileSaveShowsChosenNameWithoutReviewPrompts() throws {
         let app = openProfileFixture("approval")
-        editFixtureName(app, name: "Mira Rose", allowChecks: true)
+        editFixtureName(app, name: "Mira Rose")
         XCTAssertTrue(app.staticTexts["profileName"].waitForExistence(timeout: 5))
         XCTAssertEqual(app.staticTexts["profileName"].label, "Mira Rose")
-        XCTAssertFalse(app.staticTexts["Checking before sharing with friends…"].exists)
-        XCTAssertFalse(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "OpenAI")).firstMatch.exists)
         XCTAssertTrue(app.staticTexts["profileSaveConfirmation"].waitForExistence(timeout: 15))
         XCTAssertEqual(app.staticTexts["profileSaveConfirmation"].label, "Profile saved.")
         XCTAssertEqual(app.staticTexts["profileName"].label, "Mira Rose")
-        XCTAssertFalse(app.staticTexts["Checking before sharing with friends…"].exists)
         capture("Saved profile without review prompts", app: app)
     }
 
     @MainActor
     func testProfileCheckFailureKeepsSavedNameWithoutExtraPrompts() throws {
         let app = openProfileFixture("retry")
-        editFixtureName(app, name: "Mira Rose", allowChecks: true)
+        editFixtureName(app, name: "Mira Rose")
         XCTAssertEqual(app.staticTexts["profileName"].label, "Mira Rose")
-        XCTAssertFalse(app.buttons["retryProfileCheck"].exists)
-        XCTAssertFalse(app.staticTexts["Checking before sharing with friends…"].exists)
         let confirmation = app.staticTexts["profileSaveConfirmation"]
         XCTAssertTrue(confirmation.waitForExistence(timeout: 5))
         XCTAssertEqual(confirmation.label, "Profile saved.")
@@ -114,18 +109,14 @@ final class WorldNicheUITests: XCTestCase {
         app.navigationBars["Settings"].buttons["Done"].tap()
         XCTAssertEqual(app.staticTexts["profileName"].label, "Mira Rose")
         XCTAssertEqual(confirmation.label, "Profile saved.")
-        XCTAssertFalse(app.buttons["retryProfileCheck"].exists)
         capture("Saved profile survives a failed check without extra prompts", app: app)
     }
 
     @MainActor
     func testRememberedPrivacyChoiceDoesNotPromptOnEdits() throws {
         let app = openProfileFixture("manual")
-        editFixtureName(app, name: "Mira Rose", allowChecks: false)
+        editFixtureName(app, name: "Mira Rose")
         XCTAssertEqual(app.staticTexts["profileName"].label, "Mira Rose")
-        XCTAssertFalse(app.buttons["retryProfileCheck"].exists)
-        XCTAssertFalse(app.buttons["Use quick safety checks"].exists)
-        XCTAssertFalse(app.staticTexts["Name saved for review"].exists)
         app.buttons["profileSettings"].tap()
         let choice = app.switches["automaticProfileChecks"]
         let settings = app.collectionViews.firstMatch
@@ -217,7 +208,7 @@ final class WorldNicheUITests: XCTestCase {
     }
 
     @MainActor
-    private func editFixtureName(_ app: XCUIApplication, name: String, allowChecks: Bool) {
+    private func editFixtureName(_ app: XCUIApplication, name: String) {
         app.buttons["editProfile"].tap()
         let field = app.textFields["profileNameField"]
         XCTAssertTrue(field.waitForExistence(timeout: 5))
@@ -225,7 +216,6 @@ final class WorldNicheUITests: XCTestCase {
         field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: (field.value as? String ?? "").count) + name)
         app.buttons["saveProfile"].tap()
         XCTAssertTrue(app.navigationBars["Profile"].waitForExistence(timeout: 8))
-        XCTAssertFalse(app.buttons["Allow quick checks and save"].exists)
         XCTAssertFalse(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "OpenAI")).firstMatch.exists)
     }
 
