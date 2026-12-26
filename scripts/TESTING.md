@@ -8,7 +8,7 @@ This review covers the 30 days ending December 26, 2026 at 03:35 UTC. A fix refe
 
 | Test | Failure | Evidence |
 | --- | --- | --- |
-| DailyQuizUITests.testFirstLaunchQuizReminderPermission | The launch reminder could disappear before a choice. | PRs [#27](https://github.com/RedaB2/WorldNiche/pull/27), [#28](https://github.com/RedaB2/WorldNiche/pull/28), [3ec15e1](https://github.com/RedaB2/WorldNiche/commit/3ec15e1df2fc9e663b55dae0b68d14012895d881), [afbbdbc](https://github.com/RedaB2/WorldNiche/commit/afbbdbcbcc79894993b87ecc2c5b30c599110f2d) |
+| QuizReminderUITests.testFirstLaunchQuizReminderPermission (formerly in DailyQuizUITests) | The launch reminder could disappear before a choice. | PRs [#27](https://github.com/RedaB2/WorldNiche/pull/27), [#28](https://github.com/RedaB2/WorldNiche/pull/28), [3ec15e1](https://github.com/RedaB2/WorldNiche/commit/3ec15e1df2fc9e663b55dae0b68d14012895d881), [afbbdbc](https://github.com/RedaB2/WorldNiche/commit/afbbdbcbcc79894993b87ecc2c5b30c599110f2d) |
 | AccountGateUITests.testSyntheticDeletionRequiresConfirmationThenLocks | Settings outlived the deleted session. | PR [#31](https://github.com/RedaB2/WorldNiche/pull/31), [ca27fb4](https://github.com/RedaB2/WorldNiche/commit/ca27fb4498c97837b076b999e3535cbc5a7d5431) |
 | travel_visits.sql and travel_reviews.sql | A ranking query used an ambiguous column. | Dec 11, [67c93f1](https://github.com/RedaB2/WorldNiche/commit/67c93f19989f97b24a3ceb2c8f4ebf6eca16b7a0) |
 | PhotoChecks, camera details stripped | A sanitized photo retained camera metadata. | Dec 11, [5133dce](https://github.com/RedaB2/WorldNiche/commit/5133dce2fe2601a3e6397a35704666c067ef4331) |
