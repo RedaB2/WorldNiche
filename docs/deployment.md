@@ -99,6 +99,8 @@ For wider regression testing, run [Checks](https://github.com/RedaB2/WorldNiche/
 
 The `xcode-27` runner uses Xcode 27.2. The build job gets 20 minutes and compiles once. Only full runs upload the unsigned test products. Up to five Macs download the same build and run `test-without-building` with its `.xctestrun` file. Each job has 120 minutes and uses disposable iPhone 17 Pro Max simulators with iOS 27.2 build 24B8117. The permission test runs Allow and Deny on separate fresh phones in the same job.
 
+After each disposable phone boots, the runner unloads `com.apple.PosterBoard` inside that simulator. Generating lock screen wallpaper previews coincided with [delayed app exit notifications](https://github.com/RedaB2/WorldNiche/actions/runs/51913236390/job/160505011899) that timed out in XCTest. If the simulator cannot unload the service, the runner warns and runs the same tests. Check `posterboard.log` in the simulator results when updating the iOS runtime.
+
 [UI scheduling](../scripts/ci_shards.py) reserves one Mac for the first-launch permission test. Each response gets its own XCTest session and a fresh simulator. Before launching the app, the test waits up to 12 minutes for the runner’s notification settings to respond. The other jobs can run throughout that wait.
 
 The remaining four Macs split the other tests, assigning the longest tests first to the least busy job. The [timing estimates](../scripts/ci_ui_seconds.json) are rounded seconds from [the 109-test run](https://github.com/RedaB2/WorldNiche/actions/runs/51699056686). Refresh them from successful Allow logs when the groups become uneven. New tests use the median. The inventory selects tests independently of timings.

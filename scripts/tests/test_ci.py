@@ -371,15 +371,26 @@ class SimulatorVerdictTests(unittest.TestCase):
             self.assertEqual(SIMULATOR.run_tests(), 0)
             self.assertTrue((Path(directory) / "allow/attempt-1/summary.json").exists())
         actions = [command[2] if command[0] == "xcrun" else command[1] for command in commands]
-        self.assertEqual(actions, ["create", "boot", "bootstatus", "test-without-building", "get", "shutdown", "delete"])
+        self.assertEqual(actions, ["create", "boot", "bootstatus", "spawn", "test-without-building", "get", "shutdown", "delete"])
         self.assertIn(SIMULATOR.RUNTIME, commands[0])
         self.assertIn("-b", commands[2])
-        self.assertIn("platform=iOS Simulator,id=fixture-device", commands[3])
-        self.assertEqual(commands[3][2:4], ["-xctestrun", "app.xctestrun"])
-        self.assertNotIn("-project", commands[3])
-        self.assertEqual([arg for arg in commands[3] if arg.startswith("-only-testing:")],
+        self.assertEqual(commands[3], ["xcrun", "simctl", "spawn", "fixture-device", "launchctl", "bootout",
+                                      "user/501/com.apple.PosterBoard"])
+        invocation = commands[4]
+        self.assertIn("platform=iOS Simulator,id=fixture-device", invocation)
+        self.assertEqual(invocation[2:4], ["-xctestrun", "app.xctestrun"])
+        self.assertNotIn("-project", invocation)
+        self.assertEqual([arg for arg in invocation if arg.startswith("-only-testing:")],
                          [f"-only-testing:WorldNicheUITests/{test}" for test in self.ui])
         self.assertTrue(all(command[-1] == "fixture-device" for command in commands[-2:]))
+
+    def test_wallpaper_service_is_optional(self):
+        for error in [RuntimeError("Service not loaded"), subprocess.TimeoutExpired("launchctl", 30)]:
+            with self.subTest(error=error), patch.object(SIMULATOR, "capture", side_effect=error), \
+                    patch.object(SIMULATOR, "report") as report:
+                SIMULATOR.stop_wallpaper_previews("fixture-device", Path("attempt-1"))
+                report.assert_called_once()
+                self.assertEqual(report.call_args.args[1], "warning")
 
     def test_boot_timeout_never_starts_tests_and_still_cleans_up(self):
         commands = []
