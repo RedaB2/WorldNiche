@@ -13,7 +13,9 @@ final class PhotoImportUITests: XCTestCase {
         if large { app.launchArguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXL"] }
         app.launch()
         let passport = app.buttons["Passport"].firstMatch
-        XCTAssertTrue(passport.wait(for: \.isHittable, toEqual: true, timeout: 16))
+        // Let tap resolve the hit point outside the wait. On a busy simulator
+        // the waiter can interrupt the frame lookup even after finding the tab.
+        XCTAssertTrue(passport.waitForExistence(timeout: 16))
         if ProcessInfo.processInfo.environment["WORLDNICHE_UI_TEST_DISPLAY_ID"] == "3" {
             XCTAssertGreaterThan(min(app.frame.width, app.frame.height), 600)
         }

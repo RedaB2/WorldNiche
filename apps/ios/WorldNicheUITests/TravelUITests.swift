@@ -27,9 +27,10 @@ final class TravelUITests: XCTestCase {
     @MainActor private func logTokyo(_ app: XCUIApplication, year: Bool = false) {
         tap(app.buttons["passportLogVisit"])
         tap(app.buttons["pickVisitCountry"])
-        let search = app.searchFields.firstMatch
-        tap(search)
-        search.typeText("Tokyo")
+        // The picker focuses search on presentation. Typing into the focused field
+        // avoids re-querying the whole country list while the keyboard appears.
+        XCTAssertTrue(app.searchFields.firstMatch.waitForExistence(timeout: 6))
+        app.typeText("Tokyo")
         tap(app.buttons["countryRow_JP"])
         if year {
             tap(app.buttons["visitPrecision"])

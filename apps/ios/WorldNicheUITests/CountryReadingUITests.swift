@@ -1,10 +1,7 @@
 import XCTest
 
 final class CountryReadingUITests: XCTestCase {
-    override func setUpWithError() throws {
-        continueAfterFailure = false
-        SimulatorNotificationService.prepareIfNeeded()
-    }
+    override func setUpWithError() throws { continueAfterFailure = false }
 
     @MainActor
     func testOverviewHistoricalSourceAndChartAcrossCountries() {
