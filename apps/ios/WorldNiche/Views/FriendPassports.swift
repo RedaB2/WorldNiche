@@ -90,48 +90,10 @@ private struct VisiblePassports: ViewModifier {
     }
 }
 
-struct FriendRow: View {
-    let friend: ExplorerFriend
-    let passport: FriendPassport?
-
-    var body: some View {
-        HStack(spacing: 9) {
-            ProfilePhotoAvatar(symbol: friend.avatar, displayName: friend.displayName, path: friend.avatarPath, size: 50)
-            VStack(alignment: .leading, spacing: 5) {
-                Text(ProfileIdentity.displayName(for: friend.displayName)).font(.headline)
-                if let summary = passport?.theirs {
-                    PassportCounts(summary: summary, compact: true)
-                } else if let passport, !passport.received.isEmpty {
-                    Text(passport.received.totals)
-                        .font(.subheadline).foregroundStyle(Palette.muted)
-                }
-            }
-            .layoutPriority(1)
-            Spacer(minLength: 0)
-            if let passport {
-                let countries = passport.theirs?.places ?? passport.received.countries
-                ViewThatFits(in: .horizontal) {
-                    flags(countries, diameter: 32)
-                    flags(countries, diameter: 25)
-                    Color.clear.frame(width: 0, height: 0)
-                }
-                .accessibilityHidden(true)
-            }
-            Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(Palette.muted)
-        }
-        .foregroundStyle(Palette.pine)
-        .frame(minHeight: 80)
-        .contentShape(Rectangle())
-    }
-
-    private func flags(_ countries: [Country], diameter: CGFloat) -> some View {
-        HStack(spacing: -8) {
-            ForEach(countries.prefix(3)) { country in
-                Text(country.flag).font(.system(size: diameter * 0.6))
-                    .frame(width: diameter, height: diameter).background(Palette.card, in: Circle())
-                    .overlay(Circle().stroke(Palette.line, lineWidth: 0.7))
-            }
-        }.fixedSize()
+extension FriendPassport {
+    var pocketTotals: String? {
+        if let theirs { return "\(theirs.countries.count) visited · \(theirs.exploredCount) explored" }
+        return received.isEmpty ? nil : received.totals
     }
 }
 
@@ -144,15 +106,14 @@ private extension ConnectedPassport {
 
 private struct PassportCounts: View {
     let summary: ConnectedPassport
-    var compact = false
 
     var body: some View {
         ViewThatFits(in: .horizontal) {
-            HStack(spacing: compact ? 10 : 22) { counts }.fixedSize()
+            HStack(spacing: 22) { counts }.fixedSize()
             VStack(alignment: .leading, spacing: 5) { counts }
         }
-        .font(compact ? .footnote : .subheadline)
-        .foregroundStyle(compact ? Palette.muted : .white)
+        .font(.subheadline)
+        .foregroundStyle(.white)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(summary.countries.count) visited, \(summary.exploredCount) explored")
     }
@@ -164,7 +125,7 @@ private struct PassportCounts: View {
 
     private func count(_ text: String, symbol: String) -> some View {
         HStack(spacing: 5) {
-            Image(systemName: symbol).foregroundStyle(compact ? Palette.muted : PassportMap.gold)
+            Image(systemName: symbol).foregroundStyle(PassportMap.gold)
             Text(text).monospacedDigit()
         }
     }

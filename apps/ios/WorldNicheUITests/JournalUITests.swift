@@ -41,7 +41,9 @@ final class JournalUITests: XCTestCase {
         let tab = app.tabBars.buttons["Profile"]
         (tab.exists ? tab : app.buttons["Profile"].firstMatch).tap()
         XCTAssertTrue(app.staticTexts["Mira"].waitForExistence(timeout: 8))
-        XCTAssertTrue(app.staticTexts["Jun"].waitForExistence(timeout: 8))
+        let cover = app.buttons["friend-33333333-3333-4333-8333-333333333333"]
+        XCTAssertTrue(cover.waitForExistence(timeout: 8))
+        XCTAssertTrue(cover.label.contains("Jun"))
         XCTAssertTrue(app.staticTexts["20"].exists)
         XCTAssertTrue(app.staticTexts["10"].exists)
         capture("Marketing profile with illustrated photo", app)

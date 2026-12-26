@@ -496,8 +496,8 @@ final class SocialStore {
         guard let owner = activeOwner else { return }
         if !friendsLoaded {
             let current = generation
-            // Only the live list grants access. Restore the first screen before publishing its rows.
-            let cached = await photoCache.load(updated.prefix(12).compactMap(\.avatarPath), for: owner)
+            // Only the live list grants access. The widest Pocket Passports strip shows up to 13 portraits.
+            let cached = await photoCache.load(updated.prefix(13).compactMap(\.avatarPath), for: owner)
             guard current == generation, activeOwner == owner, !Task.isCancelled else { return }
             visiblePhotos.merge(cached) { loaded, _ in loaded }
         }

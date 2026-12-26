@@ -278,7 +278,7 @@ final class ProfileSetupUITests: XCTestCase {
     func testOwnerAndFriendPhotosSurviveRelaunchWithoutDownloads() {
         let first = openShelf("photo-cache")
         waitForRedPortrait(in: first)
-        let jun = first.revealJun()
+        let jun = first.revealJunPassport()
         let loaded = NSPredicate { _, _ in
             MainActor.assumeIsolated { jun.hasFriendPhoto(.blue) }
         }
@@ -291,7 +291,7 @@ final class ProfileSetupUITests: XCTestCase {
         let portrait = relaunched.buttons["editProfilePortrait"]
         XCTAssertTrue(portrait.waitForExistence(timeout: 6))
         XCTAssertTrue(hasRedPhoto(portrait), "The owner's photo should be present when Profile opens")
-        XCTAssertTrue(relaunched.revealJun().hasFriendPhoto(.blue), "Jun's row should show his cached photo")
+        XCTAssertTrue(relaunched.revealJunPassport().hasFriendPhoto(.blue), "Jun's Passport cover should show his cached photo")
         capture("Profile photos after relaunch without downloads", relaunched)
     }
 

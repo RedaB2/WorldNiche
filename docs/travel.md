@@ -119,7 +119,9 @@ Pull Profile down to open the portrait. It fills the top of the page and your tw
 
 Your connected friends see your chosen stamps only for countries already in your shared Passport. Unfilled slots use country-code order so they reveal neither dates nor private rankings. A single country appears once. Older services store an edit on the device only.
 
-Open a friend’s Passport and choose **Both visited** for the countries on both connected Passports. Your own Passport is in the Passport tab. **Visited** counts countries with synced trips. **Explored** counts countries you read about in the app. Individual readings, visit dates, repeat trips, photos, ratings, notes and bookmarks stay private. Deleting the final synced visit to a country removes its stamp. Pull down to refresh. Removing or blocking the friend ends access immediately on the server. Replaying a used invitation cannot reconnect you.
+Under **Profile → Friends**, swipe the Passport covers, use the arrows or tap a portrait to bring a friend to the front. Tap the front cover to open their Passport. With one friend, tap the single cover.
+
+Choose **Both visited** for the countries on both connected Passports. Your own Passport is in the Passport tab. **Visited** counts countries with synced trips. **Explored** counts countries you read about in the app. Individual readings, visit dates, repeat trips, photos, ratings, notes and bookmarks stay private. Deleting the final synced visit to a country removes its stamp. Pull down to refresh. Removing or blocking the friend ends access immediately on the server. Replaying a used invitation cannot reconnect you.
 
 Existing friendships, older links and older clients keep individual grants. To manage those, choose a person under **Profile → Friends** and tap **Share a visit**. Each stamp starts with only the country of a synced visit. Preview an optional year, month with year or selected highlights before sharing. Expand **Manage shared visits** to inspect or stop sharing a stamp. The map and counts include only stamps shared with that friend. Return visits count separately. Visits without a shared year appear below dated trips.
 

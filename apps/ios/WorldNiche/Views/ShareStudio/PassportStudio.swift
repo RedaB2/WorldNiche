@@ -267,7 +267,7 @@ private struct PrintCarousel: View {
 
 /// Decline vertical movement before recognition so the surrounding scroll view
 /// can take a swipe that starts anywhere on a print at large text sizes.
-private struct CarouselPan: UIGestureRecognizerRepresentable {
+struct CarouselPan: UIGestureRecognizerRepresentable {
     let update: (CGFloat, CGFloat?) -> Void
 
     final class Coordinator: NSObject, UIGestureRecognizerDelegate {
