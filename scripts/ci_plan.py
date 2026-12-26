@@ -229,9 +229,16 @@ def run_swift(*, local=False):
     if not requested or requested != sorted(set(requested)) or not set(requested) <= scripts.keys():
         raise ValueError("Invalid Swift suite selection")
 
+    # Never forward an inherited fixture override to a CI compiler.
+    environment = os.environ.copy()
+    environment.pop("WORLDNICHE_LOCAL_FIXTURES", None)
+    if local and not environment.get("CI"):
+        print("Using synthetic Mac fixtures that remain available while locked", flush=True)
+        environment["WORLDNICHE_LOCAL_FIXTURES"] = "1"
+
     def run(name):
         print(f"Running Swift suite {name}", flush=True)
-        subprocess.run(["bash", str(scripts[name])], cwd=ROOT, check=True)
+        subprocess.run(["bash", str(scripts[name])], cwd=ROOT, check=True, env=environment)
 
     # The hosted Mac has three cores. Start the longest compiles first so
     # short suites can fill the gaps. Each script owns a temporary directory.

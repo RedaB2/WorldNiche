@@ -86,6 +86,7 @@ class PlanTests(unittest.TestCase):
     def test_local_swift_runs_every_reviewed_suite_once(self):
         with patch("scripts.ci_plan.subprocess.run") as run, patch.dict(os.environ, {}, clear=True):
             run_swift(local=True)
+        self.assertEqual(run.call_args.kwargs["env"]["WORLDNICHE_LOCAL_FIXTURES"], "1")
         self.assertCountEqual([call.args[0][1] for call in run.call_args_list],
                               [str(script) for script in self.suites.values()])
 
@@ -105,7 +106,8 @@ class PlanTests(unittest.TestCase):
         started = threading.Barrier(3, timeout=5)
         first = {"replay", "social", "trip_photos"}
 
-        def compile_suite(command, cwd, check):
+        def compile_suite(command, cwd, check, env):
+            self.assertNotIn("WORLDNICHE_LOCAL_FIXTURES", env)
             self.assertEqual(cwd, ROOT)
             self.assertTrue(check)
             if Path(command[1]).stem[5:] in first:
@@ -113,7 +115,8 @@ class PlanTests(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as tmp, patch("scripts.ci_plan.subprocess.run", side_effect=compile_suite) as run:
             output = Path(tmp) / "output"
-            with patch.dict(os.environ, CI_SWIFT=json.dumps(names), GITHUB_OUTPUT=str(output)):
+            with patch.dict(os.environ, CI_SWIFT=json.dumps(names), GITHUB_OUTPUT=str(output),
+                            WORLDNICHE_LOCAL_FIXTURES="1"):
                 run_swift()
             scripts = [call.args[0][1] for call in run.call_args_list]
             self.assertCountEqual(scripts[:3], [str(self.suites[name]) for name in first])

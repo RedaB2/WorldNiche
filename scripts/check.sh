@@ -22,14 +22,7 @@ case "${1:-all}" in
     npm --prefix backend run test:invites
     npm --prefix backend run test:database
     ;;
-  swift)
-    # Only local, synthetic fixtures need to remain readable while this Mac locks.
-    if [[ -z "${CI:-}" ]]; then
-      echo "Using lock-independent storage for synthetic Mac fixtures"
-      export WORLDNICHE_LOCAL_FIXTURES=1
-    fi
-    python3 -m scripts.ci_plan --local
-    ;;
+  swift) python3 -m scripts.ci_plan --local ;;
   assets) python3 scripts/check_assets.py ;;
   all)
     for suite in private analytics assets web backend swift; do bash scripts/check.sh "$suite"; done
