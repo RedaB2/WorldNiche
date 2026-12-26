@@ -104,6 +104,10 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
+          sparse-checkout: |
+            apps/ios
+            scripts
+            tools/analytics
       - name: Run selected Swift logic suites
         id: logic
         env:
@@ -126,6 +130,9 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
+          sparse-checkout: |
+            apps/ios
+            scripts
       - name: Verify pinned Xcode and simulator environment
         if: fromJSON(needs.secrets.outputs.plan).ui[0] != null
         run: python3 scripts/ci_simulator.py --check-environment
@@ -138,8 +145,7 @@ jobs:
           settings=(CODE_SIGNING_ALLOWED=NO)
           # Full UI runs retain Xcode's default simulator architectures.
           if [[ "$RUN_UI" == false ]]; then
-            # A clean compile can type-check each module once. Keep Debug assertions enabled.
-            settings+=(ARCHS="$(uname -m)" COMPILER_INDEX_STORE_ENABLE=NO SWIFT_COMPILATION_MODE=wholemodule)
+            settings+=(ARCHS="$(uname -m)" COMPILER_INDEX_STORE_ENABLE=NO)
           fi
           mkdir -p outputs/ci
           xcodebuild build-for-testing \
