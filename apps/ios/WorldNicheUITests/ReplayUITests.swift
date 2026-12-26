@@ -435,12 +435,13 @@ final class ReplayUITests: XCTestCase {
         XCTAssertEqual(row.value as? String, "1", file: file, line: line)
         let control = row.switches.firstMatch
         if control.exists {
-            // A brief tap can leave the hosted switch on. Move its thumb once.
             XCTAssertTrue(control.wait(for: \.isHittable, toEqual: true, timeout: 12), file: file, line: line)
             XCTAssertTrue(control.isEnabled, file: file, line: line)
             let on = control.coordinate(withNormalizedOffset: CGVector(dx: 0.75, dy: 0.5))
             let off = control.coordinate(withNormalizedOffset: CGVector(dx: 0.25, dy: 0.5))
-            on.press(forDuration: 0.35, thenDragTo: off, withVelocity: .slow, thenHoldForDuration: 0.2)
+            // XCTest's .slow drag covered the switch in 126 ms, shorter than the
+            // gaps between touch events in CI. Spread the movement over a second.
+            on.press(forDuration: 0.8, thenDragTo: off, withVelocity: .init(rawValue: 30), thenHoldForDuration: 0.5)
         } else {
             tap(row, file: file, line: line)
         }
