@@ -3,18 +3,20 @@ import json
 import unittest
 
 from scripts.ci_gate import validate
+from scripts.ci_shards import ui_shards
 
 
 def results(swift=(), build=False, ui=(), deny=(), diagnostic=False):
     plan = dict(swift=swift, build=build, ui=ui, deny=deny, diagnostic=diagnostic)
     native = {"built": "true"} if build else {}
-    if ui:
-        native["verified"] = json.dumps({"ui": ui, "deny": deny})
+    evidence = {f"shard_{part['number']}": json.dumps({"ui": part["ui"], "deny": part["deny"]})
+                for part in ui_shards(plan)}
     return {
         "secrets": {"result": "success", "outputs": {"plan": json.dumps(plan)}},
         "web": {"result": "success"}, "backend": {"result": "success"},
         "swift": {"result": "success" if swift else "skipped",
                   "outputs": {"verified": json.dumps(swift)} if swift else {}},
+        "ui": {"result": "success" if ui else "skipped", "outputs": evidence},
         "native": {"result": "success" if build else "skipped", "outputs": native},
     }
 
@@ -44,7 +46,7 @@ class GateTests(unittest.TestCase):
             del needs[job]
             with self.assertRaises(ValueError):
                 validate(needs, "false")
-        for job in ["swift", "native"]:
+        for job in ["swift", "native", "ui"]:
             needs = results()
             needs[job]["result"] = "success"
             with self.assertRaises(ValueError):
@@ -54,15 +56,29 @@ class GateTests(unittest.TestCase):
         for job, key, value in [
             ("secrets", "plan", ""), ("secrets", "plan", "{}"),
             ("swift", "verified", '["social","social"]'),
-            ("native", "built", ""), ("native", "verified", ""),
-            ("native", "verified", json.dumps({"ui": [SAVE, PERMISSION]})),
-            ("native", "verified", json.dumps({"ui": [SAVE, PERMISSION], "deny": []})),
-            ("native", "verified", json.dumps({"ui": [SAVE, SAVE], "deny": [PERMISSION]})),
-            ("native", "verified", json.dumps({"ui": [SAVE, "Other/testCase"], "deny": [PERMISSION]})),
+            ("native", "built", ""), ("ui", "shard_1", ""),
+            ("ui", "shard_1", json.dumps({"ui": [SAVE, PERMISSION]})),
+            ("ui", "shard_1", json.dumps({"ui": [SAVE, PERMISSION], "deny": []})),
+            ("ui", "shard_1", json.dumps({"ui": [SAVE, SAVE], "deny": [PERMISSION]})),
+            ("ui", "shard_1", json.dumps({"ui": [SAVE, "Other/testCase"], "deny": [PERMISSION]})),
         ]:
             with self.subTest(job=job, key=key, value=value), self.assertRaises(ValueError):
                 needs = full()
                 needs[job]["outputs"][key] = value
+                validate(needs, "false")
+
+    def test_matrix_evidence_requires_exact_shards_and_deny(self):
+        good = full()["ui"]["outputs"]
+        for bad in [
+            {"shard_1": good["shard_1"]},
+            {**good, "shard_3": good["shard_1"]},
+            {**good, "shard_2": good["shard_1"]},
+            {"shard_1": good["shard_2"], "shard_2": good["shard_1"]},
+            {**good, "shard_1": json.dumps({"ui": [PERMISSION], "deny": []})},
+        ]:
+            needs = full()
+            needs["ui"]["outputs"] = bad
+            with self.subTest(evidence=bad), self.assertRaises(ValueError):
                 validate(needs, "false")
 
     def test_invalid_plan_or_unsupported_evidence(self):
@@ -71,7 +87,7 @@ class GateTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 validate(needs, "false")
         needs = results(build=True)
-        needs["native"]["outputs"]["verified"] = full()["native"]["outputs"]["verified"]
+        needs["ui"]["outputs"] = full()["ui"]["outputs"]
         with self.assertRaises(ValueError):
             validate(needs, "false")
 

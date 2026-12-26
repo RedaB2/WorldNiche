@@ -23,6 +23,7 @@ jobs:
     outputs:
       plan: ${{ steps.changes.outputs.plan }}
       metadata: ${{ steps.changes.outputs.metadata }}
+      matrix: ${{ steps.changes.outputs.matrix }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -99,24 +100,19 @@ jobs:
         run: python3 -m scripts.ci_plan
 
   native:
-    name: ${{ fromJSON(needs.secrets.outputs.plan).ui[0] != null && 'iOS build and UI tests' || 'iOS build' }}
+    name: iOS build
     needs: secrets
     if: fromJSON(needs.secrets.outputs.plan).build
     outputs:
       built: ${{ steps.compile.outputs.built }}
-      verified: ${{ steps.simulator.outputs.verified }}
     runs-on: xcode-27
-    # Only full UI runs need time for two simulator boots, Deny and result upload.
-    timeout-minutes: ${{ fromJSON(needs.secrets.outputs.plan).ui[0] != null && 210 || 20 }}
+    timeout-minutes: 20
     env:
       DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
-      - name: Verify pinned Xcode and simulator environment
-        if: fromJSON(needs.secrets.outputs.plan).ui[0] != null
-        run: python3 scripts/ci_simulator.py --check-environment
       - name: Compile application and UI tests
         id: compile
         shell: bash
@@ -128,29 +124,79 @@ jobs:
             -derivedDataPath outputs/ci/DerivedData \
             CODE_SIGNING_ALLOWED=NO 2>&1 | tee outputs/ci/build.log
           echo 'built=true' >> "$GITHUB_OUTPUT"
-      - name: Exercise selected UI scenarios on disposable phones
-        id: simulator
+      - name: Package unsigned UI test products with executable permissions
         if: fromJSON(needs.secrets.outputs.plan).ui[0] != null
-        env:
-          CI_UI: ${{ toJSON(fromJSON(needs.secrets.outputs.plan).ui) }}
-          CI_DENY: ${{ toJSON(fromJSON(needs.secrets.outputs.plan).deny) }}
-        run: python3 scripts/ci_simulator.py
-      - name: Preserve build log and simulator results
+        run: tar -cf outputs/ci/products.tar -C outputs/ci/DerivedData/Build Products
+      - name: Share this run's build with the UI jobs
+        if: fromJSON(needs.secrets.outputs.plan).ui[0] != null
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: ui-products
+          path: outputs/ci/products.tar
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 7
+      - name: Preserve build log
         if: failure() || fromJSON(needs.secrets.outputs.plan).ui[0] != null
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
-          name: simulator-results
-          path: |
-            outputs/ci/build.log
-            outputs/ci/simulator/
+          name: simulator-build
+          path: outputs/ci/build.log
+          overwrite: true
+          retention-days: 7
+
+  ui:
+    name: iOS UI tests (shard ${{ matrix.number }})
+    needs: [secrets, native]
+    if: fromJSON(needs.secrets.outputs.plan).ui[0] != null
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.secrets.outputs.matrix) }}
+    # Each job sets just its own key, independent of completion order.
+    outputs:
+      shard_1: ${{ matrix.number == 1 && steps.simulator.outputs.verified || '' }}
+      shard_2: ${{ matrix.number == 2 && steps.simulator.outputs.verified || '' }}
+      shard_3: ${{ matrix.number == 3 && steps.simulator.outputs.verified || '' }}
+      shard_4: ${{ matrix.number == 4 && steps.simulator.outputs.verified || '' }}
+      shard_5: ${{ matrix.number == 5 && steps.simulator.outputs.verified || '' }}
+    runs-on: xcode-27
+    timeout-minutes: 120
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts
+      - name: Verify pinned Xcode and simulator environment
+        run: python3 scripts/ci_simulator.py --check-environment
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ui-products
+          path: outputs/ci
+      - name: Restore the shared build
+        run: tar -xf outputs/ci/products.tar -C outputs/ci
+      - name: Exercise selected UI scenarios on disposable phones
+        id: simulator
+        env:
+          CI_UI: ${{ toJSON(matrix.ui) }}
+          CI_DENY: ${{ toJSON(matrix.deny) }}
+        run: python3 scripts/ci_simulator.py
+      - name: Preserve simulator results
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: simulator-results-${{ matrix.number }}
+          path: outputs/ci/simulator/
           if-no-files-found: ignore
+          overwrite: true
           retention-days: 7
 
   gate:
     # A successful draft diagnostic must never publish the required context, even on the same SHA.
     name: ${{ github.event_name == 'workflow_dispatch' && 'Full UI checks' || needs.secrets.outputs.metadata == 'true' && 'PR details' || github.event.pull_request.draft == true && 'Draft feedback' || 'Required checks' }}
     if: always()
-    needs: [secrets, web, backend, swift, native]
+    needs: [secrets, web, backend, swift, native, ui]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -162,4 +208,4 @@ jobs:
         env:
           CI_DRAFT: ${{ github.event.pull_request.draft == true }}
           CI_NEEDS: ${{ toJSON(needs) }}
-        run: python3 scripts/ci_gate.py
+        run: python3 -m scripts.ci_gate

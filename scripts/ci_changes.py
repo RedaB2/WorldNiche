@@ -8,6 +8,7 @@ import subprocess
 
 from scripts.ci_inventory import inventory
 from scripts.ci_plan import APP, ROOT, all_native, plan, swift_suites
+from scripts.ci_shards import ui_shards
 
 
 def git(root, *args):
@@ -141,8 +142,12 @@ if __name__ == "__main__":
     event = os.environ["GITHUB_EVENT_NAME"]
     payload = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text())
     result, message = route(event, payload)
+    shards = ui_shards(result)
+    for shard in shards:
+        message += f"\n- UI shard {shard['number']}: {len(shard['ui'])} tests, {len(shard['deny'])} fresh Deny runs."
     print(message)
     with open(os.environ["GITHUB_OUTPUT"], "a") as output:
+        print("matrix=" + json.dumps({"include": shards}, separators=(",", ":")), file=output)
         print("plan=" + json.dumps(result, separators=(",", ":")), file=output)
         print(f"metadata={str(metadata_only(event, payload)).lower()}", file=output)
     with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as summary:
