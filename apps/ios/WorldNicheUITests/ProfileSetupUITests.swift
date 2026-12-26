@@ -276,33 +276,28 @@ final class ProfileSetupUITests: XCTestCase {
 
     @MainActor
     func testProfilePhotoStaysWhenReturningToTheTab() {
-        // Every photo request takes eight seconds, so only a kept photo can appear sooner.
-        let app = openShelf("passports-shelf", extraArguments: ["-worldniche-photo-delay", "8"])
+        let app = openShelf("passports-shelf", extraArguments: ["-worldniche-owner-photo-once"])
         let portrait = app.buttons["editProfilePortrait"]
         XCTAssertTrue(portrait.waitForExistence(timeout: 6))
-        let initials = centerColor(portrait)
+        // The photo may already be visible by the time XCTest takes its first screenshot.
         let loaded = NSPredicate { _, _ in
-            MainActor.assumeIsolated { self.distance(self.centerColor(portrait), initials) > 40 }
+            MainActor.assumeIsolated { self.hasRedPhoto(portrait) }
         }
         XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: loaded, object: app)], timeout: 25), .completed)
-        let photo = centerColor(portrait)
         for visit in 1...2 {
             let passport = app.tabBars.buttons["Passport"]
             (passport.exists ? passport : app.buttons.matching(NSPredicate(format: "label == %@", "Passport")).firstMatch).tap()
             XCTAssertTrue(portrait.waitForNonExistence(timeout: 5))
             openProfileDestination(app)
-            let returned = Date()
             XCTAssertTrue(portrait.waitForExistence(timeout: 5))
-            let color = centerColor(portrait)
-            XCTAssertLessThan(Date().timeIntervalSince(returned), 7, "The check must finish before a new download could")
-            XCTAssertLessThan(distance(color, photo), 20, "Visit \(visit) must show the photo at once")
+            XCTAssertTrue(hasRedPhoto(portrait), "Visit \(visit) must show the cached photo at once")
             capture("Photo on return \(visit)", app)
         }
     }
 
-    /// Average color of the middle of an element.
+    /// Check the middle of the portrait, away from the frame and edit button.
     @MainActor
-    private func centerColor(_ element: XCUIElement) -> [Double] {
+    private func hasRedPhoto(_ element: XCUIElement) -> Bool {
         let image = element.screenshot().image
         var rgba = [UInt8](repeating: 0, count: 4)
         let format = UIGraphicsImageRendererFormat(); format.scale = 1
@@ -310,7 +305,7 @@ final class ProfileSetupUITests: XCTestCase {
         let crop = UIGraphicsImageRenderer(size: middle, format: format).image { _ in
             image.draw(at: CGPoint(x: -image.size.width * 0.3, y: -image.size.height * 0.3))
         }
-        guard let pixels = crop.cgImage else { return [0, 0, 0] }
+        guard let pixels = crop.cgImage else { return false }
         rgba.withUnsafeMutableBytes { buffer in
             guard let context = CGContext(data: buffer.baseAddress, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
                                           space: CGColorSpaceCreateDeviceRGB(),
@@ -318,11 +313,7 @@ final class ProfileSetupUITests: XCTestCase {
             context.interpolationQuality = .medium
             context.draw(pixels, in: CGRect(x: 0, y: 0, width: 1, height: 1))
         }
-        return rgba.prefix(3).map(Double.init)
-    }
-
-    private func distance(_ a: [Double], _ b: [Double]) -> Double {
-        zip(a, b).map { abs($0 - $1) }.reduce(0, +)
+        return rgba[0] > 220 && rgba[1] < 40 && rgba[2] < 40
     }
 
     @MainActor
