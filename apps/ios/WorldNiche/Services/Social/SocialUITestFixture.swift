@@ -91,8 +91,9 @@ enum SocialUITestFixture {
         }
         if mode == "marketing" { seedMarketingJournal(journal) }
         if let visits = PassportUIFixture.visits(for: mode) {
-            if mode == "passports-shelf" {
-                defaults.set(["JP", "MA"], forKey: "niche.profileStamps.\(owner.uuidString)")
+            let featured = PassportUIFixture.featured(for: mode)
+            if !featured.isEmpty {
+                defaults.set(featured, forKey: "niche.profileStamps.\(owner.uuidString)")
             }
             let seed = TravelStore(defaults: defaults)
             seed.activate(owner)
@@ -282,9 +283,9 @@ private final class SocialUIResponses: @unchecked Sendable {
         failNextProfileLoad = ProcessInfo.processInfo.arguments.contains("-worldniche-fail-first-profile")
         whereNextVersion = UUID()
         whereNextEnabled = false
-        passports = PassportUIFixture(demo: mode.hasPrefix("passports"), manual: mode == "passports-manual")
+        passports = PassportUIFixture(mode: mode)
         if let visits = PassportUIFixture.visits(for: mode) { passports.ownCountries = visits.sorted() }
-        if mode == "passports-shelf" { passports.featured = ["JP", "MA"] }
+        passports.featured = PassportUIFixture.featured(for: mode)
         postcards = []
         travelRows = [:]
         travelPhotos = [:]
@@ -473,7 +474,7 @@ private final class SocialUIResponses: @unchecked Sendable {
             value = ["attempts": mode == "quiz" ? attempts : [], "board": mode == "quiz" ? board : []]
         case "/rest/v1/rpc/list_friends":
             if mode.hasPrefix("passports") {
-                value = PassportUIFixture.profiles(photo: photoPath, portraits: mode == "passports-shelf")
+                value = PassportUIFixture.profiles(photo: photoPath, mode: mode)
                 break
             }
             let updated = mode == "friend" && Date() >= friendUpdateAt
@@ -490,6 +491,8 @@ private final class SocialUIResponses: @unchecked Sendable {
             return (200, Self.portrait("ProfilePenguin"), 0)
         case "/storage/v1/object/authenticated/profile-photos/\(PassportUIFixture.samPhoto)":
             return (200, Self.portrait("ProfileBear"), 0)
+        case "/storage/v1/object/authenticated/profile-photos/\(PassportUIFixture.noorPhoto)":
+            return (200, Self.portrait("ProfileFox"), 0)
         case "/storage/v1/object/authenticated/profile-photos/\(photoPath)":
             if mode.hasPrefix("passports") { return (200, friendPhoto, 0) }
             photoReadCount += 1

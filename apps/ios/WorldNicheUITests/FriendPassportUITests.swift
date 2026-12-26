@@ -17,7 +17,8 @@ final class FriendPassportUITests: XCTestCase {
             XCTAssertGreaterThan(min(app.frame.width, app.frame.height), 600, "Use the unfolded Duo")
         }
         tap(app.buttons["Profile"].firstMatch)
-        XCTAssertTrue(app.buttons[jun].waitForExistence(timeout: 12))
+        let ready = fixture == "passports-pocket-none" ? app.staticTexts["Travel together"] : app.buttons[jun]
+        XCTAssertTrue(ready.waitForExistence(timeout: 12))
         XCTAssertFalse(app.staticTexts["Explored together"].exists)
         return app
     }
@@ -27,11 +28,56 @@ final class FriendPassportUITests: XCTestCase {
         target.tap()
     }
 
+    @MainActor private func pick(_ friend: String, in app: XCUIApplication) {
+        let avatar = app.buttons[friend.replacingOccurrences(of: "friend-", with: "pocketPick-")]
+        if !avatar.isHittable { app.swipeUp() }
+        tap(avatar)
+        XCTAssertTrue(app.buttons[friend].waitForExistence(timeout: 6))
+    }
+
     @MainActor private func capture(_ title: String, in app: XCUIApplication) {
         let image = XCTAttachment(screenshot: app.scrollViews["friendPassportScroll"].screenshot())
         image.name = title
         image.lifetime = .keepAlways
         add(image)
+    }
+
+    @MainActor func testPocketPassportNavigation() {
+        let app = profile("passports-pocket-many")
+        let position = app.descendants(matching: .any)["pocketPosition"].firstMatch
+        XCTAssertTrue(position.wait(for: \.label, toEqual: "1 of 12", timeout: 6))
+        let cover = app.buttons[jun]
+        if !cover.isHittable { app.swipeUp() }
+        cover.swipeLeft()
+        XCTAssertTrue(position.wait(for: \.label, toEqual: "2 of 12", timeout: 6))
+        XCTAssertTrue(app.buttons[lina].exists)
+        XCTAssertFalse(app.navigationBars["Friend"].exists)
+
+        tap(app.buttons["pocketNext"])
+        XCTAssertTrue(app.buttons[sam].waitForExistence(timeout: 6))
+        tap(app.buttons["pocketPrevious"])
+        XCTAssertTrue(app.buttons[lina].waitForExistence(timeout: 6))
+        pick(jun, in: app)
+        XCTAssertEqual(position.label, "1 of 12")
+        tap(cover)
+        XCTAssertTrue(app.buttons["Jun’s passport"].waitForExistence(timeout: 8))
+    }
+
+    @MainActor func testSinglePocketPassport() {
+        let app = profile("passports-pocket-one")
+        XCTAssertFalse(app.buttons["pocketPrevious"].exists)
+        XCTAssertFalse(app.buttons["pocketNext"].exists)
+        XCTAssertFalse(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'pocketPick-'")).firstMatch.exists)
+        tap(app.buttons[jun])
+        XCTAssertTrue(app.buttons["Jun’s passport"].waitForExistence(timeout: 8))
+    }
+
+    @MainActor func testEmptyPocketPassports() {
+        let app = profile("passports-pocket-none")
+        XCTAssertTrue(app.buttons["inviteFriend"].isEnabled)
+        XCTAssertTrue(app.staticTexts["friendSharingDisclosure"].exists)
+        XCTAssertFalse(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'friend-'")).firstMatch.exists)
+        XCTAssertFalse(app.buttons["pocketNext"].exists)
     }
 
     @MainActor func testOpeningInvitationConnectsWithoutConfirmation() throws {
@@ -64,10 +110,9 @@ final class FriendPassportUITests: XCTestCase {
     @MainActor func testConnectedCountriesAndExplorationAreAutomatic() {
         let app = profile()
         XCTAssertTrue(app.staticTexts["friendSharingDisclosure"].exists)
-        let junRow = app.buttons[jun]
         let hasCounts = NSPredicate(format: "label CONTAINS %@", "7 visited, 24 explored")
-        XCTAssertTrue(app.buttons.matching(hasCounts).firstMatch.waitForExistence(timeout: 8))
-        tap(junRow)
+        XCTAssertTrue(app.buttons.matching(identifier: jun).matching(hasCounts).firstMatch.waitForExistence(timeout: 8))
+        tap(app.buttons[jun])
         let counts = app.descendants(matching: .any)["sharedVisitTotals"].firstMatch
         XCTAssertTrue(counts.waitForExistence(timeout: 8))
         XCTAssertEqual(counts.label, "7 visited, 24 explored")
@@ -101,6 +146,7 @@ final class FriendPassportUITests: XCTestCase {
 
     @MainActor func testBothVisitedEmptyWhenNoGrantedOverlap() {
         let app = profile()
+        pick(lina, in: app)
         tap(app.buttons[lina])
         let counts = app.descendants(matching: .any)["sharedVisitTotals"].firstMatch
         XCTAssertTrue(counts.wait(for: \.label, toEqual: "3 visited, 16 explored", timeout: 8))
@@ -172,10 +218,9 @@ final class FriendPassportUITests: XCTestCase {
 
     @MainActor func testLegacyReaderHasNoTravelAndCanStillManageFriendship() {
         let app = profile()
-        let row = app.buttons[sam]
-        XCTAssertTrue(row.waitForExistence(timeout: 6))
-        XCTAssertFalse(row.label.contains("Private passport"))
-        tap(row)
+        pick(sam, in: app)
+        XCTAssertFalse(app.buttons[sam].label.contains("Private passport"))
+        tap(app.buttons[sam])
         let empty = app.staticTexts["No stamps to show"]
         XCTAssertTrue(empty.waitForExistence(timeout: 6))
         XCTAssertFalse(app.descendants(matching: .any)["sharedVisitTotals"].exists)
