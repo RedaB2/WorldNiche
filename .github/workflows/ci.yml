@@ -132,13 +132,20 @@ jobs:
       - name: Compile application and UI tests
         id: compile
         shell: bash
+        env:
+          RUN_UI: ${{ fromJSON(needs.secrets.outputs.plan).ui[0] != null }}
         run: |
+          settings=(CODE_SIGNING_ALLOWED=NO)
+          # Full UI runs retain Xcode's default simulator architectures.
+          if [[ "$RUN_UI" == false ]]; then
+            settings+=(ARCHS="$(uname -m)" COMPILER_INDEX_STORE_ENABLE=NO)
+          fi
           mkdir -p outputs/ci
           xcodebuild build-for-testing \
             -project apps/ios/WorldNiche.xcodeproj -scheme WorldNiche \
             -destination 'generic/platform=iOS Simulator' \
             -derivedDataPath outputs/ci/DerivedData \
-            CODE_SIGNING_ALLOWED=NO 2>&1 | tee outputs/ci/build.log
+            "${settings[@]}" 2>&1 | tee outputs/ci/build.log
           echo 'built=true' >> "$GITHUB_OUTPUT"
       - name: Exercise selected UI scenarios on disposable phones
         id: simulator
