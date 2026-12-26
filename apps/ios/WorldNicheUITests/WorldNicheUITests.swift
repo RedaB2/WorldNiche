@@ -10,6 +10,14 @@ extension XCUIApplication {
         launch()
         XCTAssertTrue(buttons["landingCountry"].waitForExistence(timeout: 10))
     }
+
+    @MainActor
+    func revealJunPassport() -> XCUIElement {
+        let friend = buttons["friend-33333333-3333-4333-8333-333333333333"]
+        for _ in 0..<5 where !friend.isHittable || friend.frame.maxY > frame.maxY - 100 { swipeUp() }
+        XCTAssertTrue(friend.isHittable)
+        return friend
+    }
 }
 
 final class WorldNicheUITests: XCTestCase {
@@ -145,13 +153,11 @@ final class WorldNicheUITests: XCTestCase {
     @MainActor
     func testFriendPhotoRecoversAfterTemporaryOutageWithoutNavigation() throws {
         let app = openProfileFixture("photo")
-        let friend = app.buttons["friend-33333333-3333-4333-8333-333333333333"]
-        for _ in 0..<5 where !friend.isHittable || friend.frame.maxY > app.frame.maxY - 100 { app.swipeUp() }
-        XCTAssertTrue(friend.isHittable)
+        let friend = app.revealJunPassport()
         // The fixture rejects both initial image requests, then serves the
         // same immutable photo path. A successful retry paints a red avatar.
         let recovered = NSPredicate { _, _ in
-            MainActor.assumeIsolated { self.hasRedAvatar(cover: friend) }
+            MainActor.assumeIsolated { friend.hasFriendPhoto(.red) }
         }
         let result = XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: recovered, object: app)], timeout: 20)
         let coverImage = friend.screenshot().image
@@ -163,32 +169,6 @@ final class WorldNicheUITests: XCTestCase {
         XCTAssertEqual(result, .completed, "Cover frame: \(friend.frame), screenshot size: \(coverImage.size), orientation: \(coverImage.imageOrientation.rawValue)")
         XCTAssertTrue(app.navigationBars["Profile"].exists)
         capture("Friend photo recovers on the same visible screen", app: app)
-    }
-
-    @MainActor
-    private func hasRedAvatar(cover: XCUIElement) -> Bool {
-        let screenshot = cover.screenshot().image
-        let format = UIGraphicsImageRendererFormat(); format.scale = 1
-        let image = UIGraphicsImageRenderer(size: screenshot.size, format: format).image { _ in
-            screenshot.draw(in: CGRect(origin: .zero, size: screenshot.size))
-        }
-        guard let cgImage = image.cgImage else { return false }
-        // The portrait is centered just above the cover midpoint. Duo snapshots
-        // can store rotated pixels even when their image orientation is up.
-        for (x, y) in [(0.5, 0.39), (0.5, 0.61), (0.39, 0.5), (0.61, 0.5)] {
-            let rect = CGRect(x: CGFloat(cgImage.width) * x, y: CGFloat(cgImage.height) * y, width: 1, height: 1)
-            guard let pixel = cgImage.cropping(to: rect) else { continue }
-            var rgba = [UInt8](repeating: 0, count: 4)
-            let rendered = rgba.withUnsafeMutableBytes { buffer in
-                guard let context = CGContext(data: buffer.baseAddress, width: 1, height: 1, bitsPerComponent: 8,
-                                              bytesPerRow: 4, space: CGColorSpaceCreateDeviceRGB(),
-                                              bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return false }
-                context.draw(pixel, in: CGRect(x: 0, y: 0, width: 1, height: 1))
-                return true
-            }
-            if rendered && rgba[0] > 220 && rgba[1] < 40 && rgba[2] < 40 { return true }
-        }
-        return false
     }
 
     @MainActor
@@ -351,5 +331,40 @@ final class WorldNicheUITests: XCTestCase {
         attachment.name = name
         attachment.lifetime = .keepAlways
         add(attachment)
+    }
+}
+
+extension XCUIElement {
+    enum FixturePhotoColor { case red, blue }
+
+    @MainActor
+    func hasFriendPhoto(_ color: FixturePhotoColor) -> Bool {
+        let screenshot = self.screenshot().image
+        let format = UIGraphicsImageRendererFormat(); format.scale = 1
+        let image = UIGraphicsImageRenderer(size: screenshot.size, format: format).image { _ in
+            screenshot.draw(in: CGRect(origin: .zero, size: screenshot.size))
+        }
+        guard let cgImage = image.cgImage else { return false }
+        // The portrait is centered just above the cover midpoint. Duo snapshots
+        // can store rotated pixels even when their image orientation is up.
+        for (x, y) in [(0.5, 0.39), (0.5, 0.61), (0.39, 0.5), (0.61, 0.5)] {
+            let rect = CGRect(x: CGFloat(cgImage.width) * x, y: CGFloat(cgImage.height) * y, width: 1, height: 1)
+            guard let pixel = cgImage.cropping(to: rect) else { continue }
+            var rgba = [UInt8](repeating: 0, count: 4)
+            let rendered = rgba.withUnsafeMutableBytes { buffer in
+                guard let context = CGContext(data: buffer.baseAddress, width: 1, height: 1, bitsPerComponent: 8,
+                                              bytesPerRow: 4, space: CGColorSpaceCreateDeviceRGB(),
+                                              bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return false }
+                context.draw(pixel, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+                return true
+            }
+            guard rendered, rgba[1] < 40 else { continue }
+            switch color {
+            case .red where rgba[0] > 220 && rgba[2] < 40: return true
+            case .blue where rgba[2] > 220 && rgba[0] < 40: return true
+            default: continue
+            }
+        }
+        return false
     }
 }

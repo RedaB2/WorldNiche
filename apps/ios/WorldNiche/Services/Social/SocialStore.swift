@@ -4,11 +4,14 @@ import Observation
 
 @MainActor @Observable
 final class SocialStore {
-    private(set) var profile: ExplorerProfile? { didSet { discardHiddenPhotos() } }
+    private(set) var profile: ExplorerProfile? { didSet { discardHiddenPhotos(previousProfile: oldValue) } }
     private(set) var friends: [ExplorerFriend] = [] { didSet { discardHiddenPhotos() } }
-    private(set) var isSignedIn = false { didSet { discardHiddenPhotos() } }
-    /// Photos this account can see now, kept in memory so returning to a screen never shows initials first.
+    private(set) var isSignedIn = false { didSet { if !isSignedIn { clearProfilePhotos() } } }
+    /// The view reads only memory. Disk and network work happen outside the animation.
     private var visiblePhotos: [String: Data] = [:]
+    private let photoCache: ProfilePhotoCache
+    @ObservationIgnored private var photoRequests: [String: Task<Data?, Never>] = [:]
+    @ObservationIgnored private var retainedPhotoPaths: Set<String>?
     private(set) var resolvingSession = true
     private(set) var startedWithApple = false
     var activeOwner: UUID? {
@@ -43,7 +46,7 @@ final class SocialStore {
     private(set) var isConnectingInvitation = false
     var invitationConnected: Bool { connectedFriend != nil }
     private(set) var invitationMessage: String?
-    private(set) var deletionPending: Bool { didSet { discardHiddenPhotos() } }
+    private(set) var deletionPending: Bool { didSet { if deletionPending { clearProfilePhotos() } } }
     private(set) var appleUserID: String?
     private(set) var requiresAppleAuthorizationForDeletion = false
     private(set) var appleRevocationNeedsManualAction = false
@@ -146,6 +149,7 @@ final class SocialStore {
         self.journal = journal
         self.defaults = defaults
         self.photoDirectory = photoDirectory
+        self.photoCache = ProfilePhotoCache(directory: photoDirectory)
         self.configuration = configuration
         self.api = api ?? configuration.map { SocialAPI(configuration: $0, defaults: defaults) }
         self.appleCredentialIsAuthorized = appleCredentialIsAuthorized
@@ -268,6 +272,11 @@ final class SocialStore {
             if remote == nil {
                 try await api.ensurePrivateAccount(owner: userID)
                 guard generation == current, !Task.isCancelled, !deletionPending else { return }
+            }
+            if !hasLoadedProfile, let path = remote?.ownerAvatarPath {
+                let cached = await photoCache.load([path], for: userID)
+                guard generation == current, activeOwner == userID, !Task.isCancelled else { return }
+                visiblePhotos.merge(cached) { loaded, _ in loaded }
             }
             profile = remote
             hasLoadedProfile = true
@@ -474,7 +483,7 @@ final class SocialStore {
         do {
             let updated = try await api.friends()
             guard generation == current, !Task.isCancelled, !deletionPending else { return }
-            receivedFriends(updated)
+            await receivedFriends(updated)
         } catch {
             guard generation == current, !Task.isCancelled, !deletionPending else { return }
             if case SocialError.signInRequired = error { record(error); return }
@@ -483,10 +492,18 @@ final class SocialStore {
         }
     }
 
-    private func receivedFriends(_ updated: [ExplorerFriend]) {
+    private func receivedFriends(_ updated: [ExplorerFriend]) async {
+        guard let owner = activeOwner else { return }
+        if !friendsLoaded {
+            let current = generation
+            // Only the live list grants access. The widest Pocket Passports strip shows up to 13 portraits.
+            let cached = await photoCache.load(updated.prefix(13).compactMap(\.avatarPath), for: owner)
+            guard current == generation, activeOwner == owner, !Task.isCancelled else { return }
+            visiblePhotos.merge(cached) { loaded, _ in loaded }
+        }
+        friendsLoaded = true
         friends = updated
         friendsRefreshFailed = false
-        friendsLoaded = true
         claimFirstReplay()
     }
 
@@ -518,7 +535,8 @@ final class SocialStore {
                 }
                 switch result {
                 case .friends(let updated):
-                    receivedFriends(updated)
+                    await receivedFriends(updated)
+                    guard current == generation, activeOwner == owner, !Task.isCancelled else { return }
                     profilePhotoRefreshID = UUID()
                 case .owner(let updated):
                     guard let updated, updated.id == owner else { continue }
@@ -613,37 +631,105 @@ final class SocialStore {
     }
 
     func canSeePhoto(_ path: String) -> Bool {
-        isSignedIn && !deletionPending && (profile?.referencesPhoto(path) == true || friends.contains { $0.avatarPath == path })
+        guard let owner = activeOwner else { return false }
+        return (profile?.id == owner && profile?.referencesPhoto(path) == true) || friends.contains { $0.avatarPath == path }
     }
 
     /// The last download of a photo that is still visible to this account.
     func loadedPhoto(_ path: String) -> Data? { canSeePhoto(path) ? visiblePhotos[path] : nil }
 
-    private func discardHiddenPhotos() {
-        guard !visiblePhotos.isEmpty else { return }
-        let kept = visiblePhotos.filter { canSeePhoto($0.key) }
-        if kept.count != visiblePhotos.count { visiblePhotos = kept }
+    /// Start misses as the account opens, even if the user is still on Explore.
+    var initialPhotoPaths: [String] {
+        guard activeOwner != nil, hasLoadedProfile else { return [] }
+        return [profile?.ownerAvatarPath].compactMap { $0 } + friends.prefix(6).compactMap(\.avatarPath)
+    }
+
+    func prefetchProfilePhotos() {
+        for path in initialPhotoPaths where visiblePhotos[path] == nil {
+            _ = photoRequest(path)
+        }
+    }
+
+    private func discardHiddenPhotos(previousProfile: ExplorerProfile? = nil) {
+        guard let owner = activeOwner else { return }
+        var allowed = Set(friends.compactMap(\.avatarPath))
+        if let path = profile?.avatarPath { allowed.insert(path) }
+        if let path = profile?.pendingAvatarPath { allowed.insert(path) }
+        for path in photoRequests.keys where !allowed.contains(path) {
+            photoRequests.removeValue(forKey: path)?.cancel()
+        }
+        for path in visiblePhotos.keys where !allowed.contains(path) {
+            visiblePhotos[path] = nil
+        }
+        if !friendsLoaded {
+            // An unavailable friend list revokes nothing. The owner's old paths can still be removed.
+            if let previousProfile, previousProfile.id == owner {
+                for case let path? in [previousProfile.avatarPath, previousProfile.pendingAvatarPath] where !allowed.contains(path) {
+                    photoCache.remove(path, for: owner)
+                }
+            }
+        } else if retainedPhotoPaths != allowed {
+            retainedPhotoPaths = allowed
+            photoCache.retain(allowed, for: owner)
+        }
+    }
+
+    private func clearProfilePhotos() {
+        for request in photoRequests.values { request.cancel() }
+        photoRequests.removeAll()
+        visiblePhotos.removeAll()
+        retainedPhotoPaths = nil
+        if let localOwnerID { try? photoCache.erase(for: localOwnerID) }
     }
 
     /// Always asks the server, so a refused photo disappears even if it was loaded earlier.
     /// Outages and cancelled reads keep the loaded copy.
     func avatarData(path: String) async -> Data? {
-        func isVisible() -> Bool { canSeePhoto(path) }
-        guard let api, isVisible() else { return nil }
+        guard !Task.isCancelled, let owner = activeOwner, canSeePhoto(path) else { return nil }
+        let data = await photoRequest(path).value
+        guard !Task.isCancelled, activeOwner == owner, canSeePhoto(path) else { return nil }
+        return data
+    }
+
+    /// A view opening during prefetch shares the same authenticated request and retry budget.
+    private func photoRequest(_ path: String) -> Task<Data?, Never> {
+        if let request = photoRequests[path] { return request }
+        let request = Task {
+            defer { if !Task.isCancelled { photoRequests[path] = nil } }
+            return await downloadPhoto(path)
+        }
+        photoRequests[path] = request
+        return request
+    }
+
+    private func downloadPhoto(_ path: String) async -> Data? {
+        guard let api, let owner = activeOwner, canSeePhoto(path), !Task.isCancelled else { return nil }
         let current = generation
-        let owner = localOwnerID
+        func isVisible() -> Bool {
+            current == generation && owner == activeOwner && canSeePhoto(path) && !Task.isCancelled
+        }
+        // A row may be outside the initial batch or move up after a list refresh.
+        if visiblePhotos[path] == nil, let cached = await photoCache.load([path], for: owner)[path], isVisible() {
+            visiblePhotos[path] = cached
+        }
         for attempt in 0..<2 {
-            guard current == generation, owner == localOwnerID, isVisible(), !Task.isCancelled else { return nil }
+            guard isVisible() else { return nil }
             do {
                 let data = try await api.avatarData(path: path)
-                guard current == generation, owner == localOwnerID, isVisible(), !Task.isCancelled else { return nil }
-                if visiblePhotos[path] != data { visiblePhotos[path] = data }
+                guard isVisible() else { return nil }
+                if visiblePhotos[path] != data {
+                    visiblePhotos[path] = data
+                    photoCache.save(data, path: path, for: owner)
+                }
                 return data
             } catch SocialError.unavailable where attempt == 0 {
                 do { try await Task.sleep(for: .milliseconds(350)) }
                 catch { return nil }
             } catch SocialError.rejected, SocialError.invalidPhoto {
-                if current == generation, owner == localOwnerID { visiblePhotos[path] = nil }
+                if isVisible() {
+                    visiblePhotos[path] = nil
+                    photoCache.remove(path, for: owner)
+                }
                 return nil
             } catch { return nil }
         }
@@ -1291,6 +1377,7 @@ final class SocialStore {
 
     private func switchWorkspace(to owner: UUID?) {
         if owner == nil || localOwnerID != owner { Telemetry.shared.validatedWorkspace(nil) }
+        if owner != nil, localOwnerID != owner { clearProfilePhotos() }
         if let invitationOwner, invitationOwner != owner { dismissInvitation() }
         // A fresh URL can arrive before the existing session finishes opening.
         // An unbound link saved on a previous run is never proof of consent.
@@ -1338,8 +1425,8 @@ final class SocialStore {
         hasLoadedProfile = false
         pendingProfileSetup = owner.map { defaults.bool(forKey: profileSetupKey($0)) } ?? false
         defaults.set(owner?.uuidString, forKey: "niche.localOwnerID")
-        friends = []
         friendsLoaded = false
+        friends = []
         friendsRefreshFailed = false
         invitationURL = nil
         if let owner {
@@ -1392,6 +1479,7 @@ final class SocialStore {
         let notice = "Unlock this device and reopen WorldNiche to finish removing local data."
         for owner in pendingLocalCleanup {
             do {
+                try photoCache.erase(for: owner)
                 try travel.clearLocalData(for: owner)
                 if let avatar = try guestImport.eraseIfClaimed(by: owner) {
                     AvatarPhotoFiles.remove(avatar, directory: photoDirectory)
