@@ -66,6 +66,9 @@ def inventory(root: Path) -> dict[str, set[str]]:
         "testNoteEditorAndJournalWorkWithLargeText")
     add("JournalUITests", "full profile friends", "testMarketingProfileLoadsOwnerAndFriend")
     add("FriendPassportUITests", "friends travel",
+        "testPocketPassportNavigation",
+        "testSinglePocketPassport",
+        "testEmptyPocketPassports",
         "testBothVisitedEmptyWhenNoGrantedOverlap",
         "testConnectedCountriesAndExplorationAreAutomatic",
         "testOpeningInvitationConnectsWithoutConfirmation",

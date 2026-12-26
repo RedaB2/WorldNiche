@@ -133,7 +133,8 @@ final class WorldNicheUITests: XCTestCase {
         let friend = app.buttons["friend-33333333-3333-4333-8333-333333333333"]
         for _ in 0..<4 where !friend.isHittable { app.swipeUp() }
         XCTAssertTrue(friend.waitForExistence(timeout: 8))
-        XCTAssertTrue(app.staticTexts["Jun"].exists)
+        XCTAssertTrue(friend.label.contains("Jun"))
+        XCTAssertFalse(friend.label.contains("Jun Updated"))
         friend.tap()
         XCTAssertTrue(app.navigationBars["Friend"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["Jun Updated"].waitForExistence(timeout: 20))
@@ -150,34 +151,32 @@ final class WorldNicheUITests: XCTestCase {
         // The fixture rejects both initial image requests, then serves the
         // same immutable photo path. A successful retry paints a red avatar.
         let recovered = NSPredicate { _, _ in
-            MainActor.assumeIsolated { self.hasRedAvatar(row: friend) }
+            MainActor.assumeIsolated { self.hasRedAvatar(cover: friend) }
         }
         let result = XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: recovered, object: app)], timeout: 20)
-        let rowImage = friend.screenshot().image
-        let rowCapture = XCTAttachment(image: rowImage)
-        rowCapture.name = "Recovered friend photo row"
-        rowCapture.lifetime = .keepAlways
-        add(rowCapture)
+        let coverImage = friend.screenshot().image
+        let coverCapture = XCTAttachment(image: coverImage)
+        coverCapture.name = "Recovered friend photo on Passport cover"
+        coverCapture.lifetime = .keepAlways
+        add(coverCapture)
         capture("Friend photo recovery screen", app: app)
-        XCTAssertEqual(result, .completed, "Row frame: \(friend.frame), screenshot size: \(rowImage.size), orientation: \(rowImage.imageOrientation.rawValue)")
+        XCTAssertEqual(result, .completed, "Cover frame: \(friend.frame), screenshot size: \(coverImage.size), orientation: \(coverImage.imageOrientation.rawValue)")
         XCTAssertTrue(app.navigationBars["Profile"].exists)
         capture("Friend photo recovers on the same visible screen", app: app)
     }
 
     @MainActor
-    private func hasRedAvatar(row: XCUIElement) -> Bool {
-        let screenshot = row.screenshot().image
+    private func hasRedAvatar(cover: XCUIElement) -> Bool {
+        let screenshot = cover.screenshot().image
         let format = UIGraphicsImageRendererFormat(); format.scale = 1
         let image = UIGraphicsImageRenderer(size: screenshot.size, format: format).image { _ in
             screenshot.draw(in: CGRect(origin: .zero, size: screenshot.size))
         }
-        guard let cgImage = image.cgImage, row.frame.width > 0, row.frame.height > 0 else { return false }
-        let scaleX = CGFloat(cgImage.width) / row.frame.width
-        let scaleY = CGFloat(cgImage.height) / row.frame.height
-        // Dual-display XCTest snapshots can encode rotated pixels with an up
-        // orientation. Check both row ends, also allowing right-to-left layout.
-        for centerX in [CGFloat(22), row.frame.width - 22] {
-            let rect = CGRect(x: centerX * scaleX, y: row.frame.height * 0.5 * scaleY, width: 1, height: 1)
+        guard let cgImage = image.cgImage else { return false }
+        // The portrait is centered just above the cover midpoint. Duo snapshots
+        // can store rotated pixels even when their image orientation is up.
+        for (x, y) in [(0.5, 0.39), (0.5, 0.61), (0.39, 0.5), (0.61, 0.5)] {
+            let rect = CGRect(x: CGFloat(cgImage.width) * x, y: CGFloat(cgImage.height) * y, width: 1, height: 1)
             guard let pixel = cgImage.cropping(to: rect) else { continue }
             var rgba = [UInt8](repeating: 0, count: 4)
             let rendered = rgba.withUnsafeMutableBytes { buffer in

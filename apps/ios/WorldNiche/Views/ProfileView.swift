@@ -184,27 +184,17 @@ struct ProfileView: View {
                 }
                 if social.friends.isEmpty {
                     if !social.isLoadingFriends && !social.friendsLoadFailed {
-                        PaperNotice(symbol: "person.2", title: "Travel together",
-                                    detail: "Send a personal invitation to compare your maps.")
-                            .editorialCard()
+                        EmptyPocketPassports()
                     }
                 } else {
                     if let message = directory.message {
                         Label(message, systemImage: "info.circle").font(.footnote).foregroundStyle(Palette.muted)
                     }
-                    LazyVStack(spacing: 0) {
-                        ForEach(social.friends) { friend in
-                            Button.haptic {
-                                Telemetry.shared.record(.friendOpened)
-                                selectedFriend = friend
-                            } label: {
-                                FriendRow(friend: friend, passport: directory.passport(friend.id, in: social))
-                            }
-                            .buttonStyle(.plain)
-                            .accessibilityIdentifier("friend-\(friend.id.uuidString)")
-                            Divider().overlay(Palette.line)
-                        }
+                    PocketPassports(friends: social.friends, directory: directory) { friend in
+                        Telemetry.shared.record(.friendOpened)
+                        selectedFriend = friend
                     }
+                    .id(social.profile?.id)
                 }
             }
         }
@@ -276,7 +266,7 @@ struct InviteFriendButton: View {
     @State private var sharedItem: ProfileSharedItem?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: 8) {
             let stack = typeSize.isAccessibilitySize || !showsHeading
             let layout = stack ? AnyLayout(VStackLayout(alignment: .leading)) : AnyLayout(HStackLayout())
             layout {
