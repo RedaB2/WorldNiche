@@ -123,6 +123,19 @@ jobs:
     env:
       DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
     steps:
+      # Only successful main builds populate the shared cache. Keep full UI
+      # runs cold and never restore DerivedData, test bundles or gate evidence.
+      - name: Refresh the compiler and package caches on main
+        if: github.event_name == 'push' && fromJSON(needs.secrets.outputs.plan).ui[0] == null
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with: &build-cache
+          path: ${{ runner.temp }}/worldniche-xcode
+          key: ios-v1-${{ runner.arch }}-${{ env.DEVELOPER_DIR }}-${{ github.sha }}
+          restore-keys: ios-v1-${{ runner.arch }}-${{ env.DEVELOPER_DIR }}-
+      - name: Read the latest main cache for routine checks
+        if: github.event_name != 'push' && fromJSON(needs.secrets.outputs.plan).ui[0] == null
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with: *build-cache
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
@@ -138,7 +151,13 @@ jobs:
           settings=(CODE_SIGNING_ALLOWED=NO)
           # Full UI runs retain Xcode's default simulator architectures.
           if [[ "$RUN_UI" == false ]]; then
-            settings+=(ARCHS="$(uname -m)" COMPILER_INDEX_STORE_ENABLE=NO)
+            cache="$RUNNER_TEMP/worldniche-xcode"
+            settings+=(
+              ARCHS="$(uname -m)" COMPILER_INDEX_STORE_ENABLE=NO
+              -onlyUsePackageVersionsFromResolvedFile -clonedSourcePackagesDirPath "$cache/packages"
+              COMPILATION_CACHE_ENABLE_CACHING=YES COMPILATION_CACHE_SHOW_METRICS=YES
+              COMPILATION_CACHE_LIMIT_SIZE=1G COMPILATION_CACHE_CAS_PATH="$cache/compiler"
+            )
           fi
           mkdir -p outputs/ci
           xcodebuild build-for-testing \
