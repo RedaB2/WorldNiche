@@ -1,4 +1,5 @@
 """Select Swift suites and compilation for development, plus hosted UI tests for releases."""
+from concurrent.futures import ThreadPoolExecutor
 import json
 import os
 from pathlib import Path
@@ -224,9 +225,18 @@ def run_swift():
     scripts = swift_suites(ROOT)
     if not requested or requested != sorted(set(requested)) or not set(requested) <= scripts.keys():
         raise ValueError("Invalid Swift suite selection")
-    for name in requested:
+
+    def run(name):
         print(f"Running Swift suite {name}", flush=True)
         subprocess.run(["bash", str(scripts[name])], cwd=ROOT, check=True)
+
+    # The hosted Mac has three cores. Start the longest compiles first so
+    # short suites can fill the gaps. Each script owns a temporary directory.
+    longest = ("social", "replay", "trip_photos", "travel")
+    order = sorted(requested, key=lambda name: longest.index(name) if name in longest else len(longest))
+    with ThreadPoolExecutor(max_workers=3) as workers:
+        # Consume every result so a failed child cannot produce gate evidence.
+        list(workers.map(run, order))
     with open(os.environ["GITHUB_OUTPUT"], "a") as output:
         print("verified=" + json.dumps(requested, separators=(",", ":")), file=output)
 
