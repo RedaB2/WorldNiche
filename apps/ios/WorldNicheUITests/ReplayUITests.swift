@@ -290,11 +290,13 @@ final class ReplayUITests: XCTestCase {
     /// The replay underneath reacts to touches too. A button that only answers
     /// on its symbol loses the rest of its circle to it.
     @MainActor func testButtonsAnswerAcrossTheirWholeShape() {
-        let app = launch("travel", photos: nil, extra: ["-worldniche-skip-intro"])
+        let app = launch("travel", photos: nil, extra: ["-worldniche-skip-intro", "-worldniche-replay-hold-for-skip"])
         tap(app.buttons["Passport"].firstMatch)
         tap(reveal(app.buttons["passportReplay"], in: app))
         let skip = app.buttons["replaySkipAhead"], sound = app.buttons["replaySound"], again = app.buttons["replayAgain"]
-        XCTAssertTrue(skip.wait(for: \.isHittable, toEqual: true, timeout: 20))
+        // Skip appears after packing. The corner tap and transition verify the hit,
+        // without asking XCTest for an activation point during the transition.
+        XCTAssertTrue(skip.waitForExistence(timeout: 20))
         let label = sound.label
         tapCorner(sound)
         XCTAssertTrue(sound.wait(for: \.label, toEqual: label == "Mute" ? "Turn sound on" : "Mute", timeout: 5))
@@ -303,7 +305,7 @@ final class ReplayUITests: XCTestCase {
         tapCorner(skip)
         XCTAssertTrue(again.wait(for: \.isHittable, toEqual: true, timeout: 12))
         tapCorner(again)
-        XCTAssertTrue(skip.wait(for: \.isHittable, toEqual: true, timeout: 8))
+        XCTAssertTrue(skip.waitForExistence(timeout: 8))
         tapCorner(skip)
         tap(app.buttons["replayShare"])
         XCTAssertTrue(app.descendants(matching: .any)["replaySharePreview"].firstMatch.waitForExistence(timeout: 8))
@@ -384,7 +386,10 @@ final class ReplayUITests: XCTestCase {
     @discardableResult
     @MainActor private func reveal(_ element: XCUIElement, in app: XCUIApplication) -> XCUIElement {
         XCTAssertTrue(element.waitForExistence(timeout: 8))
-        for _ in 0..<10 where !element.isHittable { drag(app) }
+        for _ in 0..<10 {
+            if element.isHittable { break }
+            drag(app)
+        }
         return element
     }
 
