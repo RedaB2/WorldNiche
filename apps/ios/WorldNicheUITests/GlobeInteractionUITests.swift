@@ -490,10 +490,13 @@ final class GlobeInteractionUITests: XCTestCase {
     }
 
     @MainActor
-    private func expectCountry(_ name: String, app: XCUIApplication) {
-        let expected = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS %@", name),
-                                                 object: app.buttons["landingCountry"])
-        XCTAssertEqual(XCTWaiter.wait(for: [expected], timeout: 5), .completed)
+    private func expectCountry(_ name: String, app: XCUIApplication,
+                               file: StaticString = #filePath, line: UInt = #line) {
+        // A separate predicate waiter can interrupt XCTest while it reads the button label.
+        let preview = app.buttons.matching(NSPredicate(
+            format: "identifier == 'landingCountry' AND label CONTAINS %@", name
+        )).firstMatch
+        XCTAssertTrue(preview.waitForExistence(timeout: 10), "Expected the globe to preview \(name)", file: file, line: line)
     }
 
     @MainActor

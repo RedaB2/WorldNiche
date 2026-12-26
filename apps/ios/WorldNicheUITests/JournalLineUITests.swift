@@ -34,9 +34,6 @@ enum Stamps {
         XCTAssertTrue(stamp.wait(for: \.isHittable, toEqual: true, timeout: 8), file: file, line: line)
         stamp.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.4))
             .press(forDuration: 0.6, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: pause)
-        // Says why a stamp went back, before the message is gone.
-        let notice = app.descendants(matching: .any)["journalNotice"].firstMatch
-        if notice.exists { XCTContext.runActivity(named: "Journal said: \(notice.label)") { _ in } }
     }
 
     /// Lands just before another stamp on its string.

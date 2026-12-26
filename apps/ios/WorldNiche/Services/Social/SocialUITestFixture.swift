@@ -272,6 +272,7 @@ private final class SocialUIResponses: @unchecked Sendable {
     private var friendUpdateAt = Date.distantFuture
     private var retrying = false
     private var photoReadCount = 0
+    private let singleOwnerPhoto = ProcessInfo.processInfo.arguments.contains("-worldniche-owner-photo-once")
     private var photo = Data()
     private let photoPath = "33333333-3333-4333-8333-333333333333/77777777-7777-4777-8777-777777777777.jpg"
 
@@ -322,7 +323,7 @@ private final class SocialUIResponses: @unchecked Sendable {
         if mode == "marketing" || mode.hasPrefix("passports") {
             ownerPhotoPath = "\(currentOwner.uuidString.lowercased())/88888888-8888-4888-8888-888888888888.jpg"
             sharing = mode == "marketing"
-            photo = Self.portrait("IntroAvatarB")
+            if !singleOwnerPhoto { photo = Self.portrait("IntroAvatarB") }
             if mode.hasPrefix("passports") { friendPhoto = Self.portrait("IntroAvatarA") }
         }
     }
@@ -512,6 +513,11 @@ private final class SocialUIResponses: @unchecked Sendable {
             }
             value = ["ok": true]
         case let path? where path.hasPrefix("/storage/v1/object/authenticated/profile-photos/"):
+            // Serve the red JPEG once. On tab returns only the retained photo can be visible.
+            if singleOwnerPhoto, let ownerPhotoPath, path == "/storage/v1/object/authenticated/profile-photos/\(ownerPhotoPath)" {
+                photoReadCount += 1
+                if photoReadCount > 1 { return (503, Data("{}".utf8), 0) }
+            }
             return (200, photo, 0)
         case "/rest/v1/rpc/set_profile_check_consent":
             consent = body["p_enabled"] as? Bool
@@ -694,10 +700,7 @@ private final class SocialUIProtocol: URLProtocol, @unchecked Sendable {
     override class func canInit(with request: URLRequest) -> Bool { true }
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
     override func startLoading() {
-        let (status, data, responseDelay) = SocialUIResponses.shared.response(request)
-        // Real photo downloads take time. A fixture that answers at once hides any flash of initials.
-        let isPhoto = request.url?.path.hasPrefix("/storage/v1/object/authenticated/profile-photos/") == true
-        let delay = responseDelay + (isPhoto ? UserDefaults.standard.double(forKey: "worldniche-photo-delay") : 0)
+        let (status, data, delay) = SocialUIResponses.shared.response(request)
         DispatchQueue.global().asyncAfter(deadline: .now() + delay) { [self] in
             lock.lock(); let cancelled = stopped; lock.unlock()
             guard !cancelled, let url = request.url,

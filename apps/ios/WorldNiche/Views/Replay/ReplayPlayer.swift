@@ -6,7 +6,20 @@ final class ReplayClock {
     private(set) var story: ReplayStory
     private var anchor = Date.now
     private var base = 0.0
-    private(set) var paused = false
+    private var suspended = false
+    #if DEBUG && targetEnvironment(simulator)
+    private static let holdForSkip = ProcessInfo.processInfo.arguments.contains("-worldniche-replay-hold-for-skip")
+    #endif
+
+    var paused: Bool {
+        #if DEBUG && targetEnvironment(simulator)
+        // Keep the controls available across slow UI queries, including after Watch again.
+        // Only a seek to the finale should let the ending play in this test.
+        if Self.holdForSkip && base < story.finale { return true }
+        #endif
+        return suspended
+    }
+
     /// Counts every jump, so cues can start again from the right moment.
     private(set) var run = 0
     private(set) var ended = false
@@ -28,10 +41,10 @@ final class ReplayClock {
     }
 
     func pause(_ value: Bool) {
-        guard value != paused else { return }
+        guard value != suspended else { return }
         base = time()
         anchor = .now
-        paused = value
+        suspended = value
         run += 1
     }
 

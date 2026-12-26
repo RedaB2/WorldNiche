@@ -8,6 +8,7 @@ from unittest.mock import Mock, patch
 
 from scripts import ci_changes as CHANGES, ci_simulator as SIMULATOR
 from scripts.ci_inventory import inventory
+from scripts.ci_shards import MAX_SHARDS, ui_shards
 from scripts.ci_plan import APP, UI, swift_suites
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -177,7 +178,7 @@ class ChangeRoutingTests(unittest.TestCase):
         self.assertIn("checks-${{ github.event_name }}-${{ github.ref }}", workflow)
         self.assertIn("github.event_name == 'workflow_dispatch' && 'Full UI checks'", workflow)
         self.assertIn("draft == true && 'Draft feedback' || 'Required checks'", workflow)
-        self.assertIn("if: always()\n    needs: [secrets, web, backend, swift, native]", workflow)
+        self.assertIn("if: always()\n    needs: [secrets, web, backend, swift, native, ui]", workflow)
 
 
 class SimulatorVerdictTests(unittest.TestCase):
@@ -189,15 +190,63 @@ class SimulatorVerdictTests(unittest.TestCase):
         self.assertEqual(SIMULATOR.test_minutes(80), 120)
         self.assertEqual(SIMULATOR.test_minutes(109), 150)
         workflow = (ROOT / ".github/workflows/ci.yml").read_text()
-        native = workflow.split("\n  native:", 1)[1].split("\n  gate:", 1)[0]
-        has_ui = "fromJSON(needs.secrets.outputs.plan).ui[0] != null"
-        self.assertIn("timeout-minutes: ${{ " + has_ui + " && 210 || 20 }}", native)
-        for flag in (" --check-environment", ""):
-            command = f"run: python3 scripts/ci_simulator.py{flag}\n"
-            self.assertIn(command, native)
-            step = native.split(command, 1)[0].rsplit("- name:", 1)[1]
-            self.assertIn(f"if: {has_ui}\n", step)
+        native, ui = workflow.split("\n  native:", 1)[1].split("\n  ui:", 1)
+        self.assertIn("timeout-minutes: 20", native)
         self.assertIn("mkdir -p outputs/ci\n          xcodebuild build-for-testing", native)
+        self.assertIn("if: fromJSON(needs.secrets.outputs.plan).ui[0] != null", ui)
+        self.assertIn("needs: [secrets, native]", ui)
+        self.assertIn("fail-fast: false", ui)
+        self.assertIn("timeout-minutes: 120", ui)
+        self.assertNotIn("build-for-testing", ui)
+        for i in range(1, MAX_SHARDS + 1):
+            self.assertIn(f"shard_{i}: ${{{{ matrix.number == {i} && steps.simulator.outputs.verified", ui)
+        for flag in (" --check-environment", ""):
+            self.assertIn(f"run: python3 scripts/ci_simulator.py{flag}\n", ui)
+
+    def test_balanced_matrix_covers_the_full_inventory_and_new_tests_once(self):
+        plan, _ = CHANGES.route("workflow_dispatch", {})
+        shards = ui_shards(plan)
+        self.assertEqual(len(shards), MAX_SHARDS)
+        self.assertEqual(shards, ui_shards({**plan, "ui": list(reversed(plan["ui"]))}))
+        self.assertEqual(ui_shards({"ui": [], "deny": []}), [])
+        self.assertEqual([part["number"] for part in shards], list(range(1, MAX_SHARDS + 1)))
+        self.assertEqual(shards[0]["ui"], plan["deny"])
+        self.assertEqual(len(shards[0]["ui"]), 1)
+        for key in ("ui", "deny"):
+            self.assertCountEqual([test for part in shards for test in part[key]], plan[key])
+        for part in shards:
+            self.assertTrue(part["ui"])
+            self.assertEqual(part["deny"], [test for test in part["ui"] if test in plan["deny"]])
+        new = ["FutureTests/testOne", "FutureTests/testTwo"]
+        self.assertCountEqual([test for part in ui_shards({"ui": new, "deny": []}) for test in part["ui"]], new)
+
+    def test_permission_alone_gets_both_runs_and_no_empty_shards(self):
+        permission = ["QuizReminderUITests/testFirstLaunchQuizReminderPermission"]
+        self.assertEqual(ui_shards({"ui": permission, "deny": permission}),
+                         [{"number": 1, "ui": permission, "deny": permission}])
+
+    def test_only_permission_reserves_a_worker_before_balancing(self):
+        names = [f"Suite/test{i}" for i in range(7)]
+        costs = dict(zip(names, [1, 100, 80, 60, 40, 20, 10]))
+        with patch("scripts.ci_shards.Path.read_text", return_value=json.dumps(costs)):
+            parts = ui_shards({"ui": names, "deny": [names[0]]})
+            ordinary = ui_shards({"ui": names, "deny": []})
+        # The permission test stays alone, even when it has the shortest duration.
+        self.assertEqual([p["ui"] for p in parts],
+                         [[names[0]], [names[1]], [names[2]], [names[3], names[6]], [names[4], names[5]]])
+        self.assertEqual([p["ui"] for p in ordinary],
+                         [[names[1]], [names[2]], [names[3]], [names[4]], [names[0], names[5], names[6]]])
+
+    def test_shared_build_requires_a_single_test_manifest(self):
+        with tempfile.TemporaryDirectory() as directory, patch.object(SIMULATOR, "PRODUCTS", Path(directory)):
+            with self.assertRaises(ValueError):
+                SIMULATOR.test_manifest()
+            manifest = Path(directory) / "app.xctestrun"
+            manifest.touch()
+            self.assertEqual(SIMULATOR.test_manifest(), manifest)
+            (Path(directory) / "stale.xctestrun").touch()
+            with self.assertRaises(ValueError):
+                SIMULATOR.test_manifest()
 
     def setUp(self):
         self.ui = ["JournalUITests/testExample", "DailyQuizUITests/testAnother"]
@@ -305,6 +354,9 @@ class SimulatorVerdictTests(unittest.TestCase):
 
         def capture(command, path, timeout, check=True, env=None):
             commands.append(command)
+            if command[2] in ("bootstatus", "spawn"):
+                # A hosted simctl client needed 160s to connect during cold startup.
+                self.assertGreater(timeout, 160)
             if "create" in command:
                 path.write_text("fixture-device\n")
             elif "test-without-building" in command:
@@ -317,17 +369,32 @@ class SimulatorVerdictTests(unittest.TestCase):
             return 0
 
         with tempfile.TemporaryDirectory() as directory, patch.object(SIMULATOR, "OUTPUT", Path(directory)), \
+                patch.object(SIMULATOR, "test_manifest", return_value=Path("app.xctestrun")), \
                 patch.object(SIMULATOR, "capture", side_effect=capture), patch.object(SIMULATOR, "report"):
             self.assertEqual(SIMULATOR.run_tests(), 0)
             self.assertTrue((Path(directory) / "allow/attempt-1/summary.json").exists())
         actions = [command[2] if command[0] == "xcrun" else command[1] for command in commands]
-        self.assertEqual(actions, ["create", "boot", "bootstatus", "test-without-building", "get", "shutdown", "delete"])
+        self.assertEqual(actions, ["create", "bootstatus", "spawn", "test-without-building", "get", "shutdown", "delete"])
         self.assertIn(SIMULATOR.RUNTIME, commands[0])
-        self.assertIn("-b", commands[2])
-        self.assertIn("platform=iOS Simulator,id=fixture-device", commands[3])
-        self.assertEqual([arg for arg in commands[3] if arg.startswith("-only-testing:")],
+        self.assertEqual(commands[1], ["xcrun", "simctl", "bootstatus", "fixture-device", "-b"])
+        self.assertEqual(commands[2], ["xcrun", "simctl", "spawn", "fixture-device", "launchctl", "bootout",
+                                      "user/501/com.apple.PosterBoard"])
+        invocation = commands[3]
+        self.assertIn("platform=iOS Simulator,id=fixture-device", invocation)
+        self.assertEqual(invocation[2:4], ["-xctestrun", "app.xctestrun"])
+        self.assertNotIn("-project", invocation)
+        self.assertEqual([arg for arg in invocation if arg.startswith("-only-testing:")],
                          [f"-only-testing:WorldNicheUITests/{test}" for test in self.ui])
         self.assertTrue(all(command[-1] == "fixture-device" for command in commands[-2:]))
+
+    def test_wallpaper_service_is_optional(self):
+        timeout = subprocess.TimeoutExpired("launchctl", SIMULATOR.SIMULATOR_SETUP_TIMEOUT)
+        for error in [RuntimeError("Service not loaded"), timeout]:
+            with self.subTest(error=error), patch.object(SIMULATOR, "capture", side_effect=error), \
+                    patch.object(SIMULATOR, "report") as report:
+                SIMULATOR.stop_wallpaper_previews("fixture-device", Path("attempt-1"))
+                report.assert_called_once()
+                self.assertEqual(report.call_args.args[1], "warning")
 
     def test_boot_timeout_never_starts_tests_and_still_cleans_up(self):
         commands = []
@@ -340,6 +407,7 @@ class SimulatorVerdictTests(unittest.TestCase):
             return 0
 
         with tempfile.TemporaryDirectory() as directory, patch.object(SIMULATOR, "OUTPUT", Path(directory)), \
+                patch.object(SIMULATOR, "test_manifest", return_value=Path("app.xctestrun")), \
                 patch.object(SIMULATOR, "capture", side_effect=capture), patch.object(SIMULATOR, "report"):
             self.assertEqual(SIMULATOR.run_attempt(1, "allow", self.ui), "environment-failure")
         self.assertFalse(any(command[0] == "xcodebuild" for command in commands))

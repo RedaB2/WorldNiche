@@ -9,9 +9,12 @@ import sys
 from time import monotonic
 
 OUTPUT = Path("outputs/ci/simulator")
+PRODUCTS = Path("outputs/ci/Products")
 RUNTIME = "com.apple.CoreSimulator.SimRuntime.iOS-27-2"
 RUNTIME_BUILD = "24B8117"
 DEVICE = "com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro-Max"
+# On a cold hosted Mac, a simctl client took 160s just to connect after boot.
+SIMULATOR_SETUP_TIMEOUT = 300
 PASSED = re.compile(r"^Test Case '-\[WorldNicheUITests\.(\w+) (\w+)\]' passed \((\d+(?:\.\d+)?) seconds\)\.$", re.M)
 
 
@@ -91,6 +94,26 @@ def test_minutes(count):
     return min(150, (3 * count + 1) // 2)
 
 
+def test_manifest():
+    manifests = list(PRODUCTS.glob("*.xctestrun"))
+    if len(manifests) != 1 or not manifests[0].is_file():
+        raise ValueError("Expected exactly one .xctestrun file from the current build.")
+    return manifests[0]
+
+
+def stop_wallpaper_previews(device_id, directory):
+    # On fresh iOS 27.2 phones, rendering the lock screen gallery delayed
+    # XCTest's app exit notifications past its 60-second deadline.
+    start = monotonic()
+    try:
+        capture(["xcrun", "simctl", "spawn", device_id, "launchctl", "bootout", "user/501/com.apple.PosterBoard"],
+                directory / "posterboard.log", SIMULATOR_SETUP_TIMEOUT)
+    except (RuntimeError, subprocess.TimeoutExpired) as error:
+        report(f"Could not stop simulator wallpaper previews. Continuing with all tests. {error}", "warning")
+    else:
+        report(f"Stopped simulator wallpaper previews in {monotonic() - start:.1f}s.")
+
+
 def run_attempt(number, permission, expected):
     directory = OUTPUT / permission / f"attempt-{number}"
     directory.mkdir(parents=True, exist_ok=False)
@@ -98,19 +121,21 @@ def run_attempt(number, permission, expected):
     phase = "simulator setup"
     bundle = directory / "tests.xcresult"
     try:
+        manifest = test_manifest()
         start = monotonic()
         capture(["xcrun", "simctl", "create", f"WorldNiche-CI-{permission}-{number}", DEVICE, RUNTIME],
                 directory / "device.txt", 60)
         device_id = (directory / "device.txt").read_text().strip()
-        capture(["xcrun", "simctl", "boot", device_id], directory / "boot.log", 60)
-        capture(["xcrun", "simctl", "bootstatus", device_id, "-b"], directory / "bootstatus.log", 300)
+        # Start the phone and wait for it in one simctl process.
+        capture(["xcrun", "simctl", "bootstatus", device_id, "-b"], directory / "bootstatus.log",
+                SIMULATOR_SETUP_TIMEOUT)
+        stop_wallpaper_previews(device_id, directory)
         phase = "UI test execution"
         ready = monotonic()
         minutes = test_minutes(len(expected))
         code = capture([
             "xcodebuild", "test-without-building",
-            "-project", "apps/ios/WorldNiche.xcodeproj", "-scheme", "WorldNiche",
-            "-derivedDataPath", "outputs/ci/DerivedData",
+            "-xctestrun", str(manifest),
             "-destination", f"platform=iOS Simulator,id={device_id}",
             "-parallel-testing-enabled", "NO", "-resultBundlePath", str(bundle),
             *(f"-only-testing:WorldNicheUITests/{test}" for test in expected),

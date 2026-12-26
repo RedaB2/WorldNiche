@@ -36,18 +36,26 @@ final class FriendPassportUITests: XCTestCase {
 
     @MainActor func testOpeningInvitationConnectsWithoutConfirmation() throws {
         let app = XCUIApplication()
-        app.launchArguments = ["-worldniche-skip-intro", "-worldniche-social-fixture", "passports",
-                               "-worldniche-reading-fixture", "ready", "-worldniche-test-invite"]
+        let fixture = ["-worldniche-skip-intro", "-worldniche-social-fixture", "passports",
+                       "-worldniche-reading-fixture", "ready"]
+        app.launchArguments = fixture + ["-worldniche-test-invite"]
         app.launch()
         let banner = app.staticTexts["friendConnectedBanner"]
         XCTAssertTrue(banner.waitForExistence(timeout: 10))
+        XCTAssertTrue(banner.waitForNonExistence(timeout: 8))
+
+        // Only the URL delivers the second invitation. Keep its banner up for the tap.
+        app.terminate()
+        app.launchArguments = fixture + ["-worldniche-hold-friend-banner"]
+        let link = try XCTUnwrap(URL(string: "worldniche://invite/" + String(repeating: "b", count: 64)))
+        app.open(link)
+        if ProcessInfo.processInfo.environment["WORLDNICHE_UI_TEST_DISPLAY_ID"] == "3" {
+            XCTAssertGreaterThan(min(app.frame.width, app.frame.height), 600, "Use the unfolded Duo")
+        }
+        XCTAssertTrue(banner.waitForExistence(timeout: 8))
         XCTAssertEqual(banner.label, "You’re friends with Jun")
         XCTAssertFalse(app.navigationBars["Friend invitation"].exists)
         XCTAssertFalse(app.buttons["connectFriend"].exists)
-        XCTAssertTrue(banner.waitForNonExistence(timeout: 8))
-        let link = try XCTUnwrap(URL(string: "worldniche://invite/" + String(repeating: "b", count: 64)))
-        app.open(link)
-        XCTAssertTrue(banner.waitForExistence(timeout: 8))
         tap(app.buttons["dismissFriendBanner"])
         XCTAssertTrue(banner.waitForNonExistence(timeout: 5))
         XCTAssertFalse(app.navigationBars["Friend invitation"].exists)

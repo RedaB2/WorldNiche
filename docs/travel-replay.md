@@ -49,3 +49,5 @@ Photos are read on the device. The replay shows pictures from the trips it stops
 `bash apps/ios/Scripts/test_replay.sh` covers trip finding, length up to thousands of trips, the camera and every way trips can reach a Journal. `ReplayUITests` covers both flows on a phone and an unfolded Duo.
 
 Simulator arguments: `-worldniche-replay-fixture first` shows the welcome. Combine it with `-worldniche-social-fixture gate-new` for a new account, `gate-history` for an account with trips, or `gate-again` to relaunch without resetting. `-worldniche-photo-hints world` supplies nine synthetic trips, and `crowded` supplies 400. Without it the simulator's photo library is searched.
+
+Only the button hit test passes `-worldniche-replay-hold-for-skip`. It holds playback until Skip is tapped, including after Watch again, so a missed tap cannot pass by waiting out the replay. The 400-trip timing test runs at normal speed.
