@@ -5,6 +5,7 @@ from pathlib import Path
 import re
 import subprocess
 import tempfile
+import threading
 import unittest
 from unittest.mock import patch
 
@@ -97,6 +98,26 @@ class PlanTests(unittest.TestCase):
             (folder / "test_unreviewed.sh").touch()
             with self.assertRaises(ValueError):
                 swift_suites(Path(tmp))
+
+    def test_swift_compiles_overlap_and_preserve_exact_evidence(self):
+        names = ["globe", "journal", "replay", "social", "travel", "trip_photos"]
+        started = threading.Barrier(3, timeout=5)
+        first = {"replay", "social", "trip_photos"}
+
+        def compile_suite(command, cwd, check):
+            self.assertEqual(cwd, ROOT)
+            self.assertTrue(check)
+            if Path(command[1]).stem[5:] in first:
+                started.wait()
+
+        with tempfile.TemporaryDirectory() as tmp, patch("scripts.ci_plan.subprocess.run", side_effect=compile_suite) as run:
+            output = Path(tmp) / "output"
+            with patch.dict(os.environ, CI_SWIFT=json.dumps(names), GITHUB_OUTPUT=str(output)):
+                run_swift()
+            scripts = [call.args[0][1] for call in run.call_args_list]
+            self.assertCountEqual(scripts[:3], [str(self.suites[name]) for name in first])
+            self.assertCountEqual(scripts, [str(self.suites[name]) for name in names])
+            self.assertEqual(json.loads(output.read_text().split("=", 1)[1]), names)
 
     def test_swift_evidence_is_emitted_only_after_complete_success(self):
         with tempfile.TemporaryDirectory() as tmp, patch("scripts.ci_plan.subprocess.run") as run:
