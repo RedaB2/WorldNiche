@@ -4,6 +4,7 @@ import UIKit
 struct PostVisitSettings: View {
     @Environment(SocialStore.self) private var social
     @Environment(\.openURL) private var openURL
+    @Environment(\.dynamicTypeSize) private var type
     @State private var setup = false
     @State private var confirmBackground = false
     private let reminders = PostVisitReminders.shared
@@ -23,11 +24,12 @@ struct PostVisitSettings: View {
 
             if let code = reminders.home, let country = CountryRepository.country(id: code) {
                 Button { setup = true } label: {
-                    HStack {
-                        Text("Home country")
-                        Spacer()
+                    let layout = type.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading))
+                                                         : AnyLayout(HStackLayout())
+                    layout {
+                        Text("Home country").frame(maxWidth: .infinity, alignment: .leading)
                         Text("\(country.flag) \(country.name)").foregroundStyle(Palette.muted)
-                        Image(systemName: "chevron.right").font(.caption)
+                        if !type.isAccessibilitySize { Image(systemName: "chevron.right").font(.caption) }
                     }
                 }.accessibilityIdentifier("changeHome")
             }
@@ -47,7 +49,7 @@ struct PostVisitSettings: View {
                 }
             }
         } header: {
-            Text("Travel")
+            PaperSectionTitle("Travel")
         } footer: {
             Text(status)
                 .fixedSize(horizontal: false, vertical: true)
@@ -121,6 +123,7 @@ private struct LocationSettingsButton: View {
 struct PostVisitSetup: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var phase
+    @Environment(\.dynamicTypeSize) private var type
     @Environment(SocialStore.self) private var social
     @State private var choice: String?
     @State private var choosing = false
@@ -145,7 +148,7 @@ struct PostVisitSetup: View {
                         }
                     }
                     VStack(alignment: .leading, spacing: 12) {
-                        Text("Home country").font(.headline)
+                        PaperSectionTitle("Home country")
                         Text("We skip home, even if you’re already abroad.").foregroundStyle(Palette.muted)
                             .font(.subheadline).fixedSize(horizontal: false, vertical: true)
                         Button { choosing = true } label: {
@@ -168,6 +171,7 @@ struct PostVisitSetup: View {
                         Label("While open, WorldNiche checks approximate location on this device. Coordinates aren’t saved. After setup, you can also turn on reminders while the app is closed.", systemImage: "location")
                         Label("A notification may show the country on your Lock Screen.", systemImage: "bell")
                     }
+                    if type.isAccessibilitySize { confirmHome }
                 }
                 .font(.subheadline).padding(.horizontal, 24).padding(.vertical, 16)
                 .frame(maxWidth: 530).frame(maxWidth: .infinity)
@@ -175,21 +179,9 @@ struct PostVisitSetup: View {
             .scrollBounceBehavior(.basedOnSize)
             .background(Palette.paper).foregroundStyle(Palette.pine)
             .safeAreaInset(edge: .bottom) {
-                let canSave = choice != nil && choice != reminders.home && reminders.ready && !reminders.busy && phase == .active
-                Button {
-                    guard let choice, phase == .active else { return }
-                    didConfirm()
-                    reminders.setHome(choice)
-                    dismiss()
-                } label: {
-                    Text(reminders.enabled ? "Save home country" : "Turn on reminders")
-                        .font(.headline).frame(maxWidth: .infinity)
+                if !type.isAccessibilitySize {
+                    confirmHome.padding(.horizontal, 24).padding(.vertical, 12).frame(maxWidth: 530).background(Palette.paper)
                 }
-                .buttonStyle(.borderedProminent).controlSize(.large).buttonBorderShape(.capsule)
-                .tint(Palette.forest).foregroundStyle(canSave ? .white : Palette.pine)
-                .disabled(!canSave)
-                .accessibilityIdentifier("postVisitEnable")
-                .padding(.horizontal, 24).padding(.vertical, 12).frame(maxWidth: 530).background(Palette.paper)
             }
             .navigationTitle("Post-visit reminders").navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -204,18 +196,51 @@ struct PostVisitSetup: View {
         .presentationDetents(reminders.enabled ? [.medium, .large] : [.height(setupHeight), .large])
         .presentationDragIndicator(.visible)
     }
+
+    private var confirmHome: some View {
+        let canSave = choice != nil && choice != reminders.home && reminders.ready && !reminders.busy && phase == .active
+        return Button {
+            guard let choice, phase == .active else { return }
+            didConfirm()
+            reminders.setHome(choice)
+            dismiss()
+        } label: {
+            Text(reminders.enabled ? "Save home country" : "Turn on reminders")
+                .font(.headline).multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity)
+        }
+        .buttonStyle(.borderedProminent).controlSize(.large).buttonBorderShape(.capsule)
+        .tint(Palette.forest).foregroundStyle(canSave ? .white : Palette.pine)
+        .disabled(!canSave)
+        .accessibilityIdentifier("postVisitEnable")
+    }
 }
 
 private struct HomePicker: View {
     @Environment(\.dismiss) private var dismiss
     @Binding var choice: String?
     @State private var search = ""
+
+    private var matches: [Country] {
+        let term = search.trimmingCharacters(in: .whitespacesAndNewlines)
+        return CountryRepository.countries.filter {
+            term.isEmpty || $0.name.localizedStandardContains(term) || $0.id == term.uppercased()
+        }
+    }
+
     var body: some View {
         NavigationStack {
             List {
-                ForEach(CountryRepository.countries.filter {
-                    search.isEmpty || $0.name.localizedStandardContains(search) || $0.id == search.uppercased()
-                }) { country in
+                let countries = matches
+                if countries.isEmpty {
+                    Section {
+                        PaperNotice(symbol: "magnifyingglass", title: "No countries found",
+                                    detail: "Try another spelling or a two-letter country code.")
+                        Button("Clear search") { search = "" }
+                            .accessibilityIdentifier("clearHomeSearch")
+                    }.paperRows()
+                }
+                ForEach(countries) { country in
                     Button {
                         choice = country.id
                         dismiss()
@@ -227,12 +252,35 @@ private struct HomePicker: View {
                             if country.id == choice { Image(systemName: "checkmark") }
                         }.frame(minHeight: 36)
                     }.accessibilityIdentifier("home_\(country.id)")
+                }.paperRows()
+            }
+            .paperList()
+            .scrollDismissesKeyboard(.interactively)
+            .searchable(text: $search, placement: .navigationBarDrawer(displayMode: .always), prompt: "Country")
+            .navigationTitle("Home country")
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
+        }
+    }
+}
+
+struct ReminderPreferences: View {
+    @Environment(\.dismiss) private var dismiss
+    var includeQuiz = false
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                PostVisitSettings().paperRows()
+                if includeQuiz { QuizReminderSettings().paperRows() }
+            }
+            .paperList()
+            .navigationTitle("Reminders")
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") { dismiss() }
+                        .accessibilityIdentifier(includeQuiz ? "upgradeRemindersDone" : "postVisitPreferencesDone")
                 }
             }
-            .scrollContentBackground(.hidden).background(Palette.paper)
-            .searchable(text: $search, placement: .navigationBarDrawer(displayMode: .always), prompt: "Country")
-            .navigationTitle("Home country").navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
         }
     }
 }
@@ -326,13 +374,7 @@ struct PostVisitOffer: View {
             PostVisitSetup { preferences = true }
         }
         .sheet(isPresented: $showPreferences, onDismiss: { preferences = false }) {
-            NavigationStack {
-                Form { PostVisitSettings() }
-                    .navigationTitle("Reminders")
-                    .toolbar { ToolbarItem(placement: .confirmationAction) {
-                        Button("Done") { showPreferences = false }
-                    } }
-            }
+            ReminderPreferences()
         }
     }
 

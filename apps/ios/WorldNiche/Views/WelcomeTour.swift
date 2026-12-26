@@ -188,7 +188,10 @@ struct TourOverlay: View {
                 .font(.subheadline.monospacedDigit()).foregroundStyle(PassportMap.gold)
             Text(stop.title).font(.title2.bold()).accessibilityAddTraits(.isHeader)
                 .accessibilityIdentifier("tourTitle").accessibilityFocused($focused)
-            Text(tour.isUpgrade ? stop.upgradeDetail : stop.detail).font(.body).fixedSize(horizontal: false, vertical: true)
+            let detail = type.isAccessibilitySize && stop == .journal
+                ? "Tap a country to give it stars or add photos. Use Reorder to move countries with the same stars."
+                : tour.isUpgrade ? stop.upgradeDetail : stop.detail
+            Text(detail).font(.body).fixedSize(horizontal: false, vertical: true)
         }.frame(maxWidth: .infinity, alignment: .leading)
     }
 }

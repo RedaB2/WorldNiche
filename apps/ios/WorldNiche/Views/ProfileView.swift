@@ -1,6 +1,5 @@
 import AuthenticationServices
 import LinkPresentation
-import PhotosUI
 import SwiftUI
 import UIKit
 
@@ -43,30 +42,24 @@ struct ProfileView: View {
     @Environment(SocialStore.self) private var social
     @Environment(DiscoveryJournal.self) private var journal
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-    @State private var editing: ProfileStampSide?
+    @State private var editing: ProfileEditDraft?
     @State private var showSettings = false
     @State private var loggingVisit = false
     @State private var selectedFriend: ExplorerFriend?
     @State private var directory = FriendPassports()
     @State private var showPostcards = false
-    @State private var sharedItem: ProfileSharedItem?
 
     var body: some View {
         if social.isSignedIn && !social.hasLoadedProfile {
             NavigationStack {
-                VStack(spacing: 18) {
-                    if social.isBusy || social.errorMessage == nil {
-                        ProgressView("Loading your profile…")
-                    } else {
-                        Text("Profile unavailable").scaledFont(size: 30, design: .serif)
-                        Text("Check your connection. Your saved choices haven’t changed.")
-                            .multilineTextAlignment(.center).foregroundStyle(Palette.muted)
-                        Button.haptic("Try again") { Task { await social.refresh() } }
-                            .buttonStyle(.glassProminent).tint(Palette.forest)
-                            .accessibilityIdentifier("retryLoadProfile")
-                    }
+                ScrollView {
+                    ProfileLoadStatus()
+                        .padding(24)
+                        .frame(maxWidth: 480)
+                        .frame(maxWidth: .infinity)
                 }
-                .padding(24).frame(maxWidth: .infinity, maxHeight: .infinity)
+                .defaultScrollAnchor(.center, for: .alignment)
+                .scrollBounceBehavior(.basedOnSize)
                 .background(Palette.paper)
                 .navigationTitle("Profile").navigationBarTitleDisplayMode(.inline)
                 .toolbar {
@@ -92,7 +85,7 @@ struct ProfileView: View {
                     ProfileStringPage(name: profile.ownerDisplayName, countries: travel.stamps.map(\.country),
                                       stamps: social.profileStamps, visits: travel.visits.count,
                                       disabled: social.deletionPending,
-                                      onSelect: { editing = $0 }, onEdit: { editing = .left },
+                                      onSelect: { editing = ProfileEditDraft(side: $0) }, onEdit: { editing = ProfileEditDraft() },
                                       onLogVisit: { loggingVisit = true }, refresh: refresh) {
                         ProfilePhotoAvatar(symbol: profile.avatar, displayName: profile.ownerDisplayName,
                                            path: profile.ownerAvatarPath, localID: profile.localAvatarID, fills: true)
@@ -123,13 +116,12 @@ struct ProfileView: View {
                         .accessibilityIdentifier("profileSettings")
                 }
             }
-            .sheet(item: $editing) { side in ProfileEditorView(initialSide: side) }
+            .sheet(item: $editing) { ProfileEditorView(draft: $0) }
             .sheet(isPresented: $showSettings) { ProfileSettingsView() }
             .fullScreenCover(item: $selectedFriend) { friend in
                 if let owner = social.passportOwner { ProfileFriendView(owner: owner, friendID: friend.id) }
             }
             .sheet(isPresented: $showPostcards) { FriendsPostcardsView() }
-            .sheet(item: $sharedItem) { item in ProfileShareSheet(url: item.url, invitationTitle: item.invitationTitle) }
             .sheet(isPresented: $loggingVisit) { VisitEditor() }
             .watchPassports(directory, enabled: selectedFriend == nil && !showPostcards && editing == nil && !showSettings && !loggingVisit)
             .task { await social.refresh() }
@@ -182,38 +174,20 @@ struct ProfileView: View {
 
     private var friendsSection: some View {
         VStack(alignment: .leading, spacing: 12) {
-            let layout = dynamicTypeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading))
-                                                             : AnyLayout(HStackLayout())
-            layout {
-                Text("Friends").scaledFont(size: 32, weight: .semibold, design: .serif).foregroundStyle(Palette.pine)
-                    .accessibilityAddTraits(.isHeader)
-                if !dynamicTypeSize.isAccessibilitySize { Spacer() }
-                if social.isConfigured {
-                    Button.haptic {
-                        Task {
-                            if let url = await social.createInvitation() {
-                                sharedItem = ProfileSharedItem(url: url, invitationTitle: social.profile?.invitationTitle)
-                            }
-                        }
-                    } label: {
-                        Label("Add a friend", systemImage: "person.badge.plus")
-                            .font(.subheadline.bold()).frame(minHeight: 28)
-                    }
-                    .buttonStyle(.glassProminent).tint(Palette.forest)
-                    .disabled(social.isBusy || social.deletionPending || social.profile?.communityRestricted == true)
-                    .accessibilityIdentifier("inviteFriend")
-                }
-            }
             if !social.isConfigured {
                 Label("Friend invitations are unavailable.", systemImage: "person.2")
                     .font(.subheadline).foregroundStyle(Palette.muted)
             } else {
-                Text("Send to one person. When they open it in WorldNiche, you both share Passport countries and exploration counts.")
-                    .font(.footnote).foregroundStyle(Palette.muted)
-                    .accessibilityIdentifier("friendSharingDisclosure")
+                InviteFriendButton(showsHeading: true)
+                if social.isLoadingFriends || social.friendsLoadFailed {
+                    FriendsLoadStatus()
+                }
                 if social.friends.isEmpty {
-                    ContentUnavailableView("Travel together", systemImage: "person.2",
-                        description: Text("Send a personal invitation to compare your maps."))
+                    if !social.isLoadingFriends && !social.friendsLoadFailed {
+                        PaperNotice(symbol: "person.2", title: "Travel together",
+                                    detail: "Send a personal invitation to compare your maps.")
+                            .editorialCard()
+                    }
                 } else {
                     if let message = directory.message {
                         Label(message, systemImage: "info.circle").font(.footnote).foregroundStyle(Palette.muted)
@@ -232,6 +206,124 @@ struct ProfileView: View {
                         }
                     }
                 }
+            }
+        }
+    }
+}
+
+struct ProfileLoadStatus: View {
+    var forInvitation = false
+    @Environment(SocialStore.self) private var social
+
+    var body: some View {
+        VStack(spacing: 18) {
+            if social.isLoadingProfile {
+                ProgressView("Loading your profile…")
+                    .accessibilityIdentifier("loadingProfile")
+            } else {
+                PaperNotice(symbol: "person.crop.circle.badge.exclamationmark", title: "Profile unavailable",
+                            detail: "Check your connection. Your saved choices haven’t changed.")
+                Button.haptic("Try again") {
+                    Task {
+                        if forInvitation { await social.acceptInvitation() }
+                        else { await social.refresh() }
+                    }
+                }
+                .buttonStyle(ProfilePrimaryButton())
+                .accessibilityIdentifier(forInvitation ? "retryInvitationProfile" : "retryLoadProfile")
+            }
+        }
+        .foregroundStyle(Palette.pine)
+    }
+}
+
+struct FriendsLoadStatus: View {
+    @Environment(SocialStore.self) private var social
+    @State private var retrying = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if retrying || social.isLoadingFriends {
+                ProgressView("Loading friends…").accessibilityIdentifier("loadingFriends")
+            } else if social.friendsLoadFailed {
+                Label(social.friends.isEmpty ? "We couldn’t load your friends." : "Your friends list may be out of date.",
+                      systemImage: "person.2").font(.subheadline)
+                    .fixedSize(horizontal: false, vertical: true)
+                Button.haptic("Try again") {
+                    retrying = true
+                    Task {
+                        await social.refreshVisibleProfiles(force: true)
+                        retrying = false
+                    }
+                }
+                .buttonStyle(.plain).font(.subheadline.weight(.semibold)).frame(minHeight: 44)
+                .disabled(!social.canRefreshFriends)
+                .accessibilityIdentifier("retryLoadFriends")
+            }
+        }
+        .foregroundStyle(Palette.pine)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+/// A personal invitation always travels with the same sharing disclosure.
+struct InviteFriendButton: View {
+    var showsHeading = false
+    @Environment(SocialStore.self) private var social
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @State private var creating = false
+    @State private var failure: String?
+    @State private var sharedItem: ProfileSharedItem?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            let stack = typeSize.isAccessibilitySize || !showsHeading
+            let layout = stack ? AnyLayout(VStackLayout(alignment: .leading)) : AnyLayout(HStackLayout())
+            layout {
+                if showsHeading {
+                    Text("Friends").scaledFont(size: 32, weight: .semibold, design: .serif).foregroundStyle(Palette.pine)
+                        .accessibilityAddTraits(.isHeader)
+                    if !stack { Spacer() }
+                }
+                Button.haptic(action: invite) {
+                    HStack(spacing: 8) {
+                        if creating { ProgressView().tint(.white).accessibilityHidden(true) }
+                        else { Image(systemName: "person.badge.plus").accessibilityHidden(true) }
+                        Text(creating ? "Creating link…" : "Add a friend")
+                            .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
+                    }
+                    .font(.subheadline.bold()).foregroundStyle(.white)
+                    .padding(.vertical, 8).padding(.horizontal, 14).frame(minHeight: 44)
+                    .background(Palette.forest, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+                }
+                .buttonStyle(.plain)
+                .disabled(creating || social.isBusy || social.deletionPending || social.profile?.communityRestricted == true)
+                .accessibilityIdentifier("inviteFriend")
+            }
+            if let failure {
+                ProfileStatusMessage(message: failure)
+                    .accessibilityIdentifier("inviteFriendError")
+            }
+            Text("Send to one person. When they open it in WorldNiche, you both share Passport countries and exploration counts.")
+                .font(.footnote).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("friendSharingDisclosure")
+        }
+        .sheet(item: $sharedItem) { item in ProfileShareSheet(url: item.url, invitationTitle: item.invitationTitle) }
+    }
+
+    private func invite() {
+        guard !creating, !social.isBusy, let owner = social.activeOwner else { return }
+        creating = true
+        failure = nil
+        Task {
+            defer { creating = false }
+            let url = await social.createInvitation()
+            guard social.activeOwner == owner else { return }
+            if let url {
+                sharedItem = ProfileSharedItem(url: url, invitationTitle: social.profile?.invitationTitle)
+            } else {
+                failure = social.errorMessage ?? "We couldn’t create a link. Try again."
+                social.errorMessage = nil
             }
         }
     }
@@ -284,54 +376,53 @@ struct ExplorerAvatar: View {
     }
 }
 
+/// Keep unsaved edits with the presenting profile when iOS replaces its sheet.
+@MainActor @Observable
+private final class ProfileEditDraft: Identifiable {
+    var workspaceID: UUID?
+    var name = ""
+    var sharing: Bool?
+    var automaticChecks = false
+    var side: ProfileStampSide
+    var stamps: [Country]?
+    var photo = ProfilePhotoDraft()
+    var submitting = false
+    var attemptedSave = false
+
+    init(side: ProfileStampSide = .left) { self.side = side }
+}
+
 struct ProfileSetupView: View {
+    @State private var draft = ProfileEditDraft()
     var onFinish: (() -> Void)? = nil
     var onCancel: (() -> Void)? = nil
 
     var body: some View {
-        ProfileEditorView(isSetup: true, onFinish: onFinish, onCancel: onCancel)
+        ProfileEditorView(draft: draft, isSetup: true, onFinish: onFinish, onCancel: onCancel)
     }
 }
 
 private struct ProfileEditorView: View {
+    @Bindable var draft: ProfileEditDraft
     var isSetup = false
-    var initialSide: ProfileStampSide = .left
     var onFinish: (() -> Void)? = nil
     var onCancel: (() -> Void)? = nil
     @Environment(SocialStore.self) private var social
     @Environment(\.dismiss) private var dismiss
-    @State private var name = ""
-    @State private var sharing: Bool?
-    @State private var automaticChecks = false
-    @State private var workspaceID: UUID?
-    @State private var attemptedSave = false
-    @State private var submitting = false
-    @State private var stampSide = ProfileStampSide.left
-    @State private var stampDraft: [Country]?
-    @State private var selectedPortrait: ProfilePortrait?
-    @State private var selectedPhoto: PhotosPickerItem?
-    @State private var selectedPhotoData: Data?
-    @State private var removePhoto = false
-    @State private var photoLoading = false
-    @State private var photoError: String?
     @State private var showSettings = false
     @FocusState private var nameFocused: Bool
 
-    private var trimmedName: String { name.trimmingCharacters(in: .whitespacesAndNewlines) }
-    private var validName: Bool {
-        !trimmedName.isEmpty && trimmedName.caseInsensitiveCompare("Explorer") != .orderedSame
-    }
-    private var hasPhoto: Bool {
-        selectedPhotoData != nil || (!removePhoto && (social.profile?.editableAvatarPath != nil || social.profile?.localAvatarID != nil))
-    }
+    private var trimmedName: String { draft.name.trimmingCharacters(in: .whitespacesAndNewlines) }
+    private var validName: Bool { ProfileIdentity.validationMessage(for: draft.name) == nil }
+    private var needsConsent: Bool { social.profile?.profileCheckConsentRecorded != true }
 
     private var countries: [Country] { PassportSummary(social.travel.visits).stamps.map(\.country) }
 
     private func portrait(_ size: CGFloat) -> some View {
         ProfilePhotoAvatar(symbol: social.profile?.avatar ?? "globe", displayName: trimmedName,
-                           path: removePhoto ? nil : social.profile?.editableAvatarPath,
-                           localID: removePhoto ? nil : social.profile?.localAvatarID,
-                           previewData: selectedPhotoData, size: size)
+                           path: draft.photo.removePhoto ? nil : social.profile?.editableAvatarPath,
+                           localID: draft.photo.removePhoto ? nil : social.profile?.localAvatarID,
+                           previewData: draft.photo.data, size: size)
             .accessibilityIdentifier("profilePhotoPreview")
     }
 
@@ -339,76 +430,69 @@ private struct ProfileEditorView: View {
         NavigationStack {
             Form {
                 if let profile = social.profile, profile.needsProfileAttention {
-                    Section { ProfileModerationNotice(profile: profile) }
+                    Section { ProfileModerationNotice(profile: profile) }.paperRows()
                 }
-                if !isSetup {
+                if isSetup {
                     Section {
-                        ProfileStampPicker(countries: countries, stamps: stampDraft ?? social.profileStamps,
-                                           side: $stampSide, draft: $stampDraft, portrait: portrait)
+                        ProfileSetupCard(name: $draft.name, focused: $nameFocused, countries: countries,
+                                         stamps: social.profileStamps, photo: draft.photo)
+                            .listRowInsets(EdgeInsets(top: 8, leading: 4, bottom: 4, trailing: 4))
+                            .listRowBackground(Color.clear)
+                    }
+                } else {
+                    Section {
+                        ProfileStampPicker(countries: countries, stamps: draft.stamps ?? social.profileStamps,
+                                           side: $draft.side, draft: $draft.stamps, portrait: portrait)
                             .listRowInsets(EdgeInsets())
                             .listRowBackground(Color.clear)
                             .onChange(of: countries.map(\.id)) { _, _ in
-                                stampDraft = nil
-                                stampSide = .left
+                                draft.stamps = nil
+                                draft.side = .left
                             }
                     }
+                    editIdentity
                 }
-                nameSection
-                photoSection
                 Section {
                     Toggle("Quiz scores & postcards", isOn: Binding(
-                        get: { sharing ?? social.profile?.shareExploration ?? false },
-                        set: { sharing = $0 }
+                        get: { draft.sharing ?? social.profile?.shareExploration ?? false },
+                        set: { draft.sharing = $0 }
                     ))
                         .accessibilityIdentifier("profileSharingToggle")
                         .disabled(!social.isSignedIn || social.profile?.communityRestricted == true)
                 } footer: {
                     Text("Compare weekly scores and send postcards. Turning this off revokes sent cards. Your friend connections stay the same.")
                 }
-                if attemptedSave, let message = social.errorMessage {
-                    Section { ProfileStatusMessage(message: message) }
+                .paperRows()
+                if draft.attemptedSave, let message = social.errorMessage {
+                    Section { ProfileStatusMessage(message: message) }.paperRows()
                 }
                 if isSetup {
                     Section {
-                        if social.profile?.profileCheckConsentRecorded != true {
-                            Text(profileCheckDisclosure)
-                                .font(.footnote).foregroundStyle(Palette.muted)
-                                .accessibilityIdentifier("signupProfileConsent")
-                        }
-                        Button.haptic(submitting ? "Saving…" : social.profile?.profileCheckConsentRecorded == true ? "Continue" : "Allow automatic checks") {
-                            if social.profile?.profileCheckConsentRecorded != true { automaticChecks = true }
-                            save()
-                        }
-                        .frame(maxWidth: .infinity, minHeight: 34)
-                        .buttonStyle(.glassProminent).tint(Palette.forest)
-                        .disabled(!validName || social.isBusy || social.deletionPending || photoLoading)
-                        .accessibilityIdentifier("completeProfileSetup")
-                        if social.profile?.profileCheckConsentRecorded != true {
-                            Button.haptic("Continue without automatic checks") {
-                                automaticChecks = false
+                        VStack(spacing: 18) {
+                            if needsConsent { ProfileCheckDisclosure() }
+                            ProfileCheckActions(needsConsent: needsConsent, saving: draft.submitting,
+                                                enabled: validName && !social.isBusy && !draft.photo.loading) { allow in
+                                if needsConsent { draft.automaticChecks = allow }
                                 save()
                             }
-                            .frame(maxWidth: .infinity, minHeight: 44)
-                            .disabled(!validName || social.isBusy || social.deletionPending || photoLoading)
-                            .accessibilityIdentifier("completeProfileWithoutChecks")
                         }
-                    } footer: {
-                        if social.profile?.profileCheckConsentRecorded != true {
-                            Text("Without automatic checks, our team reviews updates. This may take longer.")
-                        }
+                        .frame(maxWidth: .infinity)
+                        .listRowInsets(EdgeInsets(top: 8, leading: 4, bottom: 4, trailing: 4))
+                        .listRowBackground(Color.clear)
                     }
                 }
                 Section {
                     Link("Community guidelines", destination: social.communityURL)
                     if let url = social.privacyPolicyURL { Link("Privacy policy", destination: url) }
                 }
+                .paperRows()
             }
-            .disabled(social.deletionPending || submitting)
-            .scrollContentBackground(.hidden)
-            .background(Palette.paper)
+            .profileNameFeedback(draft.name, focused: nameFocused)
+            .disabled(social.deletionPending || draft.submitting)
+            .scrollDismissesKeyboard(.interactively)
+            .paperList()
             .listSectionSpacing(.compact)
             .navigationTitle(isSetup ? "Your profile" : "Customize profile")
-            .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     if isSetup {
@@ -419,145 +503,78 @@ private struct ProfileEditorView: View {
                                 .accessibilityIdentifier("setupSettings")
                         }
                     } else {
-                        Button.haptic("Cancel") { dismiss() }.disabled(social.isBusy || submitting)
+                        Button.haptic("Cancel") { dismiss() }.disabled(social.isBusy || draft.submitting)
                     }
                 }
                 if !isSetup {
                     ToolbarItem(placement: .confirmationAction) {
-                        Button.haptic(submitting ? "Saving…" : "Done") { save() }
+                        Button.haptic(draft.submitting ? "Saving…" : "Done") { save() }
                             .buttonStyle(.glassProminent).tint(Palette.forest)
-                            .disabled(!validName || social.isBusy || social.deletionPending || photoLoading || submitting)
+                            .disabled(!validName || social.isBusy || social.deletionPending || draft.photo.loading || draft.submitting)
                             .accessibilityIdentifier("saveProfile")
                     }
                 }
             }
-            .interactiveDismissDisabled(social.isBusy || photoLoading || submitting)
+            .interactiveDismissDisabled(social.isBusy || draft.photo.loading || draft.submitting)
             .sheet(isPresented: $showSettings) { ProfileSettingsView() }
-            .task(id: selectedPhoto) {
-                guard let selectedPhoto else { photoLoading = false; return }
-                photoLoading = true
-                photoError = nil
-                defer { if self.selectedPhoto == selectedPhoto { photoLoading = false } }
-                do {
-                    guard let photo = try await selectedPhoto.loadTransferable(type: SelectedAvatarPhoto.self), !Task.isCancelled else { return }
-                    guard workspaceID == social.travel.workspaceID, social.activeOwner != nil else { return }
-                    selectedPortrait = nil
-                    selectedPhotoData = photo.data
-                    removePhoto = false
-                } catch {
-                    guard !Task.isCancelled else { return }
-                    photoError = "We couldn’t open that photo. Please choose another one."
-                }
-            }
+            .task(id: draft.photo.selection) { await draft.photo.load(in: social) }
             .onAppear {
-                guard workspaceID == nil, social.activeOwner != nil else { return }
-                workspaceID = social.travel.workspaceID
-                stampSide = initialSide
-                name = isSetup ? social.suggestedProfileName : social.profile?.editableDisplayName ?? ""
-                automaticChecks = social.profile?.automaticProfileChecksEnabled == true
+                guard draft.workspaceID == nil, social.activeOwner != nil else { return }
+                draft.workspaceID = social.travel.workspaceID
+                draft.name = isSetup ? social.suggestedProfileName : social.profile?.editableDisplayName ?? ""
+                draft.automaticChecks = social.profile?.automaticProfileChecksEnabled == true
             }
         }
     }
 
-    private var nameSection: some View {
+    @ViewBuilder private var editIdentity: some View {
         Section {
-            TextField("Your name", text: $name)
-                .textContentType(.nickname)
-                .textInputAutocapitalization(.words)
-                .submitLabel(.done)
-                .focused($nameFocused)
-                .onSubmit { nameFocused = false }
-                .accessibilityIdentifier("profileNameField")
-                .tourTarget(.profile)
-                .onChange(of: name) { _, value in
-                    if value.count > 32 { name = String(value.prefix(32)) }
-                }
-        } header: {
-            Text("Display name").font(.subheadline.weight(.semibold)).foregroundStyle(Palette.pine)
-        } footer: {
-            if isSetup { Text("Set up a profile to connect with friends. A nickname is fine.") }
-        }
-    }
-
-    private var photoSection: some View {
-        let photoTitle = hasPhoto ? "Change photo" : "Add a photo"
-        return Section {
-            if isSetup {
-                portrait(84).frame(maxWidth: .infinity).padding(.vertical, 8)
-                    .listRowBackground(Color.clear)
-                    .listRowSeparator(.hidden)
-            }
-            ProfilePortraitPicker(name: trimmedName, selection: selectedPortrait,
-                                  hasPhoto: hasPhoto, choose: choosePortrait)
+            ProfileNameField(name: $draft.name, focused: $nameFocused)
                 .frame(maxWidth: .infinity)
-                .disabled(photoLoading || social.isBusy)
+                .tourTarget(.profile)
+                .listRowInsets(EdgeInsets(top: 4, leading: 1, bottom: 4, trailing: 1))
+                .listRowBackground(Color.clear)
+        } header: { PaperSectionTitle("Display name") }
+        Section {
+            ProfilePortraitControls(name: trimmedName, photo: draft.photo, focused: $nameFocused)
                 .listRowInsets(EdgeInsets(top: 6, leading: 0, bottom: 6, trailing: 0))
                 .listRowBackground(Color.clear)
-                .listRowSeparator(.hidden)
-            PhotosPicker(selection: $selectedPhoto, matching: .images, preferredItemEncoding: .current) {
-                Label(photoTitle, systemImage: "photo")
-            }
-            .disabled(photoLoading || social.isBusy)
-            .listRowBackground(Palette.card.clipShape(RoundedRectangle(cornerRadius: 16)))
-            .accessibilityIdentifier("chooseProfilePhoto")
-            if photoLoading { ProgressView("Preparing your photo…") }
-            if let photoError { ProfileStatusMessage(message: photoError) }
-        } header: {
-            Text("Portrait · Optional").font(.subheadline.weight(.semibold)).foregroundStyle(Palette.pine)
-        } footer: {
-            if !isSetup {
-                Text(social.profileStampsAvailable
-                     ? "Friends see your approved name and photo. Each friend can only see stamps you already share with them."
-                     : "Friends see your approved name and photo. Stamp choices are on this device for now. Pick a stamp and tap Done to try syncing with connected friends.")
-                    .foregroundStyle(Palette.muted)
-            }
+        } header: { PaperSectionTitle("Portrait · Optional") } footer: {
+            Text(social.profileStampsAvailable
+                 ? "Friends see your approved name and photo. Each friend can only see stamps you already share with them."
+                 : "Friends see your approved name and photo. Stamp choices are on this device for now. Pick a stamp and tap Done to try syncing with connected friends.")
+                .foregroundStyle(Palette.muted)
         }
-    }
-
-    private func choosePortrait(_ choice: ProfilePortrait?) {
-        nameFocused = false
-        let data = choice?.jpeg()
-        if choice != nil && data == nil {
-            photoError = "We couldn’t open that portrait. Please choose another one."
-            return
-        }
-        selectedPhoto = nil
-        selectedPortrait = choice
-        selectedPhotoData = data
-        removePhoto = choice == nil && (social.profile?.editableAvatarPath != nil || social.profile?.localAvatarID != nil)
-        photoError = nil
     }
 
     private func save() {
-        guard !submitting, !social.deletionPending, !social.isBusy, !photoLoading, let workspaceID else { return }
+        guard validName, !draft.submitting, !social.deletionPending, !social.isBusy, !draft.photo.loading, let workspaceID = draft.workspaceID else { return }
         nameFocused = false
-        attemptedSave = true
-        submitting = true
+        draft.attemptedSave = true
+        draft.submitting = true
         Task {
-            defer { submitting = false }
+            defer { draft.submitting = false }
             guard workspaceID == social.travel.workspaceID, social.activeOwner != nil else { return }
             if isSetup {
-                await social.completeProfileSetup(name: trimmedName, sharing: sharing,
-                                                  photoData: selectedPhotoData,
-                                                  removePhoto: removePhoto && selectedPhotoData == nil,
-                                                  automaticChecks: automaticChecks)
+                await social.completeProfileSetup(name: trimmedName, sharing: draft.sharing,
+                                                  photoData: draft.photo.data,
+                                                  removePhoto: draft.photo.removePhoto,
+                                                  automaticChecks: draft.automaticChecks)
                 guard workspaceID == social.travel.workspaceID, social.activeOwner != nil else { return }
                 if social.hasLoadedProfile && !social.needsProfileSetup { onFinish?() }
                 return
             }
 
-            if trimmedName != social.profile?.editableDisplayName || sharing != nil || selectedPhotoData != nil || removePhoto {
-                await social.saveProfile(name: trimmedName, avatar: social.profile?.avatar ?? "globe", sharing: sharing,
-                                         photoData: selectedPhotoData, removePhoto: removePhoto)
+            if trimmedName != social.profile?.editableDisplayName || draft.sharing != nil || draft.photo.data != nil || draft.photo.removePhoto {
+                await social.saveProfile(name: trimmedName, avatar: social.profile?.avatar ?? "globe", sharing: draft.sharing,
+                                         photoData: draft.photo.data, removePhoto: draft.photo.removePhoto)
                 guard workspaceID == social.travel.workspaceID, social.activeOwner != nil, social.errorMessage == nil else { return }
                 // If saving the shelf fails, retrying should not upload the photo again.
-                sharing = nil
-                selectedPortrait = nil
-                selectedPhotoData = nil
-                removePhoto = false
+                draft.sharing = nil
+                draft.photo = ProfilePhotoDraft()
             }
-            if let stampDraft, stampDraft != social.profileStamps || !social.profileStampsAvailable {
-                guard await social.saveProfileStamps(stampDraft.map(\.id)),
+            if let stamps = draft.stamps, stamps != social.profileStamps || !social.profileStampsAvailable {
+                guard await social.saveProfileStamps(stamps.map(\.id)),
                       workspaceID == social.travel.workspaceID, social.activeOwner != nil else { return }
             }
             dismiss()
@@ -609,6 +626,7 @@ struct ProfileSettingsView: View {
                             }
                             .accessibilityIdentifier("replayTour")
                         }
+                        .paperRows()
                     }
                 } else {
                     Section {
@@ -620,6 +638,7 @@ struct ProfileSettingsView: View {
                         AppLicenseLink()
                         Link("Community guidelines", destination: social.communityURL)
                     }
+                    .paperRows()
                 }
                 Section {
                     if !social.deletionPending {
@@ -634,13 +653,14 @@ struct ProfileSettingsView: View {
                         .disabled(social.isBusy)
                         .accessibilityIdentifier("deleteAccountAndData")
                     }
-                } header: { Text("Data controls") } footer: {
+                } header: { PaperSectionTitle("Data controls") } footer: {
                     if !social.deletionPending {
                         Text("Clearing removes this account’s local data, including unsynced edits. Deleting also removes the online account and requires internet access.")
                     }
                 }
+                .paperRows()
                 if authorizingApple {
-                    Section { ProgressView("Confirming your Apple account…") }
+                    Section { ProgressView("Confirming your Apple account…") }.paperRows()
                 }
                 if (showDeletionAlternatives || social.deletionPending) && social.requiresAppleAuthorizationForDeletion {
                     Section {
@@ -652,15 +672,14 @@ struct ProfileSettingsView: View {
                     } footer: {
                         Text("If Apple can’t confirm, delete your account here, then remove WorldNiche from Sign in with Apple in Settings.")
                     }
+                    .paperRows()
                 }
                 if let message = deletionError ?? social.errorMessage {
-                    Section { ProfileStatusMessage(message: message) }
+                    Section { ProfileStatusMessage(message: message) }.paperRows()
                 }
             }
-            .scrollContentBackground(.hidden)
-            .background(Palette.paper)
+            .paperList()
             .navigationTitle("Settings")
-            .navigationBarTitleDisplayMode(.inline)
             .disabled(authorizingApple)
             .interactiveDismissDisabled(authorizingApple || social.isBusy)
             .toolbar {
@@ -705,7 +724,7 @@ struct ProfileSettingsView: View {
     }
 
     @ViewBuilder private var accountSettings: some View {
-        Section("Account") {
+        Section {
             Button.haptic("Sign out") { Task { await social.signOut() } }
                 .disabled(social.isBusy)
                 .accessibilityIdentifier("signOut")
@@ -716,12 +735,14 @@ struct ProfileSettingsView: View {
                 Text("Use Apple next time and keep this profile and friends.")
                     .font(.footnote).foregroundStyle(Palette.muted)
             }
-        }
-        QuizReminderSettings()
-        PostVisitSettings()
+        } header: { PaperSectionTitle("Account") }
+        .paperRows()
+        QuizReminderSettings().paperRows()
+        PostVisitSettings().paperRows()
         #if DEBUG && targetEnvironment(simulator)
         if PostVisitReminders.shared.canSimulate {
             Button("Simulate departure") { PostVisitReminders.shared.simulatePostVisit() }
+                .paperRows()
                 .accessibilityIdentifier("simulatePostVisit")
         }
         #endif
@@ -740,9 +761,10 @@ struct ProfileSettingsView: View {
                 .accessibilityIdentifier("settingsSharingToggle")
                 Button.haptic("Revoke invitation links") { showRevokeConfirmation = true }
                     .disabled(social.isBusy)
-            } header: { Text("Sharing") } footer: {
+            } header: { PaperSectionTitle("Sharing") } footer: {
                 Text("Compare weekly scores and send postcards. Turning this off revokes sent cards. Remove a friend in Profile to stop sharing your Passport.")
             }
+            .paperRows()
             Section {
                 Toggle("Automatic profile checks", isOn: Binding(
                     get: { social.profile?.automaticProfileChecksEnabled == true },
@@ -753,11 +775,12 @@ struct ProfileSettingsView: View {
                 ))
                 .disabled(social.isBusy)
                 .accessibilityIdentifier("automaticProfileChecks")
-            } header: { Text("Profile safety") } footer: {
+            } header: { PaperSectionTitle("Profile safety") } footer: {
                 Text(social.profile?.automaticProfileChecksEnabled == true
                      ? "OpenAI checks your name and photo before friends see them."
                      : "Our team reviews changes manually. This may take longer.")
             }
+            .paperRows()
         }
         Section {
             GuestImportLink()
@@ -782,7 +805,8 @@ struct ProfileSettingsView: View {
             }
             .disabled(social.isBusy || social.deletionPending)
             .accessibilityIdentifier("exportMyData")
-        } header: { Text("Privacy") }
+        } header: { PaperSectionTitle("Privacy") }
+        .paperRows()
     }
 
     private func deleteAccount() {
@@ -841,7 +865,7 @@ struct ProfileFriendView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var showRemove = false
     @State private var showBlock = false
-    @State private var showReport = false
+    @State private var report: ProfileReportDraft?
 
     private var currentFriend: ExplorerFriend? {
         guard social.passportOwner == owner else { return nil }
@@ -861,19 +885,19 @@ struct ProfileFriendView: View {
     private func detail(_ friend: ExplorerFriend) -> some View {
         FriendPassportView(owner: owner, friend: friend)
             .navigationTitle("Friend")
-            .refreshSocialProfiles(enabled: !showReport)
+            .refreshSocialProfiles(enabled: report == nil)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button.haptic("Done") { dismiss() } }
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu("Friend options", systemImage: "ellipsis") {
-                        Button("Report profile", systemImage: "flag") { showReport = true }
+                        Button("Report profile", systemImage: "flag") { report = ProfileReportDraft() }
                         Button("Remove friend", systemImage: "person.badge.minus", role: .destructive) { showRemove = true }
                         Button("Block person", systemImage: "hand.raised", role: .destructive) { showBlock = true }
                     }.disabled(social.isBusy)
                 }
             }
-            .sheet(isPresented: $showReport) { ProfileReportView(friend: friend) }
+            .sheet(item: $report) { ProfileReportView(friend: friend, draft: $0) }
             .confirmationDialog("Remove \(friend.displayName)?", isPresented: $showRemove, titleVisibility: .visible) {
                 Button("Remove friend", role: .destructive) {
                     Task {
@@ -897,58 +921,72 @@ struct ProfileFriendView: View {
     }
 }
 
+@MainActor @Observable
+private final class ProfileReportDraft: Identifiable {
+    var reason = ProfileReportReason.inappropriateName
+    var details = ""
+    var submitted = false
+}
+
 private struct ProfileReportView: View {
     let friend: ExplorerFriend
+    @Bindable var draft: ProfileReportDraft
     @Environment(SocialStore.self) private var social
     @Environment(\.dismiss) private var dismiss
-    @State private var reason = ProfileReportReason.inappropriateName
-    @State private var submitted = false
-    @State private var details = ""
+
+    private var count: Int { draft.details.trimmingCharacters(in: .whitespacesAndNewlines).count }
+    private var tooLong: Bool { count > ProfileReportReason.detailsLimit }
 
     var body: some View {
         NavigationStack {
             Form {
                 Section {
-                    Picker("Reason", selection: $reason) {
+                    Picker("Reason", selection: $draft.reason) {
                         ForEach(ProfileReportReason.allCases, id: \.self) { Text($0.title).tag($0) }
                     }
                     .pickerStyle(.inline)
-                } header: { Text("Report \(friend.displayName)") } footer: {
+                } header: { PaperSectionTitle("Report \(friend.displayName)") } footer: {
                     Text("We receive this profile’s ID, your reason and any details. The other person won’t see who reported them. You can block them from their profile.")
                 }
+                .paperRows()
                 Section {
-                    TextField("Anything else we should know?", text: $details, axis: .vertical)
+                    TextField("Anything else we should know?", text: $draft.details, axis: .vertical)
                         .lineLimit(3...6)
                         .accessibilityIdentifier("reportDetails")
-                        .onChange(of: details) { _, value in
-                            if value.count > 500 { details = String(value.prefix(500)) }
-                        }
-                } header: { Text("Details, optional") } footer: {
-                    Text("Please leave out passwords, private contact details and other sensitive information.")
+                } header: { PaperSectionTitle("Details, optional") } footer: {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text(tooLong ? "Use \(ProfileReportReason.detailsLimit) characters or fewer. You entered \(count)."
+                             : "\(count) of \(ProfileReportReason.detailsLimit) characters")
+                            .font(.footnote.monospacedDigit()).foregroundStyle(tooLong ? Palette.pine : Palette.muted)
+                            .accessibilityIdentifier("reportDetailsCount")
+                        Text("Please leave out passwords, private contact details and other sensitive information.")
+                    }
                 }
-                if let message = social.errorMessage { Section { ProfileStatusMessage(message: message) } }
+                .paperRows()
+                if let message = social.errorMessage { Section { ProfileStatusMessage(message: message) }.paperRows() }
             }
-            .scrollContentBackground(.hidden)
-            .background(Palette.paper)
+            .paperList()
+            .scrollDismissesKeyboard(.interactively)
             .navigationTitle("Report profile")
-            .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button.haptic("Cancel") { dismiss() }.disabled(social.isBusy) }
                 ToolbarItem(placement: .confirmationAction) {
                     Button.haptic("Submit") {
                         Task {
-                            await social.reportFriend(id: friend.id, reason: reason.rawValue, details: details)
-                            if social.errorMessage == nil { submitted = true }
+                            await social.reportFriend(id: friend.id, reason: draft.reason.rawValue, details: draft.details)
+                            if social.errorMessage == nil { draft.submitted = true }
                         }
-                    }.disabled(social.isBusy)
+                    }
+                    .buttonStyle(.glassProminent).tint(Palette.forest)
+                    .disabled(social.isBusy || tooLong)
                 }
             }
-            .alert("Report sent", isPresented: $submitted) {
+            .alert("Report sent", isPresented: $draft.submitted) {
                 Button("Done") { dismiss() }
             } message: {
                 Text("Our team will review your report. The other person won’t be notified.")
             }
-            .interactiveDismissDisabled(social.isBusy)
+            .interactiveDismissDisabled(social.isBusy || count > 0)
         }
     }
 }
@@ -969,11 +1007,13 @@ struct ProfilePrivacyView: View {
         List {
             Section {
                 Label("Your Journal and Passport start private.", systemImage: "lock")
+                    .scaledFont(size: 22, design: .serif).foregroundStyle(Palette.pine)
                 Text("Visits, rankings, photos, notes, bookmarks and reading dates sync to your account. Changes made offline need to sync before they’re available on another device.")
                 DisclosureGroup("Importing an older Journal") {
                     Text("Only import your own entries. Visits, rankings and photos sync to your account. Connected friends see imported country stamps. The backup, imported notes, bookmarks and reading history stay on this device. Saving a new edit syncs the change.")
                 }
             }
+            .paperRows()
             Section {
                 DisclosureGroup("Profile and friends") {
                     Text("Sign in with Apple protects your account. Friends never see your email. WorldNiche doesn’t request contacts.")
@@ -1005,16 +1045,16 @@ struct ProfilePrivacyView: View {
                     Text("Use Settings to export your data, clear this account’s data on this device or delete your account online. Clearing or deleting removes unsynced changes and imported backups. Deletion requires internet access.")
                 }
             }
+            .paperRows()
             Section {
                 if let url = social.privacyPolicyURL { Link("Read the privacy policy", destination: url) }
                 AppLicenseLink()
                 if let url = social.supportURL { Link("Contact support", destination: url) }
             }
+            .paperRows()
         }
-        .scrollContentBackground(.hidden)
-        .background(Palette.paper)
+        .paperList()
         .navigationTitle("Privacy & your data")
-        .navigationBarTitleDisplayMode(.inline)
     }
 }
 

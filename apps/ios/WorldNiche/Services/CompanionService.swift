@@ -22,6 +22,7 @@ final class CompanionService {
         let isAvailable: Bool
         let title: String
         let detail: String
+        var canRetry = false
     }
 
     private(set) var messages: [Message] = []
@@ -56,19 +57,22 @@ final class CompanionService {
             availability = Availability(
                 isAvailable: false,
                 title: "Turn on your companion",
-                detail: "Apple Intelligence is turned off. Enable it in Settings → Apple Intelligence & Siri, then return here."
+                detail: "Apple Intelligence is turned off. Enable it in Settings → Apple Intelligence & Siri, then return here.",
+                canRetry: true
             )
         case .unavailable(.modelNotReady):
             availability = Availability(
                 isAvailable: false,
                 title: "Your companion is getting ready",
-                detail: "Apple Intelligence is still getting ready. Try again shortly."
+                detail: "Apple Intelligence is still getting ready. Try again shortly.",
+                canRetry: true
             )
         case .unavailable:
             availability = Availability(
                 isAvailable: false,
                 title: "Your companion is unavailable",
-                detail: "Apple Intelligence is unavailable on this device right now."
+                detail: "Apple Intelligence is unavailable on this device right now.",
+                canRetry: true
             )
         }
     }

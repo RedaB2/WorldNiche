@@ -105,6 +105,7 @@ struct QuizStreakView: View {
     @Environment(SocialStore.self) private var social
     @Environment(\.dismiss) private var dismiss
     @State private var sharing: QuizQuestion?
+    @Environment(\.dynamicTypeSize) private var type
     private var quiz: DailyQuizStore { social.quiz }
     var body: some View {
         NavigationStack {
@@ -114,7 +115,8 @@ struct QuizStreakView: View {
                         .scaledFont(size: 32, design: .serif).foregroundStyle(Palette.clay)
                     VStack(alignment: .leading, spacing: 16) {
                         Eyebrow(text: "This week")
-                        HStack {
+                        LazyVGrid(columns: Array(repeating: GridItem(.flexible(minimum: 0)), count: type.isAccessibilitySize ? 4 : 7),
+                                  spacing: 16) {
                             ForEach(QuizClock.week(quiz.now), id: \.self) { date in
                                 let hit = quiz.attempts[QuizClock.key(date)] != nil
                                 let format = Date.FormatStyle(timeZone: .gmt)
@@ -136,23 +138,36 @@ struct QuizStreakView: View {
                     Text("Correct answers this week · Monday to Sunday").font(.footnote).foregroundStyle(Palette.muted)
                     if social.needsProfileSetup {
                         Text("Set up your profile and add friends to compare scores.")
+                        CommunitySettingsButton()
+                    } else if !social.hasLoadedProfile && social.profile == nil {
+                        ProfileLoadStatus()
                     } else if social.profile?.communityRestricted == true {
                         Text("Sharing is paused. Contact support in Settings.")
+                        CommunitySettingsButton()
                     } else if social.profile?.shareExploration != true {
                         Text("Your score is private. Turn on “Quiz scores & postcards” in Settings to compare scores.")
+                        CommunitySettingsButton()
                     } else if quiz.standingsUnavailable {
                         Button.haptic("Couldn’t load scores. Try again") { Task { await quiz.refresh(api: social.api) } }
                             .onAppear { Telemetry.shared.failure(.quizStandings, kind: .unavailable) }
+                    } else if quiz.board.isEmpty && quiz.loadingStandings {
+                        ProgressView("Loading scores")
                     } else {
                         ForEach(quiz.board) { row in
-                            HStack {
+                            let layout = type.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading)) : AnyLayout(HStackLayout())
+                            layout {
                                 Text("\(1 + quiz.board.prefix { $0.score > row.score }.count)").monospacedDigit().foregroundStyle(Palette.muted)
                                 Text(row.id == quiz.owner ? "You" : row.name)
-                                Spacer()
+                                if !type.isAccessibilitySize { Spacer() }
                                 Text("\(row.score) / 7").monospacedDigit().bold()
                             }.padding(.vertical, 6)
                         }
-                        if quiz.board.count == 1 { Text("Add a friend from Profile to compete.").font(.footnote) }
+                        if quiz.board.isEmpty {
+                            Text("No scores yet this week. Play the daily quiz to get started.").foregroundStyle(Palette.muted)
+                        }
+                        if quiz.board.count <= 1 {
+                            InviteFriendButton().editorialCard()
+                        }
                     }
                 }.padding(24).frame(maxWidth: 560).frame(maxWidth: .infinity)
             }
@@ -170,7 +185,7 @@ struct QuizStreakView: View {
             .fullScreenCover(item: $sharing) { QuizShareStudio(question: $0, streak: quiz.streak) }
             .onChange(of: quiz.day) { sharing = nil }
             .onChange(of: quiz.owner) { sharing = nil }
-            .task { await quiz.refresh(api: social.api) }
+            .task(id: social.profile?.shareExploration) { await quiz.refresh(api: social.api) }
             .refreshable { await quiz.refresh(api: social.api) }
         }
     }
@@ -237,7 +252,7 @@ struct QuizReminderSettings: View {
                 }
             }
             if let message = notifications.message { Text(message).font(.footnote) }
-        } header: { Text("Notifications") } footer: {
+        } header: { PaperSectionTitle("Notifications") } footer: {
             Text("Around 7 p.m. local time if you haven’t played.")
         }
     }

@@ -11,6 +11,7 @@ struct PassportView: View {
     @State private var preview = false
     @State private var map = false
     @State private var manageLinks = false
+    @State private var hasActiveLinks = false
     @State private var removal: TravelStore.Removal?
     @State private var replay = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -37,18 +38,25 @@ struct PassportView: View {
                             }
                             stamps(summary)
                         }
-                        Button("Manage Passport links", systemImage: "link") { manageLinks = true }
-                            .font(.subheadline).frame(maxWidth: .infinity, minHeight: 44)
-                            .accessibilityIdentifier("passportLinks")
+                        if hasActiveLinks {
+                            Button("Manage Passport links", systemImage: "link") { manageLinks = true }
+                                .font(.subheadline).frame(maxWidth: .infinity, minHeight: 44)
+                                .accessibilityIdentifier("passportLinks")
+                        }
                     }.padding(20).frame(maxWidth: 1024).frame(maxWidth: .infinity)
                 }
                 .accessibilityIdentifier("passportScroll")
-                .refreshable { await social.syncTravel() }
+                .refreshable { await social.syncTravel(); await checkLinks() }
+                .task(id: social.activeOwner) { await checkLinks() }
             }
             .foregroundStyle(Palette.pine).background(Palette.paper)
             .toolbar(.hidden, for: .navigationBar)
             .confirmVisitRemoval($removal)
-            .sheet(isPresented: $log) { VisitEditor() }
+            .sheet(isPresented: $log) {
+                VisitEditor { visit in
+                    if visit.year != year { year = nil }
+                }
+            }
             .fullScreenCover(isPresented: $findingVisits) {
                 PhotoCountryReview { year = nil; findingVisits = false }
             }
@@ -59,7 +67,9 @@ struct PassportView: View {
                 PassportStudio(summary: summary)
             }
             .fullScreenCover(isPresented: $replay) { TravelReplayView(year: summary.year) }
-            .sheet(isPresented: $manageLinks) { PassportLinkManager() }
+            .sheet(isPresented: $manageLinks) {
+                PassportLinkManager { hasActiveLinks = $0 }
+            }
             .sheet(isPresented: $map) {
                 PassportMapDetail(year: summary.year)
             }
@@ -67,6 +77,14 @@ struct PassportView: View {
                 if let year, !years.contains(year) { self.year = nil }
             }
         }
+    }
+
+    // Public creation is disabled, but older links can still be revoked.
+    private func checkLinks() async {
+        guard let owner = social.activeOwner, let api = social.api else { return }
+        guard let links = try? await api.passportLinks(owner: owner),
+              !Task.isCancelled, social.activeOwner == owner else { return }
+        hasActiveLinks = !links.isEmpty
     }
 
     private func open(_ country: Country) {
@@ -328,15 +346,28 @@ private struct PassportMapDetail: View {
     @Environment(SocialStore.self) private var social
     @State var year: Int?
     @State private var focus: Country?
+    @State private var logging = false
     @State private var work = CountryPage.Work()
     var body: some View {
         let visits = social.travel.visits.filter { year == nil || $0.year == year }
         let summary = PassportSummary(visits, year: year)
         NavigationStack {
             ScrollView {
-                ScrollView([.vertical, .horizontal]) {
-                    PassportMap(countries: summary.stamps.map(\.country)).frame(width: 800)
-                }.frame(height: 320).defaultScrollAnchor(.center).background(Palette.forest)
+                if summary.stamps.isEmpty {
+                    PassportMap(countries: []).padding(16).background(Palette.forest).accessibilityHidden(true)
+                    VStack(alignment: .leading, spacing: 12) {
+                        PaperNotice(symbol: "mappin.and.ellipse", title: "Your first stop",
+                                    detail: "Log a visit to mark the country on this map. You can leave the date unknown.")
+                        Button("Log visit", systemImage: "plus") { logging = true }
+                            .buttonStyle(.borderedProminent).buttonBorderShape(.capsule).controlSize(.large)
+                            .tint(Palette.forest).foregroundStyle(.white)
+                            .accessibilityIdentifier("mapLogVisit")
+                    }.editorialCard().frame(maxWidth: 530).padding(20)
+                } else {
+                    ScrollView([.vertical, .horizontal]) {
+                        PassportMap(countries: summary.stamps.map(\.country)).frame(width: 800)
+                    }.frame(height: 320).defaultScrollAnchor(.center).background(Palette.forest)
+                }
                 VStack(alignment: .leading, spacing: 16) {
                     ForEach(summary.regions, id: \.self) { region in
                         Eyebrow(text: region)
@@ -358,6 +389,7 @@ private struct PassportMapDetail: View {
             }.background(Palette.paper).navigationTitle(summary.period).navigationBarTitleDisplayMode(.inline)
                 .toolbar { Button("Done") { dismiss() } }
                 .sheet(item: $focus) { CountrySheet(country: $0, work: work, year: year) }
+                .sheet(isPresented: $logging) { VisitEditor() }
                 .onChange(of: visits.isEmpty) { if visits.isEmpty { dismiss() } }
         }
     }

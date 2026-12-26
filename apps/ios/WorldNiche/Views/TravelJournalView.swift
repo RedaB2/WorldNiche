@@ -371,7 +371,7 @@ private struct StringView: View {
     }
 }
 
-private struct StringPath: Shape {
+struct StringPath: Shape {
     let points: [CGPoint]
     var before: CGFloat = 0
     var after: CGFloat = 0
@@ -426,7 +426,7 @@ private struct HangingStamp: View {
 }
 
 /// Never redrawn while the stamp swings.
-private struct StampFace: View {
+struct StampFace: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.displayScale) private var scale
     @Environment(\.colorScheme) private var scheme
@@ -468,12 +468,20 @@ private struct StarActions: ViewModifier {
     let count: Int
     let move: (JournalStrings.Place) -> Void
 
+    @ViewBuilder var reorder: some View {
+        if let stars = entry.stars {
+            if position > 0 {
+                Button("Move earlier", systemImage: "arrow.up") { move(.init(level: stars, index: position - 1)) }
+            }
+            if position < count - 1 {
+                Button("Move later", systemImage: "arrow.down") { move(.init(level: stars, index: position + 1)) }
+            }
+        }
+    }
+
     func body(content: Content) -> some View {
         content.accessibilityActions {
-            if let stars = entry.stars {
-                if position > 0 { Button("Move earlier") { move(.init(level: stars, index: position - 1)) } }
-                if position < count - 1 { Button("Move later") { move(.init(level: stars, index: position + 1)) } }
-            }
+            reorder
             ForEach([5, 4, 3, 2, 1], id: \.self) { value in
                 if value != entry.stars { Button("Give \(CountryStars.spoken(value))") { move(.init(level: value, index: 0)) } }
             }
@@ -523,6 +531,9 @@ private struct JournalList: View {
                     .padding(.top, 22).padding(.bottom, 4)
                     ForEach(Array(level.enumerated()), id: \.element.id) { position, entry in
                         if let country = CountryRepository.country(id: entry.id) {
+                            let actions = StarActions(entry: entry, position: position, count: level.count) {
+                                _ = move(entry.id, $0, nil)
+                            }
                             Button { open(entry.id) } label: {
                                 HStack(alignment: .top, spacing: 16) {
                                     Image(uiImage: StampPictures.picture(country, index: codes.firstIndex(of: entry.id) ?? 0,
@@ -547,9 +558,20 @@ private struct JournalList: View {
                             .accessibilityValue(entry.spoken)
                             .accessibilityAddTraits(selected == entry.id ? [.isButton, .isSelected] : .isButton)
                             .accessibilityAction { open(entry.id) }
-                            .modifier(StarActions(entry: entry, position: position, count: level.count) { _ = move(entry.id, $0, nil) })
+                            .modifier(actions)
                             .accessibilityIdentifier("hang_\(entry.id)")
-                            .overlay(alignment: .bottom) { Rectangle().fill(Palette.line).frame(height: 1) }
+                            if stars > 0 && level.count > 1 {
+                                Menu {
+                                    actions.reorder
+                                } label: {
+                                    Label("Reorder", systemImage: "arrow.up.arrow.down")
+                                        .font(.subheadline.weight(.medium)).frame(minHeight: 44)
+                                }
+                                .accessibilityLabel("Reorder \(country.name)")
+                                .accessibilityIdentifier("reorder_\(entry.id)")
+                                .padding(.bottom, 10)
+                            }
+                            Divider().overlay(Palette.line)
                         }
                     }
                 }

@@ -25,7 +25,8 @@ struct LibraryPhotoPicker: View {
     /// The photos being added. They stay marked while each one leaves the selection.
     @State private var batch: [String] = []
     @State private var work: Task<Void, Never>?
-    @State private var finished = 0
+    /// Accepted photos stay with the visit across retries in this picker.
+    @State private var added = 0
     @State private var total = 0
     @State private var progress = 0.0
     @State private var failed = 0
@@ -42,7 +43,13 @@ struct LibraryPhotoPicker: View {
         NavigationStack {
             Group {
                 switch access {
-                case .undecided: Color.clear
+                case .undecided:
+                    ScrollView {
+                        PaperNotice(symbol: "photo.on.rectangle", title: "Choose photos for this visit",
+                                    detail: "Allow access to the photos you want to browse. Only the ones you add become part of the visit.")
+                            .editorialCard().padding(20).frame(maxWidth: 490)
+                    }
+                    .defaultScrollAnchor(.center, for: .alignment)
                 case .full, .limited: grid
                 case .denied, .restricted: unavailable
                 }
@@ -54,10 +61,31 @@ struct LibraryPhotoPicker: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel", systemImage: "xmark") { dismiss() }.accessibilityIdentifier("closePhotoPicker")
+                    Button {
+                        work?.cancel()
+                        dismiss()
+                    } label: {
+                        if isAdding {
+                            Text("Stop").accessibilityLabel("Stop adding photos")
+                                .accessibilityHint(retentionMessage)
+                        } else if added > 0 {
+                            Text("Done")
+                        } else {
+                            Label("Cancel", systemImage: "xmark")
+                        }
+                    }
+                    .accessibilityIdentifier("closePhotoPicker")
                 }
             }
-            .safeAreaInset(edge: .bottom, spacing: 0) { if access == .full || access == .limited { confirmation } }
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                if isAdding || access == .full || access == .limited {
+                    VStack(spacing: 8) {
+                        if isAdding { addingStatus } else { confirmation }
+                    }
+                    .frame(maxWidth: 490).padding(.horizontal, 20).padding(.vertical, 10)
+                    .frame(maxWidth: .infinity).background(.regularMaterial)
+                }
+            }
             .background(PresenterAnchor(view: anchor).frame(width: 1, height: 1).allowsHitTesting(false))
         }
         .interactiveDismissDisabled(isAdding)
@@ -119,7 +147,7 @@ struct LibraryPhotoPicker: View {
         GeometryReader { bounds in
             let target: CGFloat = type.isAccessibilitySize ? 170 : 126
             let columns = max(type.isAccessibilitySize ? 2 : 3, Int(bounds.size.width / target))
-            let side = (bounds.size.width - CGFloat(columns - 1) * 2) / CGFloat(columns)
+            let side = max(0, bounds.size.width - CGFloat(columns - 1) * 2) / CGFloat(columns)
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
                     if access == .limited { limitedNotice }
@@ -210,49 +238,60 @@ struct LibraryPhotoPicker: View {
 
     // MARK: Adding
 
-    private var confirmation: some View {
-        VStack(spacing: 8) {
-            if failed > 0, !isAdding {
-                Text(failed == 1 ? "One photo couldn’t be added. Check your connection and storage, then try again."
-                                 : "\(failed) photos couldn’t be added. Check your connection and storage, then try again.")
-                    .font(.footnote).foregroundStyle(Palette.clay).multilineTextAlignment(.center)
-                    .accessibilityIdentifier("photoPickerFailure")
-            } else if gone > 0, !isAdding {
-                Text(goneMessage).font(.footnote).foregroundStyle(Palette.clay).multilineTextAlignment(.center)
-                    .accessibilityIdentifier("photoPickerGone")
-            } else if isFull {
-                Text(limit < TravelPhotoStore.limit ? "This visit has room for \(limit) more." : "A visit holds \(TravelPhotoStore.limit) photos.")
-                    .font(.footnote).foregroundStyle(Palette.muted)
+    private let retentionMessage = "If you stop, photos already added stay with this visit."
+
+    private var addingStatus: some View {
+        let processed = added + failed
+        return VStack(spacing: 8) {
+            Text(total == 1 ? "Adding photo…" : "Adding photo \(min(total, processed + 1)) of \(total)")
+                .font(.headline)
+            ProgressView(value: min(Double(total), Double(processed) + progress), total: Double(total))
+                .tint(Palette.clay).accessibilityHidden(true)
+            if total > 1 {
+                Text("\(added) added · \(failed) failed").font(.subheadline.weight(.medium))
+                Text(retentionMessage).font(.footnote).foregroundStyle(Palette.muted)
             }
-            Button.haptic { add() } label: {
-                ZStack {
-                    if isAdding {
-                        HStack(spacing: 10) {
-                            ProgressView(value: min(1, (Double(finished) + progress) / Double(max(1, total))))
-                                .progressViewStyle(.circular).tint(.white)
-                            Text(total == 1 ? "Adding…" : "Adding \(min(total, finished + 1)) of \(total)")
-                                .monospacedDigit()
-                        }
-                    } else {
-                        Text(title).contentTransition(.numericText())
-                    }
-                }
-                .font(.headline).foregroundStyle(marked.isEmpty ? Palette.muted : .white)
-                .frame(maxWidth: .infinity, minHeight: 52)
-                .background(marked.isEmpty ? Palette.line : Palette.forest, in: Capsule())
-                .contentShape(Capsule())
-            }
-            .buttonStyle(.plain)
-            .disabled(chosen.isEmpty || isAdding)
-            .accessibilityIdentifier("confirmPhotos")
         }
-        .frame(maxWidth: 490).padding(.horizontal, 20).padding(.vertical, 10)
-        .frame(maxWidth: .infinity).background(.regularMaterial)
+        .monospacedDigit()
+        .multilineTextAlignment(.center)
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.updatesFrequently)
+    }
+
+    private var failureMessage: String {
+        "\(added) added to this visit. \(failed) failed. Check your connection and storage, then try again."
+    }
+
+    private var failureNotice: some View {
+        Text(failureMessage).font(.footnote).foregroundStyle(Palette.clay).multilineTextAlignment(.center)
+            .accessibilityIdentifier("photoPickerFailure")
+    }
+
+    @ViewBuilder private var confirmation: some View {
+        if failed > 0 {
+            failureNotice
+        } else if gone > 0 {
+            Text(goneMessage).font(.footnote).foregroundStyle(Palette.clay).multilineTextAlignment(.center)
+                .accessibilityIdentifier("photoPickerGone")
+        } else if isFull {
+            Text(limit < TravelPhotoStore.limit ? "This visit has room for \(limit) more." : "A visit holds \(TravelPhotoStore.limit) photos.")
+                .font(.footnote).foregroundStyle(Palette.muted)
+        }
+        Button.haptic { add() } label: {
+            Text(title).contentTransition(.numericText())
+                .font(.headline).foregroundStyle(chosen.isEmpty ? Palette.muted : .white)
+                .frame(maxWidth: .infinity, minHeight: 52)
+                .background(chosen.isEmpty ? Palette.line : Palette.forest, in: Capsule())
+                .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .disabled(chosen.isEmpty)
+        .accessibilityIdentifier("confirmPhotos")
     }
 
     private var title: String {
-        if limit == 1 { return "Use this photo" }
         if failed > 0, !chosen.isEmpty { return "Try again" }
+        if limit == 1 { return "Use this photo" }
         return chosen.isEmpty ? "Choose up to \(limit)" : chosen.count == 1 ? "Add 1 photo" : "Add \(chosen.count) photos"
     }
 
@@ -268,18 +307,19 @@ struct LibraryPhotoPicker: View {
     private func run<Item: Hashable>(_ items: [Item], load: @escaping @MainActor (Item) async throws -> Data) {
         guard work == nil, !items.isEmpty else { return }
         let workspace = social.travel.workspaceID
-        finished = 0
-        total = items.count
+        total = added + items.count
         failed = 0
+        progress = 0
         work = Task {
             for item in items {
+                guard !Task.isCancelled else { return }
                 progress = 0
                 do {
                     let photo = try await TravelPhotoStore.sanitized(try await load(item))
                     guard !Task.isCancelled, workspace == social.travel.workspaceID,
                           social.activeOwner == social.travel.owner else { return }
                     guard accept(photo) else { throw CocoaError(.fileWriteUnknown) }
-                    finished += 1
+                    added += 1
                     if let id = item as? String { chosen.removeAll { $0 == id } }
                 } catch {
                     if Task.isCancelled { return }
@@ -289,7 +329,7 @@ struct LibraryPhotoPicker: View {
             // On success the page closes as it stands, still showing what was added.
             if failed == 0 { return dismiss() }
             work = nil
-            AccessibilityNotification.Announcement("Some photos couldn’t be added.").post()
+            AccessibilityNotification.Announcement(failureMessage).post()
         }
     }
 
@@ -314,14 +354,13 @@ struct LibraryPhotoPicker: View {
                 }
                 PhotosPicker(selection: $systemItems, maxSelectionCount: limit, selectionBehavior: .ordered,
                              matching: .images, preferredItemEncoding: .current) {
-                    if isAdding { ProgressView() } else { Text("Pick without allowing access").underline() }
+                    Text("Pick without allowing access").underline()
                 }
-                .font(.subheadline).frame(minHeight: 44).disabled(isAdding)
+                .font(.subheadline).frame(minHeight: 44)
                 .accessibilityIdentifier("systemPhotoPicker")
-                if failed > 0, !isAdding {
-                    Text("Some photos couldn’t be added. Try again.").font(.footnote).foregroundStyle(Palette.clay)
-                }
+                if failed > 0, !isAdding { failureNotice }
             }
+            .disabled(isAdding)
             .multilineTextAlignment(.center)
             .frame(maxWidth: 380)
             .padding(28)

@@ -97,6 +97,8 @@ final class PhotoImportUITests: XCTestCase {
         app.buttons["photoCountry_FR"].tap()
         XCTAssertEqual(app.buttons["photoDate_FR"].value as? String, "26 Feb 2023")
         app.buttons["photoDate_FR"].tap()
+        XCTAssertTrue(app.buttons["23 Feb 2023"].waitForExistence(timeout: 5))
+        capture("Visit dates from Photos", app)
         app.buttons["23 Feb 2023"].tap()
         app.buttons["photoCountry_JP"].tap()
         XCTAssertEqual(app.buttons["photoDate_JP"].value as? String, "8 Apr 2025")

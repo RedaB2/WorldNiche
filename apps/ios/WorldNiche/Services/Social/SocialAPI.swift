@@ -352,7 +352,7 @@ actor SocialAPI {
     }
     func report(_ id: UUID, reason: String, details: String = "") async throws {
         let details = details.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard ProfileReportReason(rawValue: reason) != nil, details.count <= 500 else { throw SocialError.rejected }
+        guard ProfileReportReason(rawValue: reason) != nil, details.count <= ProfileReportReason.detailsLimit else { throw SocialError.rejected }
         let result: Acknowledgement = try await rpc("report_user", body: ["p_user_id": id.uuidString, "p_reason": reason, "p_details": details])
         guard result.ok else { throw SocialError.rejected }
     }

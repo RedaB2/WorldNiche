@@ -10,9 +10,27 @@ nonisolated struct ReplayTrips: Sendable, Equatable {
     /// Living somewhere is not a trip. Offer it once, without a date.
     var home: ReplayTrip?
 
+    /// A fresh scan assigns new IDs. Keep the draft as the selection and offer
+    /// any other stays, including ones removed earlier, only in Edit trips.
+    func replaying(_ saved: [ReplayTrip]) -> (choices: ReplayTrips, selected: [ReplayTrip]) {
+        guard !saved.isEmpty else {
+            if trips.isEmpty { return (ReplayTrips(trips: stopovers, home: home), stopovers) }
+            return (self, trips)
+        }
+        let additional = Self.settled(saved + trips + stopovers + [home].compactMap { $0 }).dropFirst(saved.count)
+        let ids = Set(additional.map(\.id))
+        let options = saved.filter { !$0.isHome } + trips.filter { ids.contains($0.id) }
+        let choices = ReplayTrips(trips: options.sorted(by: ReplayTrip.chronological),
+                                  stopovers: stopovers.filter { ids.contains($0.id) },
+                                  home: saved.first(where: \.isHome) ?? home.flatMap { ids.contains($0.id) ? $0 : nil })
+        return (choices, saved)
+    }
+
     /// Large libraries take a moment. Never on the main thread.
     @concurrent
-    static func search(_ report: PhotoCountryReport) async -> ReplayTrips { find(in: report) }
+    static func search(_ report: PhotoCountryReport, keeping saved: [ReplayTrip]) async -> (choices: ReplayTrips, selected: [ReplayTrip]) {
+        find(in: report).replaying(saved)
+    }
 
     static func find(in report: PhotoCountryReport, now: Date = .now,
                      region: String? = Locale.current.region?.identifier) -> ReplayTrips {

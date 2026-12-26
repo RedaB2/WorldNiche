@@ -12,7 +12,7 @@ struct RootView: View {
     @State private var tour = WelcomeTour()
     @State private var intro: IntroProgress.Presentation?
     @State private var notificationQuiz = false
-    @State private var notificationNavigationID = 0
+    @State private var quizAfterEditing = false
     @State private var openPage = OpenCountryPage()
     private let notifications = QuizNotifications.shared
 
@@ -20,7 +20,11 @@ struct RootView: View {
         ZStack {
             switch intro {
             case nil:
-                ProgressView().accessibilityLabel("Loading your profile")
+                if waitingForProfile {
+                    ProfileView()
+                } else {
+                    ProgressView().accessibilityLabel("Loading your profile")
+                }
             case .upgrade:
                 UpgradeWelcome(skip: { finishIntro() }, guide: {
                     dismissWelcome()
@@ -46,7 +50,22 @@ struct RootView: View {
                 .accessibilityHidden(tour.stop != nil)
                 // Closing the Profile photo shortens the page, which could leave the bar minimized at the top.
                 .tabBarMinimizeBehavior(selectedTab == .profile ? .never : .onScrollDown)
-                .id(notificationNavigationID)
+                .safeAreaInset(edge: .top) {
+                    if quizAfterEditing && tour.stop == nil {
+                        HStack {
+                            Button.haptic("Open daily quiz", systemImage: "questionmark.circle") { openReminder() }
+                                .accessibilityIdentifier("resumeQuizReminder")
+                            Spacer()
+                            Button.haptic("Dismiss reminder", systemImage: "xmark") { quizAfterEditing = false }
+                                .labelStyle(.iconOnly).frame(width: 44, height: 44)
+                        }
+                        .font(.headline).foregroundStyle(Palette.pine)
+                        .padding(.horizontal, 20).background(Palette.card)
+                    }
+                }
+                .onChange(of: notificationQuiz) { _, open in
+                    if open { quizAfterEditing = false }
+                }
                 .task(id: selectedTab) {
                     // A failed first sync remounts the empty journal. Refresh on tab entry only.
                     if selectedTab == .journal { await social.syncTravel() }
@@ -90,15 +109,16 @@ struct RootView: View {
             // A newly attached scene can still be inactive on its first appearance.
             if scenePhase != .background { await notifications.refresh(social) }
         }
-        .onChange(of: canPresent ? notifications.openQuiz : nil, initial: true) { _, request in
-            if request != nil, social.activeOwner != nil {
-                passportEventPending = false
-                interruptIntro()
-                notificationNavigationID += 1
-                selectedTab = .discover
-                notificationQuiz = true
-                Telemetry.shared.record(.reminderOpened)
-                notifications.openQuiz = nil
+        .onChange(of: canPresent && !waitingForProfile ? notifications.openQuiz : nil, initial: true) { _, request in
+            guard request != nil, social.activeOwner == owner else { return }
+            passportEventPending = false
+            notifications.openQuiz = nil
+            guard !notificationQuiz else { return }
+            // Keep the current editor and its draft intact. Offer the quiz when the user returns.
+            if hasOpenEditor || intro == .introduction || social.presentsInvitation || offersTrips {
+                quizAfterEditing = true
+            } else {
+                openReminder()
             }
         }
         .onChange(of: waitingForProfile, initial: true) { _, waiting in
@@ -132,6 +152,16 @@ struct RootView: View {
         }
     }
 
+    private func openReminder() {
+        guard social.activeOwner == owner else { return }
+        quizAfterEditing = false
+        interruptIntro()
+        openPage.close?()
+        selectedTab = .discover
+        notificationQuiz = true
+        Telemetry.shared.record(.reminderOpened)
+    }
+
     /// Trips from a replay watched before signing in to an account with a Journal.
     private var offersTrips: Bool {
         intro == .finished && tour.stop == nil && canPresent && !social.presentsInvitation && !notificationQuiz
@@ -151,7 +181,7 @@ struct RootView: View {
     // Interactive Apple sign-in publishes the workspace before its profile.
     // A restored session can open immediately, even when offline.
     private var waitingForProfile: Bool {
-        social.startedWithApple && social.isBusy && !social.hasLoadedProfile && social.profile == nil
+        social.startedWithApple && !social.hasLoadedProfile && social.profile == nil
     }
 
     @ViewBuilder

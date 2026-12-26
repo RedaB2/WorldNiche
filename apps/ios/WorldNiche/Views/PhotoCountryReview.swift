@@ -29,6 +29,7 @@ struct PhotoCountryReview: View {
                 ScrollView {
                     if reviewing {
                         review(wide: wide)
+                        if type.isAccessibilitySize { confirmation }
                     } else {
                         introduction(wide: wide)
                             .frame(minHeight: max(0, geometry.size.height - 48))
@@ -37,7 +38,7 @@ struct PhotoCountryReview: View {
                 .scrollBounceBehavior(.basedOnSize)
                 .background(Palette.paper)
                 .safeAreaInset(edge: .bottom, spacing: 0) {
-                    if reviewing { confirmation }
+                    if reviewing && !type.isAccessibilitySize { confirmation }
                 }
             }
             .navigationTitle("Find visits in Photos")
@@ -53,7 +54,7 @@ struct PhotoCountryReview: View {
             .background(PickerHost(anchor: anchor).frame(width: 1, height: 1).allowsHitTesting(false))
             .sheet(isPresented: $manual, onDismiss: {
                 if manualSave == travel.workspaceID { finish() }
-            }) { VisitEditor { manualSave = travel.workspaceID } }
+            }) { VisitEditor { _ in manualSave = travel.workspaceID } }
             .sheet(item: $editing) { hint in
                 if session.stage == .review, session.review.chosen.contains(hint.id) {
                     PhotoDateChoices(hint: hint, selected: session.review.dates[hint.id],
@@ -176,6 +177,7 @@ struct PhotoCountryReview: View {
                 } label: {
                     Label(session.stage == .welcome ? "Find visits" : "Check again",
                           systemImage: "photo.on.rectangle.angled")
+                        .fixedSize(horizontal: false, vertical: true)
                         .frame(maxWidth: .infinity, minHeight: 38)
                         .foregroundStyle(.white).font(.headline)
                 }
@@ -238,8 +240,13 @@ struct PhotoCountryReview: View {
             Button {
                 session.toggle(hint)
             } label: {
-                HStack(spacing: 14) {
-                    Text(country.flag).font(.title).accessibilityHidden(true)
+                let layout = type.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 10))
+                                                     : AnyLayout(HStackLayout(spacing: 14))
+                layout {
+                    HStack {
+                        Text(country.flag).font(.title).accessibilityHidden(true)
+                        if type.isAccessibilitySize { Spacer(); selectionMark(selected) }
+                    }
                     VStack(alignment: .leading, spacing: 4) {
                         if let position = session.review.position(of: hint) {
                             Text("Visit \(position.number) of \(position.count)").font(.caption.weight(.semibold))
@@ -259,10 +266,7 @@ struct PhotoCountryReview: View {
                         Text(selected ? photos : "\(photos) · \(photoDateLabel(date))")
                             .font(.footnote).foregroundStyle(Palette.muted)
                     }
-                    Spacer(minLength: 0)
-                    Image(systemName: selected ? "checkmark.circle.fill" : "circle")
-                        .font(.title2).foregroundStyle(selected ? Palette.pine : Palette.muted)
-                        .contentTransition(.symbolEffect(.replace))
+                    if !type.isAccessibilitySize { Spacer(minLength: 0); selectionMark(selected) }
                 }
                 .padding(16).contentShape(Rectangle())
                 .multilineTextAlignment(.leading)
@@ -277,13 +281,18 @@ struct PhotoCountryReview: View {
                     editing = hint
                 } label: {
                     HStack {
-                        Text("Visit date")
-                        Spacer()
-                        Text(date == nil ? "Add date" : photoDateLabel(date)).fontWeight(.semibold)
+                        let layout = type.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading))
+                                                             : AnyLayout(HStackLayout())
+                        layout {
+                            Text("Visit date")
+                            if !type.isAccessibilitySize { Spacer() }
+                            Text(date == nil ? "Add date" : photoDateLabel(date)).fontWeight(.semibold)
+                        }.frame(maxWidth: .infinity, alignment: .leading)
                         Image(systemName: "chevron.right").font(.caption2)
                     }
                     .font(.subheadline).frame(minHeight: 46)
-                    .padding(.horizontal, 16).contentShape(Rectangle())
+                    .padding(.vertical, type.isAccessibilitySize ? 12 : 0)
+                    .padding(.horizontal, 16).contentShape(Rectangle()).multilineTextAlignment(.leading)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Visit date for \(country.name)")
@@ -296,6 +305,12 @@ struct PhotoCountryReview: View {
                                                          lineWidth: selected ? 1.5 : 0.7))
     }
 
+    private func selectionMark(_ selected: Bool) -> some View {
+        Image(systemName: selected ? "checkmark.circle.fill" : "circle")
+            .font(.title2).foregroundStyle(selected ? Palette.pine : Palette.muted)
+            .contentTransition(.symbolEffect(.replace))
+    }
+
     private var confirmationTitle: String {
         let count = session.review.chosen.count
         let updates = session.review.updates.count
@@ -306,15 +321,17 @@ struct PhotoCountryReview: View {
 
     private var confirmation: some View {
         VStack(spacing: 6) {
-            if let error = session.errorMessage { Text(error).foregroundStyle(.red).font(.footnote) }
+            if let error = session.errorMessage { Text(error).foregroundStyle(Palette.clay).font(.footnote) }
             Button {
                 guard !social.deletionPending, session.confirm(travel) else { return }
                 finish()
             } label: {
                 Label(confirmationTitle, systemImage: "checkmark")
                     .font(.headline).foregroundStyle(session.review.chosen.isEmpty ? Palette.pine : .white)
+                    .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, 18).padding(.vertical, type.isAccessibilitySize ? 10 : 0)
                     .frame(maxWidth: .infinity, minHeight: 52)
-                    .background(session.review.chosen.isEmpty ? Palette.line : Palette.forest, in: Capsule())
+                    .background(session.review.chosen.isEmpty ? Palette.line : Palette.forest, in: RoundedRectangle(cornerRadius: 26))
             }.buttonStyle(.plain)
                 .disabled(session.review.chosen.isEmpty).accessibilityIdentifier("addPhotoCountries")
         }.frame(maxWidth: 490).padding(.horizontal, 20).padding(.vertical, 10)
@@ -343,22 +360,34 @@ private struct PhotoDateChoices: View {
         NavigationStack {
             List {
                 Section {
-                    DisclosureGroup("Enter a date") {
+                    DisclosureGroup {
                         DatePicker("Visit date", selection: $manual, in: ...Date.now, displayedComponents: .date)
                             .environment(\.calendar, TravelVisit.tripCalendar)
-                        Button("Use this date") {
-                            choose(TravelVisit.tripCalendar.dateComponents([.year, .month, .day], from: manual))
+                        let components = TravelVisit.tripCalendar.dateComponents([.year, .month, .day], from: manual)
+                        if let original, !original.canRefineDate(with: components) {
+                            Text("Choose a day in \(original.travelDate) to update this visit.")
+                                .font(.footnote).foregroundStyle(Palette.clay)
+                        } else {
+                            Button("Use this date") { choose(components) }
                         }
+                    } label: {
+                        Label("Enter a date", systemImage: "calendar")
+                            .foregroundStyle(Palette.pine)
                     }
-                    if original == nil { Button("Leave date unknown") { choose(nil) } }
+                    if original == nil {
+                        Button("Leave date unknown", systemImage: "questionmark.circle") { choose(nil) }
+                    }
                     if !hint.dates.isEmpty && original?.year == nil {
-                        Menu("Save just the year") {
+                        Menu("Save just the year", systemImage: "calendar.badge.clock") {
                             ForEach(Set(hint.dates.compactMap(\.year)).sorted(by: >), id: \.self) { year in
                                 Button(String(year)) { choose(DateComponents(year: year)) }
                             }
                         }
                     }
+                } header: {
+                    PaperSectionTitle("Visit date")
                 }
+                .paperRows()
                 if !hint.dates.isEmpty {
                     Section {
                         ForEach(hint.dates, id: \.self) { date in
@@ -368,31 +397,34 @@ private struct PhotoDateChoices: View {
                                 HStack {
                                     Text(photoDateLabel(date))
                                     Spacer()
-                                    if date == selected { Image(systemName: "checkmark") }
+                                    if date == selected {
+                                        Image(systemName: "checkmark.circle.fill").foregroundStyle(Palette.clay)
+                                    }
                                 }
                             }
+                            .accessibilityAddTraits(date == selected ? .isSelected : [])
                         }
                     } header: {
-                        Text("Dates from Photos")
+                        PaperSectionTitle("Dates from Photos")
                     } footer: {
                         Text("Choose a day you were there. A photo date doesn’t establish when you arrived. Where time zones disagree, only the month or year may be known.")
-                    }
+                    }.paperRows()
                 }
             }
+            .paperList()
             .onAppear {
                 if let date = selected ?? hint.suggestedDate, let initial = TravelVisit.tripCalendar.date(from: date) {
                     manual = min(initial, .now)
                 }
             }
             .navigationTitle(CountryRepository.country(id: hint.country)?.name ?? "Visit date")
-            .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
         }
     }
 }
 
 /// Present the native limited picker from this sheet's own window on either display.
-private struct PickerHost: UIViewRepresentable {
+struct PickerHost: UIViewRepresentable {
     let anchor: UIView
     func makeUIView(context: Context) -> UIView { anchor }
     func updateUIView(_ view: UIView, context: Context) {}

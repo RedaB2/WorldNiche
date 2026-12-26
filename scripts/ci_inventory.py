@@ -104,6 +104,7 @@ def inventory(root: Path) -> dict[str, set[str]]:
         add("LocalShareUITests", "reading", "testCountryCardKeepsSourceAndCanHideReading")
         add("LocalShareUITests", "quiz", "testQuizChallengeKeepsStreakOptionalAndAnswerPrivate")
         add("TravelUITests", "full travel",
+            "testReviewConflictingVisitKeepsChosenVersion",
             "testPassportEventPreservesVisitDraft",
             "testEmptyJournalAllowsManualVisitWhenTravelSyncIsUnavailable",
             "testPassportCountsRepeatVisitsAndUnknownDates",
@@ -159,6 +160,7 @@ def inventory(root: Path) -> dict[str, set[str]]:
             "testPassportEventWaitsForSignInAndGuestDecision",
             "testAppleOnlyColdStartAndLegalLinks",
             "testCancellationAndFailureStayLocked",
+            "testProfileLoadCanRetryWithoutSigningInAgain",
             "testDeniedSessionsAndNotificationCannotRestorePrivateScreens",
             "testSignOutAndDifferentAccountHideOwnerData")
         add("AccountGateUITests", "full",

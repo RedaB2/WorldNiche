@@ -76,7 +76,7 @@ struct CountryStars: View {
         .accessibilityIdentifier("countryStars")
     }
 
-    static func spoken(_ stars: Int) -> String { stars == 1 ? "1 star" : "\(stars) stars" }
+    nonisolated static func spoken(_ stars: Int) -> String { stars == 1 ? "1 star" : "\(stars) stars" }
 
     private func position(_ x: CGFloat) -> Int {
         guard width > 0 else { return 1 }

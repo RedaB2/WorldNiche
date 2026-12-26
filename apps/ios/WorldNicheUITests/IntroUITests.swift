@@ -21,6 +21,16 @@ final class IntroUITests: XCTestCase {
     @MainActor
     func testFirstProfileWithoutTripsOffersTheTour() {
         let app = launchIntro()
+        let field = app.textFields["profileNameField"]
+        XCTAssertTrue(field.waitForExistence(timeout: 10))
+        field.tap()
+        field.typeText("Explorer")
+        let warning = app.staticTexts["profileNameError"]
+        XCTAssertTrue(warning.waitForExistence(timeout: 4))
+        XCTAssertTrue(warning.label.contains("reserved"))
+        XCTAssertFalse(app.buttons["introContinue"].isEnabled)
+        field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 8))
+        XCTAssertFalse(warning.exists)
         nameProfile("Mira Sun", in: app)
         // Without two countries there is nothing to choose from.
         XCTAssertFalse(app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'favorite_'")).firstMatch.exists)
@@ -59,17 +69,37 @@ final class IntroUITests: XCTestCase {
 
     @MainActor
     func testIntroLargeTextKeepsSkipAndExploreReachable() {
-        let app = launchIntro(extra: ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXL"])
+        let app = launchIntro(extra: ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"])
         XCTAssertTrue(app.buttons["introSkip"].wait(for: \.isHittable, toEqual: true, timeout: 8))
         nameProfile("Mira", in: app)
-        XCTAssertTrue(app.buttons["completeProfileSetup"].isHittable)
-        XCTAssertTrue(app.buttons["completeProfileWithoutChecks"].isHittable)
-        app.buttons["completeProfileSetup"].tap()
+        let disclosure = app.staticTexts["signupProfileConsent"]
+        reveal(disclosure, in: app)
+        XCTAssertTrue(disclosure.label.contains("OpenAI"))
+        XCTAssertTrue(disclosure.label.contains("Change anytime in Settings."))
+        let allow = app.buttons["completeProfileSetup"]
+        let decline = app.buttons["completeProfileWithoutChecks"]
+        reveal(allow, in: app)
+        XCTAssertEqual(allow.label, "Allow automatic checks")
+        reveal(decline, in: app)
+        XCTAssertEqual(decline.label, "Continue without automatic checks")
+        decline.tap()
         let explore = app.buttons["introExplore"]
-        XCTAssertTrue(explore.wait(for: \.isHittable, toEqual: true, timeout: 10))
-        XCTAssertTrue(app.buttons["introContinueExploring"].isHittable)
+        reveal(explore, in: app)
+        reveal(app.buttons["introContinueExploring"], in: app)
         explore.tap()
         assertDiscovery(app)
+    }
+
+    @MainActor
+    private func reveal(_ element: XCUIElement, in app: XCUIApplication) {
+        XCTAssertTrue(element.waitForExistence(timeout: 10))
+        for _ in 0..<14 where !element.isHittable {
+            let scroll = app.scrollViews.allElementsBoundByIndex.first { $0.isHittable } ?? app
+            let start = scroll.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.72))
+            let end = scroll.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.35))
+            start.press(forDuration: 0.05, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.1)
+        }
+        XCTAssertTrue(element.isHittable)
     }
 
     @MainActor

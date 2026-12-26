@@ -20,7 +20,12 @@ final class SocialStore {
     let guestImport: GuestImport
     let firstReplay: FirstReplay
     private var friendsLoaded = false
+    private var friendsRefreshFailed = false
+    var canRefreshFriends: Bool { isSignedIn && !deletionPending && !isBusy && !refreshing && !refreshingVisibleProfiles }
+    var friendsLoadFailed: Bool { friendsRefreshFailed || (!friendsLoaded && !isLoadingFriends) }
+    var isLoadingFriends: Bool { !friendsLoaded && !friendsRefreshFailed && (refreshing || refreshingVisibleProfiles || isBusy) }
     private(set) var hasLoadedProfile = false
+    var isLoadingProfile: Bool { !hasLoadedProfile && (refreshing || isBusy) }
     private(set) var isBusy = false
     private(set) var isCheckingProfile = false
     private(set) var profileCheckFailed = false
@@ -267,11 +272,8 @@ final class SocialStore {
             profile = remote
             hasLoadedProfile = true
             persistProfile()
-            let remoteFriends = try await api.friends()
+            await loadFriends(api, generation: current)
             guard generation == current, !Task.isCancelled, !deletionPending else { return }
-            friends = remoteFriends
-            friendsLoaded = true
-            claimFirstReplay()
             profilePhotoRefreshID = UUID()
             lastVisibleProfileRefresh = Date()
             if !presentsInvitation { errorMessage = nil }
@@ -364,9 +366,8 @@ final class SocialStore {
         let current = generation
         defer { isBusy = false }
         let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard (1...32).contains(name.count), !name.contains("://"),
-              name.unicodeScalars.allSatisfy({ !CharacterSet.controlCharacters.contains($0) }),
-              Self.avatars.contains(avatar) else { record(SocialError.invalidName); return }
+        if let message = ProfileIdentity.validationMessage(for: name) { errorMessage = message; return }
+        guard Self.avatars.contains(avatar) else { record(SocialError.invalidName); return }
         if let photoData, !AvatarPhotoReference.isValidJPEG(photoData) { record(SocialError.invalidPhoto); return }
         // Older servers bind this switch to publicizing reading history to
         // friends. Check compatibility before changing any profile or consent.
@@ -435,8 +436,8 @@ final class SocialStore {
                               removePhoto: Bool = false, automaticChecks: Bool) async {
         guard !isBusy, !deletionPending, isSignedIn, let owner = localOwnerID else { return }
         guard hasLoadedProfile else { record(SocialError.unavailable); return }
-        guard Self.meaningfulProfileName(name) != nil else {
-            errorMessage = "Choose a display name that feels like you."
+        if let message = ProfileIdentity.validationMessage(for: name) {
+            errorMessage = message
             return
         }
         pendingProfileSetup = true
@@ -467,11 +468,32 @@ final class SocialStore {
         await resumeInvitation()
     }
 
+    /// A failed friend list must not undo a successful sign-in, suppress a
+    /// pending invitation, or count as proof that nobody shares this Passport.
+    private func loadFriends(_ api: SocialAPI, generation current: UUID) async {
+        do {
+            let updated = try await api.friends()
+            guard generation == current, !Task.isCancelled, !deletionPending else { return }
+            receivedFriends(updated)
+        } catch {
+            guard generation == current, !Task.isCancelled, !deletionPending else { return }
+            if case SocialError.signInRequired = error { record(error); return }
+            friendsRefreshFailed = true
+            if let kind = AnalyticsFailure(social: error) { Telemetry.shared.failure(.profileLoad, kind: kind) }
+        }
+    }
+
+    private func receivedFriends(_ updated: [ExplorerFriend]) {
+        friends = updated
+        friendsRefreshFailed = false
+        friendsLoaded = true
+        claimFirstReplay()
+    }
+
     /// Fetch only profiles while a social screen is visible. Journal uploads and
     /// credential checks remain in the normal foreground refresh.
     func refreshVisibleProfiles(force: Bool = false, now: Date = Date()) async {
-        guard let api, isSignedIn, let owner = localOwnerID, !deletionPending,
-              !isBusy, !refreshing, !refreshingVisibleProfiles else { return }
+        guard let api, let owner = localOwnerID, canRefreshFriends else { return }
         if !force, let lastVisibleProfileRefresh, now.timeIntervalSince(lastVisibleProfileRefresh) < 4 { return }
         refreshingVisibleProfiles = true
         lastVisibleProfileRefresh = now
@@ -481,7 +503,7 @@ final class SocialStore {
         await withTaskGroup(of: VisibleProfileRefresh.self) { group in
             group.addTask {
                 do { return .friends(try await api.friends()) }
-                catch { return .failure(error) }
+                catch { return .failure(error, friends: true) }
             }
             if refreshOwner {
                 group.addTask {
@@ -496,7 +518,7 @@ final class SocialStore {
                 }
                 switch result {
                 case .friends(let updated):
-                    friends = updated
+                    receivedFriends(updated)
                     profilePhotoRefreshID = UUID()
                 case .owner(let updated):
                     guard let updated, updated.id == owner else { continue }
@@ -504,10 +526,11 @@ final class SocialStore {
                     persistProfile()
                     if !updated.hasPendingContent { profileCheckFailed = false }
                     resumeProfileCheckIfNeeded()
-                case .failed(let signInRequired):
+                case .failed(let signInRequired, let friends):
                     // Independent refresh failures retain the successful side
                     // and the last saved profile instead of replacing it.
                     if signInRequired { record(SocialError.signInRequired) }
+                    else if friends { friendsRefreshFailed = true }
                 }
             }
         }
@@ -516,11 +539,11 @@ final class SocialStore {
     private enum VisibleProfileRefresh: Sendable {
         case friends([ExplorerFriend])
         case owner(ExplorerProfile?)
-        case failed(Bool)
+        case failed(signInRequired: Bool, friends: Bool)
 
-        static func failure(_ error: Error) -> Self {
-            if case SocialError.signInRequired = error { return .failed(true) }
-            return .failed(false)
+        static func failure(_ error: Error, friends: Bool = false) -> Self {
+            if case SocialError.signInRequired = error { return .failed(signInRequired: true, friends: friends) }
+            return .failed(signInRequired: false, friends: friends)
         }
     }
 
@@ -721,11 +744,8 @@ final class SocialStore {
             }
             guard generation == current, !Task.isCancelled, !deletionPending else { return }
             persistProfile()
-            let remoteFriends = try await api.friends()
+            await loadFriends(api, generation: current)
             guard generation == current, !Task.isCancelled, !deletionPending else { return }
-            friends = remoteFriends
-            friendsLoaded = true
-            claimFirstReplay()
             await resumeInvitation(allowWhileBusy: true)
             await synchronizeExploration()
             await visitSync
@@ -747,15 +767,8 @@ final class SocialStore {
     }
 
     private static func meaningfulProfileName(_ name: String?) -> String? {
-        let value = profileName(name)
-        return value.caseInsensitiveCompare("Explorer") == .orderedSame ? nil : value
-    }
-
-    private static func profileName(_ name: String?) -> String {
-        let value = String((name ?? "").trimmingCharacters(in: .whitespacesAndNewlines).prefix(32))
-        guard !value.isEmpty, !value.contains("://"),
-              value.unicodeScalars.allSatisfy({ !CharacterSet.controlCharacters.contains($0) }) else { return "Explorer" }
-        return value
+        let value = String((name ?? "").trimmingCharacters(in: .whitespacesAndNewlines).prefix(ProfileIdentity.nameLimit))
+        return ProfileIdentity.validationMessage(for: value) == nil ? value : nil
     }
 
     func invalidateAppleSession(userID: String) async {
@@ -802,7 +815,8 @@ final class SocialStore {
     /// completed sync, which shows whether it is new, a settled decision about an
     /// earlier guest journal, and nobody else who would see the countries.
     func claimFirstReplay() {
-        guard let owner = activeOwner, friendsLoaded, !guestImport.shouldOffer(to: owner) else { return }
+        guard let owner = activeOwner, hasLoadedProfile, friendsLoaded, !friendsRefreshFailed,
+              !guestImport.shouldOffer(to: owner) else { return }
         firstReplay.claim(for: owner, in: travel, asking: !friends.isEmpty || guestImport.canImport(for: owner))
     }
 
@@ -1010,10 +1024,9 @@ final class SocialStore {
                 completedInvitationToken = token
                 completedInvitationOwner = owner
                 invitationMessage = accepted.status == "already_friends" ? "You’re already friends." : "You’re now friends."
-                if let updated = try? await api.friends(), current == generation, owner == localOwnerID {
-                    friends = updated
-                    lastVisibleProfileRefresh = Date()
-                }
+                await loadFriends(api, generation: current)
+                guard current == generation, owner == localOwnerID, !Task.isCancelled else { return }
+                lastVisibleProfileRefresh = Date()
             } catch {
                 guard current == generation, owner == localOwnerID, isSignedIn, !deletionPending, !Task.isCancelled else { return }
                 guard token == pendingToken, invitation == invitationGeneration else { continue }
@@ -1327,6 +1340,7 @@ final class SocialStore {
         defaults.set(owner?.uuidString, forKey: "niche.localOwnerID")
         friends = []
         friendsLoaded = false
+        friendsRefreshFailed = false
         invitationURL = nil
         if let owner {
             let workspace = archivedWorkspace(owner)

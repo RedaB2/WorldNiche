@@ -15,6 +15,7 @@ struct CountryDetailView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(DiscoveryJournal.self) private var journal
     @Environment(SocialStore.self) private var social
+    @Environment(\.dynamicTypeSize) private var type
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var scenePhase
     @EnvironmentObject private var factCatalog: HistoricalFactCatalog
@@ -31,7 +32,7 @@ struct CountryDetailView: View {
     @State private var musicRefreshID = 0
     @State private var showCompanion = false
     @State private var showVisit = false
-    @State private var showNote = false
+    @State private var noteDraft: JournalNoteDraft?
     @State private var share = false
     @State private var refreshID = 0
     private static let feedService = DiscoveryFeedService()
@@ -128,14 +129,14 @@ struct CountryDetailView: View {
                 .padding(.horizontal, 24).padding(.bottom, 8)
             }
             .sheet(isPresented: $showVisit) { VisitEditor(country: country) }
-            .sheet(isPresented: $showNote) { JournalNoteView(country: country) }
+            .sheet(item: $noteDraft) { JournalNoteView(note: $0) }
             .task { await social.refreshCountryRatings() }
             .fullScreenCover(isPresented: $share) {
                 CountryShareStudio(country: country, fact: displayedFact)
             }
             .onChange(of: social.travel.workspaceID) {
                 showVisit = false
-                showNote = false
+                noteDraft = nil
                 showCompanion = false
                 dismiss()
             }
@@ -344,7 +345,9 @@ struct CountryDetailView: View {
         Button.haptic(hasVisited ? "Log again" : "Log visit", systemImage: "plus") { showVisit = true }
             .buttonStyle(.borderedProminent).tint(Palette.forest).foregroundStyle(.white).buttonBorderShape(.capsule)
             .frame(minHeight: 44).accessibilityIdentifier("countryLogVisit")
-        Button.haptic(hasNote ? "Edit note" : "Note", systemImage: "square.and.pencil") { showNote = true }
+        Button.haptic(hasNote ? "Edit note" : "Note", systemImage: "square.and.pencil") {
+            noteDraft = JournalNoteDraft(country, journal: journal, social: social)
+        }
             .frame(minHeight: 44).accessibilityIdentifier("countryNote")
     }
 
@@ -403,24 +406,7 @@ struct CountryDetailView: View {
                 VStack(spacing: 0) {
                     ForEach(Array(music.items.prefix(5).enumerated()), id: \.element.id) { index, track in
                         Link(destination: track.url) {
-                            HStack(spacing: 12) {
-                                Text(String(format: "%02d", index + 1))
-                                    .scaledFont(size: 11, design: .monospaced)
-                                    .foregroundStyle(Palette.muted).frame(width: 20)
-                                AsyncImage(url: track.artworkURL) { image in
-                                    image.resizable().scaledToFill()
-                                } placeholder: {
-                                    ZStack { Palette.pine.opacity(0.08); Image(systemName: "music.note").foregroundStyle(Palette.pine) }
-                                }.frame(width: 49, height: 49).clipShape(RoundedRectangle(cornerRadius: 9))
-                                VStack(alignment: .leading, spacing: 5) {
-                                    Text(track.title).scaledFont(size: 14, weight: .medium).foregroundStyle(Palette.pine).lineLimit(1)
-                                    Text(track.artist).scaledFont(size: 12).foregroundStyle(Palette.muted).lineLimit(1)
-                                    if let sample = track.radioSample {
-                                        Text(sample).scaledFont(size: 11).foregroundStyle(Palette.muted)
-                                    }
-                                }
-                                Spacer(minLength: 4)
-                            }.padding(.vertical, 10)
+                            musicRow(track, rank: index + 1)
                         }
                         .accessibilityIdentifier("musicTrack-\(index)")
                         .recordLinkTap(.musicTapped)
@@ -446,6 +432,40 @@ struct CountryDetailView: View {
                 }
             }
         }
+    }
+
+    private func musicRow(_ track: MusicTrack, rank: Int) -> some View {
+        let layout = type.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
+                                              : AnyLayout(HStackLayout(spacing: 12))
+        return layout {
+            HStack(spacing: 12) {
+                Text(String(format: "%02d", rank))
+                    .scaledFont(size: 14, weight: .medium, design: .monospaced)
+                    .foregroundStyle(Palette.muted).fixedSize()
+                    .accessibilityLabel("Rank \(rank)")
+                AsyncImage(url: track.artworkURL) { image in
+                    image.resizable().scaledToFill()
+                } placeholder: {
+                    ZStack { Palette.pine.opacity(0.08); Image(systemName: "music.note").foregroundStyle(Palette.pine) }
+                }
+                .frame(width: 49, height: 49).clipShape(RoundedRectangle(cornerRadius: 9))
+                .accessibilityHidden(true)
+            }
+            VStack(alignment: .leading, spacing: 5) {
+                Text(track.title).scaledFont(size: 14, weight: .medium).foregroundStyle(Palette.pine)
+                    .lineLimit(type.isAccessibilitySize ? nil : 2)
+                Text(track.artist).scaledFont(size: 12).foregroundStyle(Palette.muted)
+                    .lineLimit(type.isAccessibilitySize ? nil : 2)
+                if let sample = track.radioSample {
+                    Text(sample).scaledFont(size: 11).foregroundStyle(Palette.muted)
+                }
+            }
+            .multilineTextAlignment(.leading)
+            .fixedSize(horizontal: false, vertical: true)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.vertical, 10)
+        .contentShape(.rect)
     }
 
     private func sectionHeading(_ title: String, subtitle: String, icon: String) -> some View {

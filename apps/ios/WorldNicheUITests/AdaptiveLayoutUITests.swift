@@ -53,12 +53,13 @@ final class AdaptiveLayoutUITests: XCTestCase {
         app.launchDiscovery()
         app.buttons["About WorldNiche"].tap()
         let version = app.staticTexts["appVersion"]
-        let credit = app.links["Radio chart data by Tuneping"]
+        let credit = app.links["websiteSources"]
         let scroll = app.scrollViews.containing(.staticText, identifier: "appVersion").firstMatch
         for _ in 0..<8 where !version.isHittable { scroll.swipeUp() }
         XCTAssertTrue(version.isHittable)
         let expected = try XCTUnwrap(Bundle(for: Self.self).object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String)
         XCTAssertEqual(version.label, "WorldNiche · \(expected)")
+        XCTAssertTrue(credit.exists)
         XCTAssertLessThan(credit.frame.maxY, version.frame.minY)
         capture("About version footer", in: scroll)
     }

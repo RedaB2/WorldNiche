@@ -62,6 +62,18 @@ final class AccountGateUITests: XCTestCase {
         }
     }
 
+    @MainActor func testProfileLoadCanRetryWithoutSigningInAgain() {
+        let app = launch("gate-new", extra: ["-worldniche-intro-fixture", "fresh", "-worldniche-fail-first-profile"])
+        signIn(app)
+        let retry = app.buttons["retryLoadProfile"]
+        XCTAssertTrue(retry.waitForExistence(timeout: 10))
+        XCTAssertFalse(app.textFields["profileNameField"].exists)
+        capture("Retry after sign-in", app)
+        tap(retry)
+        XCTAssertTrue(app.textFields["profileNameField"].waitForExistence(timeout: 12))
+        XCTAssertFalse(app.buttons["accountApple"].exists)
+    }
+
     @MainActor func testDeniedSessionsAndNotificationCannotRestorePrivateScreens() {
         for mode in ["gate-revoked", "gate-expired"] {
             let app = launch(mode, extra: ["-worldniche-test-notification"])
@@ -126,8 +138,15 @@ final class AccountGateUITests: XCTestCase {
     }
 
     @MainActor func testInvitationAllowsDecliningProfileWithoutLosingPrivateAccess() {
-        let app = launch("signup", extra: ["-worldniche-test-invite"])
-        tap(app.buttons["finishProfileForInvitation"])
+        let app = launch("signup", extra: ["-worldniche-test-invite", "-UIPreferredContentSizeCategoryName",
+                                          "UICTContentSizeCategoryAccessibilityXXXL"])
+        let disclosure = app.staticTexts["invitationSharingDisclosure"]
+        XCTAssertTrue(disclosure.waitForExistence(timeout: 10))
+        XCTAssertTrue(disclosure.label.contains("Passport"))
+        let finish = app.buttons["finishProfileForInvitation"]
+        reveal(finish, in: app)
+        capture("Invitation at the largest text size", app)
+        tap(finish)
         XCTAssertTrue(app.textFields["profileNameField"].waitForExistence(timeout: 8))
         XCTAssertFalse(app.buttons["accountApple"].exists)
         tap(app.navigationBars["Your profile"].buttons["Not now"])
@@ -200,6 +219,7 @@ final class AccountGateUITests: XCTestCase {
         XCTAssertFalse(reopened.buttons["guestImportSettings"].exists)
         backup.tap()
         XCTAssertTrue(reopened.staticTexts["1. Japan"].waitForExistence(timeout: 6))
+        capture("Original journal", reopened)
     }
 
     @MainActor func testSignOutAndDifferentAccountHideOwnerData() {

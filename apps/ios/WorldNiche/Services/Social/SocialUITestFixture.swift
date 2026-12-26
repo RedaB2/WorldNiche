@@ -125,6 +125,12 @@ enum SocialUITestFixture {
                 seed.setSuggestionSettings(try? JSONEncoder().encode(style))
             }
         }
+        if mode == "travel-conflict" {
+            let seed = TravelStore(defaults: defaults)
+            seed.activate(owner)
+            seed.save(TravelVisit(countryId: "JP", year: 2026, month: 5, day: 8,
+                                  styles: ["Art"], memory: "A morning at the pottery studio.", city: "Kyoto"))
+        }
         if mode == "travel-repeat" {
             let seed = TravelStore(defaults: defaults)
             seed.activate(owner)
@@ -243,6 +249,7 @@ private final class SocialUIResponses: @unchecked Sendable {
     private var name = "Mira"
     private var pendingName: String?
     private var hasProfile = true
+    private var failNextProfileLoad = false
     private var sharing = false
     private var ownerPhotoPath: String?
     private var pendingOwnerPhotoPath: String?
@@ -271,6 +278,7 @@ private final class SocialUIResponses: @unchecked Sendable {
     func reset(mode: String) {
         lock.lock(); defer { lock.unlock() }
         self.mode = mode
+        failNextProfileLoad = ProcessInfo.processInfo.arguments.contains("-worldniche-fail-first-profile")
         whereNextVersion = UUID()
         whereNextEnabled = false
         passports = PassportUIFixture(demo: mode.hasPrefix("passports"), manual: mode == "passports-manual")
@@ -440,6 +448,10 @@ private final class SocialUIResponses: @unchecked Sendable {
             value = ["token": String(repeating: "a", count: 64), "expires_at": "2030-01-01T00:00:00Z"]
         case "/rest/v1/rpc/ensure_private_account": value = currentOwner.uuidString
         case "/rest/v1/rpc/get_my_profile":
+            if failNextProfileLoad {
+                failNextProfileLoad = false
+                return (503, Data(), 0)
+            }
             if mode == "ranking-cache" { delay = 8 }
             if consent == true, Date() >= automaticApprovalAt {
                 if let pendingName { name = pendingName }
@@ -545,6 +557,13 @@ private final class SocialUIResponses: @unchecked Sendable {
                 guard let key = row["id"] as? String else { continue }
                 revision += 1
                 row["revision"] = revision
+                // Another device saved first. Accept the user's next write after review.
+                if mode == "travel-conflict", travelRows[key] == nil, var visit = row["payload"] as? [String: Any] {
+                    visit["city"] = "Osaka"
+                    visit["memory"] = "We met the artist by the river."
+                    row["payload"] = visit
+                    row["operation"] = UUID().uuidString
+                }
                 travelRows[key] = row
                 receipts.append(row)
             }
