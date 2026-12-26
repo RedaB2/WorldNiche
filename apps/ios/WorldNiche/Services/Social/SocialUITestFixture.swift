@@ -69,8 +69,10 @@ enum SocialUITestFixture {
             mode = journalMode
         } else { return nil }
         guard let defaults = UserDefaults(suiteName: suite) else { return nil }
-        if !["resume", "ranking-cache", "gate-resume", "gate-other", "gate-again"].contains(mode) {
+        let photoDirectory = URL.temporaryDirectory.appending(path: "\(suite).profile-photos", directoryHint: .isDirectory)
+        if !["resume", "ranking-cache", "gate-resume", "gate-other", "gate-again", "photo-cache-resume"].contains(mode) {
             defaults.removePersistentDomain(forName: suite)
+            try? FileManager.default.removeItem(at: photoDirectory)
         }
         // Every other suite starts past the replay, where it always has.
         if argument("-worldniche-replay-fixture") != "first" { defaults.set(true, forKey: "niche.replay.welcome.v1") }
@@ -141,7 +143,7 @@ enum SocialUITestFixture {
             seed.rankCountries(["FR", "JP"])
         }
         if mode == "gate-unconfigured" {
-            return (journal, SocialStore(journal: journal, defaults: defaults, configuration: nil))
+            return (journal, SocialStore(journal: journal, defaults: defaults, photoDirectory: photoDirectory, configuration: nil))
         }
         let configuration = SocialConfiguration(serviceURL: URL(string: "https://social-ui.example.test")!,
                                                 publicAPIKey: "ui-fixture-public-key", invitationHost: "invite.example.test",
@@ -152,7 +154,8 @@ enum SocialUITestFixture {
         SocialUIResponses.shared.reset(mode: mode)
         let vault = SocialUIVault(owner: signedOut ? nil : owner, mode: mode)
         let api = SocialAPI(configuration: configuration, transport: URLSession(configuration: transport), vault: vault, defaults: defaults)
-        let social = SocialStore(journal: journal, defaults: defaults, configuration: configuration, api: api,
+        let social = SocialStore(journal: journal, defaults: defaults, photoDirectory: photoDirectory,
+                                 configuration: configuration, api: api,
                                  quizClock: { mode == "quiz" ? Date(timeIntervalSince1970: 1795608000) : Date() },
                                  appleCredentialIsAuthorized: { _ in mode != "gate-revoked" })
         return (journal, social)
@@ -316,20 +319,25 @@ private final class SocialUIResponses: @unchecked Sendable {
         sharing = mode == "quiz"; ownerPhotoPath = nil; pendingOwnerPhotoPath = nil; rejectedPhoto = false; automaticApprovalAt = .distantFuture
         checkCount = 0; friendUpdateAt = Date().addingTimeInterval(15); retrying = false
         photoReadCount = 0
-        photo = UIGraphicsImageRenderer(size: CGSize(width: 44, height: 44)).image { context in
-            UIColor.red.setFill()
-            context.fill(CGRect(x: 0, y: 0, width: 44, height: 44))
-        }.jpegData(compressionQuality: 0.9) ?? Data()
-        if mode == "marketing" || mode.hasPrefix("passports") {
+        photo = Self.solidPhoto(.red)
+        if mode == "marketing" || mode.hasPrefix("passports") || mode.hasPrefix("photo-cache") {
             ownerPhotoPath = "\(currentOwner.uuidString.lowercased())/88888888-8888-4888-8888-888888888888.jpg"
             sharing = mode == "marketing"
-            if !singleOwnerPhoto { photo = Self.portrait("IntroAvatarB") }
+            if mode.hasPrefix("photo-cache") { friendPhoto = Self.solidPhoto(.blue) }
+            else if !singleOwnerPhoto { photo = Self.portrait("IntroAvatarB") }
             if mode.hasPrefix("passports") { friendPhoto = Self.portrait("IntroAvatarA") }
         }
     }
 
     private static func object(_ value: some Encodable) -> [String: Any] {
         ((try? JSONSerialization.jsonObject(with: JSONEncoder().encode(value))) as? [String: Any]) ?? [:]
+    }
+
+    private static func solidPhoto(_ color: UIColor) -> Data {
+        UIGraphicsImageRenderer(size: CGSize(width: 44, height: 44)).image { context in
+            color.setFill()
+            context.fill(CGRect(x: 0, y: 0, width: 44, height: 44))
+        }.jpegData(compressionQuality: 0.9) ?? Data()
     }
 
     private static func portrait(_ name: String) -> Data {
@@ -479,19 +487,22 @@ private final class SocialUIResponses: @unchecked Sendable {
             let updated = mode == "friend" && Date() >= friendUpdateAt
             var friend: [String: Any] = ["id": "33333333-3333-4333-8333-333333333333", "display_name": updated ? "Jun Updated" : "Jun",
                                          "avatar": updated ? "leaf" : "wave", "share_exploration": mode == "quiz", "country_ids": [], "explored_count": 0]
-            if mode == "photo" { friend["avatar_path"] = photoPath }
+            if mode == "photo" || mode.hasPrefix("photo-cache") { friend["avatar_path"] = photoPath }
             if mode == "marketing" {
                 friend["share_exploration"] = true
                 friend["country_ids"] = ["MA"]
                 friend["explored_count"] = 1
             }
             value = mode.hasPrefix("signup") || ["gate-new", "gate-again"].contains(mode) ? [] : [friend]
+        case let path? where mode == "photo-cache-resume" && path.hasPrefix("/storage/v1/object/authenticated/profile-photos/"):
+            // Profile and friendship metadata still load, but neither image can be downloaded.
+            return (503, Data("{}".utf8), 0)
         case "/storage/v1/object/authenticated/profile-photos/\(PassportUIFixture.linaPhoto)":
             return (200, Self.portrait("ProfilePenguin"), 0)
         case "/storage/v1/object/authenticated/profile-photos/\(PassportUIFixture.samPhoto)":
             return (200, Self.portrait("ProfileBear"), 0)
         case "/storage/v1/object/authenticated/profile-photos/\(photoPath)":
-            if mode.hasPrefix("passports") { return (200, friendPhoto, 0) }
+            if mode.hasPrefix("passports") || mode == "photo-cache" { return (200, friendPhoto, 0) }
             photoReadCount += 1
             return photoReadCount <= 2 ? (503, Data("{}".utf8), 0) : (200, photo, 0)
         case "/rest/v1/rpc/update_my_profile":

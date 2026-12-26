@@ -30,6 +30,7 @@ swiftc -swift-version 6 \
   "$project_dir/WorldNiche/Services/Social/SocialAPI+Passports.swift" \
   "$project_dir/WorldNiche/Services/Social/SocialAPI+Ratings.swift" \
   "$project_dir/WorldNiche/Services/Social/AvatarPhotoFiles.swift" \
+  "$project_dir/WorldNiche/Services/Social/ProfilePhotoCache.swift" \
   "$project_dir/WorldNiche/Services/Social/SocialStore.swift" \
   "$project_dir/Tests/SocialChecks.swift" -o "$check_dir/social-checks"
 TMPDIR="$check_dir/" "$check_dir/social-checks" "$@"

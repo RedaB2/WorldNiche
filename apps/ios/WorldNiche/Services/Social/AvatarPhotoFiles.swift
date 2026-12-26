@@ -1,6 +1,6 @@
 import Foundation
 
-/// Only guest photos are persisted locally. Remote friend photos are never written here.
+/// Original guest photos live in Application Support, separate from the remote photo cache.
 enum AvatarPhotoFiles {
     private static func directory(_ override: URL?) -> URL {
         if let override { return override }

@@ -397,6 +397,7 @@ private struct ProfileStringStage<Portrait: View>: View {
     let setOpen: (Bool) -> Void
     let flick: (CGFloat) -> Void
     let portrait: Portrait
+    @Environment(SocialStore.self) private var social
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var appeared = false
     @State private var dragged: CGFloat?
@@ -450,6 +451,12 @@ private struct ProfileStringStage<Portrait: View>: View {
 
     // MARK: Portrait
 
+    // A first download can still be in progress. Keep temporary initials still.
+    private var waitingForPhoto: Bool {
+        guard let path = social.profile?.ownerAvatarPath else { return false }
+        return social.loadedPhoto(path) == nil
+    }
+
     private var face: some View {
         let circle = 125 * space.shelf * (1 + 0.28 * swell)
         let photo = space.photo
@@ -495,7 +502,7 @@ private struct ProfileStringStage<Portrait: View>: View {
         .accessibilityLabel(isOpen ? "Close portrait" : "Edit portrait")
         .accessibilityIdentifier("editProfilePortrait")
         .accessibilityAction(named: isOpen ? "Close portrait" : "Show large portrait") { setOpen(!isOpen) }
-        .scaleEffect(appeared || reduceMotion ? 1 : 0.84)
+        .scaleEffect(appeared || reduceMotion || waitingForPhoto ? 1 : 0.84)
         .animation(reduceMotion ? nil : .snappy(duration: 0.4), value: appeared)
         .position(x: center.x, y: center.y - stretch / 2)
     }

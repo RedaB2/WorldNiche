@@ -179,6 +179,7 @@ struct WorldNicheApp: App {
         RootView(owner: owner, passportEventPending: $passportEventPending)
             .modifier(PostVisitLifecycle(social: social))
             .modifier(FriendInvitationPresentation(owner: owner))
+            .onChange(of: social.initialPhotoPaths, initial: true) { _, _ in social.prefetchProfilePhotos() }
             .task(id: catalogRefreshID) {
                 #if DEBUG && targetEnvironment(simulator)
                 if SocialUITestFixture.isActive { return }

@@ -2461,6 +2461,109 @@ private final class CheckSuite {
               "Signing back in never restores photos from the earlier session")
     }
 
+    func profilePhotoRelaunch() async {
+        fixture.reset()
+        let defaults = isolatedDefaults()
+        let directory = photoDirectory.appendingPathComponent("relaunch", isDirectory: true)
+        let ownerPath = "\(userA.uuidString.lowercased())/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa.jpg"
+        let friendPath = "\(friendA.uuidString.lowercased())/bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb.jpg"
+        let ownerPhoto = Data([0xff, 0xd8, 0x01, 0xff, 0xd9])
+        let friendPhoto = Data([0xff, 0xd8, 0x02, 0xff, 0xd9])
+        let storage = "/storage/v1/object/authenticated/profile-photos/"
+        let list = "/rest/v1/rpc/list_friends"
+        let friends = """
+        [{"id":"\(friendA.uuidString)","display_name":"Jun","avatar":"wave","avatar_path":"\(friendPath)",
+          "share_exploration":false,"country_ids":[],"explored_count":0}]
+        """
+        fixture.reviewPhotos(approved: ownerPath)
+        fixture.respond(list, json: friends)
+        fixture.respond(storage + ownerPath, data: ownerPhoto)
+        fixture.respond(storage + friendPath, data: friendPhoto)
+
+        func launch(as owner: UUID = userA) async -> SocialStore {
+            let store = SocialStore(journal: DiscoveryJournal(defaults: defaults), defaults: defaults,
+                                    photoDirectory: directory, configuration: configuration,
+                                    api: api(vault: MemoryVault(savedSession(user: owner))))
+            check(store.loadedPhoto(ownerPath) == nil && store.loadedPhoto(friendPath) == nil,
+                  "Cached photos stay hidden until the saved session is validated")
+            await store.refresh()
+            return store
+        }
+
+        func downloadFriendPhoto(_ store: SocialStore) async {
+            let data = await store.avatarData(path: friendPath)
+            check(data == friendPhoto, "The current account can download the approved friend photo before access changes")
+        }
+
+        var store = await launch()
+        responseGate.arm(storage + friendPath)
+        store.prefetchProfilePhotos()
+        guard await waitForHeldResponse() else {
+            responseGate.release()
+            check(false, "The first friend photo should start loading before Profile opens")
+            return
+        }
+        Task { responseGate.release() }
+        await downloadFriendPhoto(store)
+        check(fixture.observed(storage + friendPath).count == 1, "Opening Profile joins an in-flight photo download")
+        _ = await store.avatarData(path: ownerPath)
+        fixture.clearRequests()
+        fixture.fail(list, statuses: [503])
+        store = await launch()
+        check(store.loadedPhoto(ownerPath) == ownerPhoto && store.friendsLoadFailed && store.loadedPhoto(friendPath) == nil,
+              "On relaunch the owner photo is independent of a failed friend list, which grants no photo access")
+        store = await launch()
+        store.prefetchProfilePhotos()
+        check(store.loadedPhoto(ownerPath) == ownerPhoto && store.loadedPhoto(friendPath) == friendPhoto &&
+              !fixture.observed().contains { $0.path.hasPrefix(storage) },
+              "The first successful profile and friend list restore both photos without waiting for image downloads")
+
+        fixture.fail(storage + friendPath, statuses: [403])
+        _ = await store.avatarData(path: friendPath)
+        store = await launch()
+        check(store.canSeePhoto(friendPath) && store.loadedPhoto(friendPath) == nil && store.loadedPhoto(ownerPath) == ownerPhoto,
+              "A storage denial removes the saved copy even when the friend list still names that photo")
+        await downloadFriendPhoto(store)
+        await store.blockFriend(id: friendA)
+        store = await launch()
+        check(store.canSeePhoto(friendPath) && store.loadedPhoto(friendPath) == nil && store.loadedPhoto(ownerPath) == ownerPhoto,
+              "Blocking discards the friend's saved photo even if the same path returns on a later launch")
+
+        await downloadFriendPhoto(store)
+        fixture.respond(list, json: "[]")
+        store = await launch()
+        check(!store.canSeePhoto(friendPath) && !store.friendsLoadFailed, "A fresh empty friend list revokes photo access")
+        fixture.respond(list, json: friends)
+        store = await launch()
+        check(store.canSeePhoto(friendPath) && store.loadedPhoto(friendPath) == nil && store.loadedPhoto(ownerPath) == ownerPhoto,
+              "A friendship removed while the app was closed leaves no saved photo on reconnection")
+
+        fixture.reviewPhotos(approved: nil)
+        fixture.fail(list, statuses: [503])
+        store = await launch()
+        check(!store.canSeePhoto(ownerPath), "A removed portrait cannot be shown during a friend list outage")
+        fixture.reviewPhotos(approved: ownerPath)
+        store = await launch()
+        check(store.loadedPhoto(ownerPath) == nil, "Removing a portrait evicts it independently of the friend list")
+        _ = await store.avatarData(path: ownerPath)
+        await downloadFriendPhoto(store)
+        await store.signOut()
+        store = await launch()
+        check(store.canSeePhoto(ownerPath) && store.canSeePhoto(friendPath) &&
+              store.loadedPhoto(ownerPath) == nil && store.loadedPhoto(friendPath) == nil,
+              "Signing out clears both photos for the next session on this device")
+        await downloadFriendPhoto(store)
+        fixture.switchAccount(to: userB)
+        fixture.reviewPhotos(approved: nil)
+        store = await launch(as: userB)
+        check(store.activeOwner == userB && store.canSeePhoto(friendPath) && store.loadedPhoto(friendPath) == nil,
+              "Two accounts with the same friend cannot reuse each other's cached photo")
+        await downloadFriendPhoto(store)
+        await store.clearLocalData()
+        store = await launch(as: userB)
+        check(store.loadedPhoto(friendPath) == nil, "Clearing local account data also erases the photo cache")
+    }
+
     func invitationRaces() async {
         fixture.reset()
         let defaults = isolatedDefaults()
@@ -3575,6 +3678,7 @@ private final class CheckSuite {
         await suite.appleNameRecoveryAndLinking()
         await suite.newAccountSharingChoices()
         await suite.profilePhotosAndPrivacy()
+        await suite.profilePhotoRelaunch()
         await suite.invitationRaces()
         await suite.authenticationRaces()
         await suite.accountIsolation()

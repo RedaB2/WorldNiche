@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Remote photos come from the store, which keeps them in memory and discards them as soon as access changes.
+/// The store restores authorized photos before the first frame and rechecks access on display.
 struct ProfilePhotoAvatar: View {
     @Environment(SocialStore.self) private var social
     @Environment(\.scenePhase) private var scenePhase

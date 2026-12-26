@@ -275,15 +275,31 @@ final class ProfileSetupUITests: XCTestCase {
     }
 
     @MainActor
+    func testOwnerAndFriendPhotosSurviveRelaunchWithoutDownloads() {
+        let first = openShelf("photo-cache")
+        waitForRedPortrait(in: first)
+        let jun = first.revealJun()
+        let loaded = NSPredicate { _, _ in
+            MainActor.assumeIsolated { jun.hasFriendPhoto(.blue) }
+        }
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: loaded, object: first)], timeout: 20), .completed)
+        first.terminate()
+
+        // The server still confirms both paths, but every image request now fails.
+        // Check the first available frames of each element without waiting for color.
+        let relaunched = openShelf("photo-cache-resume")
+        let portrait = relaunched.buttons["editProfilePortrait"]
+        XCTAssertTrue(portrait.waitForExistence(timeout: 6))
+        XCTAssertTrue(hasRedPhoto(portrait), "The owner's photo should be present when Profile opens")
+        XCTAssertTrue(relaunched.revealJun().hasFriendPhoto(.blue), "Jun's row should show his cached photo")
+        capture("Profile photos after relaunch without downloads", relaunched)
+    }
+
+    @MainActor
     func testProfilePhotoStaysWhenReturningToTheTab() {
         let app = openShelf("passports-shelf", extraArguments: ["-worldniche-owner-photo-once"])
         let portrait = app.buttons["editProfilePortrait"]
-        XCTAssertTrue(portrait.waitForExistence(timeout: 6))
-        // The photo may already be visible by the time XCTest takes its first screenshot.
-        let loaded = NSPredicate { _, _ in
-            MainActor.assumeIsolated { self.hasRedPhoto(portrait) }
-        }
-        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: loaded, object: app)], timeout: 25), .completed)
+        waitForRedPortrait(in: app)
         for visit in 1...2 {
             let passport = app.tabBars.buttons["Passport"]
             (passport.exists ? passport : app.buttons.matching(NSPredicate(format: "label == %@", "Passport")).firstMatch).tap()
@@ -293,6 +309,17 @@ final class ProfileSetupUITests: XCTestCase {
             XCTAssertTrue(hasRedPhoto(portrait), "Visit \(visit) must show the cached photo at once")
             capture("Photo on return \(visit)", app)
         }
+    }
+
+    @MainActor
+    private func waitForRedPortrait(in app: XCUIApplication) {
+        let portrait = app.buttons["editProfilePortrait"]
+        XCTAssertTrue(portrait.waitForExistence(timeout: 6))
+        // The photo may already be visible by the time XCTest takes its first screenshot.
+        let loaded = NSPredicate { _, _ in
+            MainActor.assumeIsolated { self.hasRedPhoto(portrait) }
+        }
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: loaded, object: app)], timeout: 25), .completed)
     }
 
     /// Check the middle of the portrait, away from the frame and edit button.

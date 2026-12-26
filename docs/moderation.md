@@ -48,6 +48,10 @@ Vault protects stored secrets, but pg_net temporarily places the decrypted worke
 
 The database enforces this for every client. Pending content is owner-only, and review RPCs require the server role. Approval applies to an exact submission revision. Selected or queued photos cannot be deleted and replaced underneath a review. Blocking and moderator restrictions remove app-managed friend access. Native photo reads use a fresh cache nonce so a previous CDN response cannot bypass the current access check. Independently cached or downloaded copies cannot be recalled. Restricted users can still export and delete their accounts.
 
+### Profile photos on this device
+
+The iOS app keeps protected JPEGs in the system cache, separated by signed-in account and immutable photo path. On relaunch, the current profile and friend list determine which files can appear. A failed friend list request cannot restore friends from disk. Visible photos still get a fresh storage access check. A temporary outage keeps the authorized image on screen. A denial, block, removal or replacement discards the affected copy. Signing out, switching accounts or deleting the account clears that viewer's cache.
+
 ## Operator workflow
 
 Reda Boutayeb is the published support contact. Before inviting public testers, establish a daily queue review routine and monitor the support inbox. Review urgent safety reports promptly. This code does not replace a human operator or send automatic email alerts.
