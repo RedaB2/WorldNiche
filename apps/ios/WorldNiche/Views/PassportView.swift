@@ -3,6 +3,7 @@ import SwiftUI
 struct PassportView: View {
     @Environment(SocialStore.self) private var social
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
     @State private var year: Int?
     @State private var selected: Country?
     @State private var work = CountryPage.Work()
@@ -21,34 +22,16 @@ struct PassportView: View {
         NavigationStack {
             GeometryReader { bounds in
                 let wide = bounds.size.width >= 750 && !typeSize.isAccessibilitySize
-                let layout = wide ? AnyLayout(HStackLayout(alignment: .top, spacing: 26))
-                                  : AnyLayout(VStackLayout(alignment: .leading, spacing: 24))
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 18) {
-                        heading(summary)
-                        TravelSyncNotice()
-                        layout {
-                            VStack(spacing: 16) {
-                                booklet(summary).tourTarget(.passport)
-                                if !summary.visits.isEmpty { replayButton(summary) }
-                                if !summary.stamps.isEmpty {
-                                    visitActions
-                                    PostVisitOffer()
-                                }
-                            }
-                            stamps(summary)
-                        }
-                        if hasActiveLinks {
-                            Button("Manage Passport links", systemImage: "link") { manageLinks = true }
-                                .font(.subheadline).frame(maxWidth: .infinity, minHeight: 44)
-                                .accessibilityIdentifier("passportLinks")
-                        }
-                    }.padding(20).frame(maxWidth: 1024).frame(maxWidth: .infinity)
+                // A landscape phone can fit two columns but still needs to scroll as one page.
+                if wide && verticalSizeClass == .regular && !summary.stamps.isEmpty {
+                    columns(summary)
+                } else {
+                    passportScroll {
+                        page(summary, wide: wide)
+                    }
                 }
-                .accessibilityIdentifier("passportScroll")
-                .refreshable { await social.syncTravel(); await checkLinks() }
-                .task(id: social.activeOwner) { await checkLinks() }
             }
+            .task(id: social.activeOwner) { await checkLinks() }
             .foregroundStyle(Palette.pine).background(Palette.paper)
             .toolbar(.hidden, for: .navigationBar)
             .confirmVisitRemoval($removal)
@@ -76,6 +59,75 @@ struct PassportView: View {
             .onChange(of: summary.years) { _, years in
                 if let year, !years.contains(year) { self.year = nil }
             }
+        }
+    }
+
+    private func passportScroll<Content: View>(@ViewBuilder content: () -> Content) -> some View {
+        ScrollView { content() }
+            .accessibilityIdentifier("passportScroll")
+            .refreshable { await social.syncTravel(); await checkLinks() }
+    }
+
+    private func columns(_ summary: PassportSummary) -> some View {
+        VStack(alignment: .leading, spacing: 18) {
+            heading(summary)
+            TravelSyncNotice()
+            HStack(alignment: .top, spacing: 26) {
+                // Extra reminders can make the booklet's controls taller than the window.
+                ScrollView { overview(summary).padding(12) }
+                    .padding(-12)
+                    .scrollBounceBehavior(.basedOnSize)
+                VStack(alignment: .leading, spacing: 16) {
+                    stampHeading
+                    passportScroll {
+                        VStack(spacing: 18) {
+                            stamps(summary)
+                            linkManagement
+                        }.padding(.bottom, 20)
+                    }
+                }
+            }
+        }
+        .padding([.horizontal, .top], 20).frame(maxWidth: 1024).frame(maxWidth: .infinity)
+    }
+
+    private func page(_ summary: PassportSummary, wide: Bool) -> some View {
+        let layout = wide ? AnyLayout(HStackLayout(alignment: .top, spacing: 26))
+                          : AnyLayout(VStackLayout(alignment: .leading, spacing: 24))
+        return VStack(alignment: .leading, spacing: 18) {
+            heading(summary)
+            TravelSyncNotice()
+            layout {
+                overview(summary)
+                VStack(alignment: .leading, spacing: 16) {
+                    if !summary.stamps.isEmpty { stampHeading }
+                    stamps(summary)
+                }
+            }
+            linkManagement
+        }.padding(20).frame(maxWidth: 1024).frame(maxWidth: .infinity)
+    }
+
+    private func overview(_ summary: PassportSummary) -> some View {
+        VStack(spacing: 16) {
+            booklet(summary).tourTarget(.passport)
+            if !summary.visits.isEmpty { replayButton(summary) }
+            if !summary.stamps.isEmpty {
+                visitActions
+                PostVisitOffer()
+            }
+        }
+    }
+
+    private var stampHeading: some View {
+        Text("Country stamps").scaledFont(size: 26, design: .serif).accessibilityAddTraits(.isHeader)
+    }
+
+    @ViewBuilder private var linkManagement: some View {
+        if hasActiveLinks {
+            Button("Manage Passport links", systemImage: "link") { manageLinks = true }
+                .font(.subheadline).frame(maxWidth: .infinity, minHeight: 44)
+                .accessibilityIdentifier("passportLinks")
         }
     }
 
@@ -225,7 +277,6 @@ struct PassportView: View {
                     PostVisitOffer()
                 }.frame(maxWidth: .infinity).padding(.vertical, 16)
             } else {
-                Text("Country stamps").scaledFont(size: 26, design: .serif).accessibilityAddTraits(.isHeader)
                 // Match the Studio’s country-code order for color and tilt, while keeping recent visits first.
                 let codes = summary.stamps.map(\.id).sorted()
                 let positions = Dictionary(uniqueKeysWithValues: zip(codes, codes.indices))

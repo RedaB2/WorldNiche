@@ -101,6 +101,47 @@ final class TravelUITests: XCTestCase {
         XCTAssertEqual(app.staticTexts["passportCountries"].label, "6")
     }
 
+    @MainActor func testPassportStampScrolling() {
+        let app = launch("journal-60")
+        let duo = ProcessInfo.processInfo.environment["WORLDNICHE_UI_TEST_DISPLAY_ID"] == "3"
+        if duo {
+            // The inner display is a quarter turn from the phone.
+            let before = XCUIDevice.shared.orientation
+            XCUIDevice.shared.orientation = .portraitUpsideDown
+            addTeardownBlock { @MainActor in
+                XCUIDevice.shared.orientation = before.isValidInterfaceOrientation ? before : .landscapeLeft
+            }
+        }
+        let passport = app.buttons["Passport"].firstMatch
+        XCTAssertTrue(passport.wait(for: \.isHittable, toEqual: true, timeout: 6))
+        passport.tap()
+        let map = app.buttons["passportMap"]
+        let scroll = app.scrollViews["passportScroll"]
+        XCTAssertTrue(map.wait(for: \.isHittable, toEqual: true, timeout: 6))
+        let mapFrame = map.frame
+        if duo || (app.frame.width >= 750 && app.frame.height > 600) {
+            let first = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'stamp_'")).firstMatch
+            XCTAssertTrue(first.wait(for: \.isHittable, toEqual: true, timeout: 8))
+            let stamp = app.buttons[first.identifier]
+            let title = app.staticTexts["Country stamps"]
+            let titleFrame = title.frame
+            scroll.swipeUp()
+            XCTAssertFalse(stamp.isHittable)
+            XCTAssertEqual(map.frame, mapFrame)
+            XCTAssertEqual(title.frame, titleFrame)
+            XCTAssertTrue(app.buttons["passportPeriod"].isHittable)
+            XCTAssertTrue(app.buttons["passportLogVisit"].isHittable)
+        } else {
+            scroll.swipeUp()
+            XCTAssertLessThan(map.frame.minY, mapFrame.minY)
+            if app.frame.width < 600 {
+                XCUIDevice.shared.orientation = .landscapeLeft
+                defer { XCUIDevice.shared.orientation = .portrait }
+                XCTAssertTrue(scroll.buttons["passportMap"].waitForExistence(timeout: 6))
+            }
+        }
+    }
+
     @MainActor func testPassportCountsRepeatVisitsAndUnknownDates() {
         let app = launch()
         tap(app.buttons["Passport"].firstMatch)
