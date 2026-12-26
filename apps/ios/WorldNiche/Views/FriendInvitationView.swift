@@ -58,6 +58,12 @@ struct FriendInvitationPresentation: ViewModifier {
                 AccessibilityNotification.Announcement(message).post()
                 return
             }
+            #if DEBUG && targetEnvironment(simulator)
+            // The manual dismissal test must only pass when the button closes the banner.
+            if SocialUITestFixture.isActive && ProcessInfo.processInfo.arguments.contains("-worldniche-hold-friend-banner") {
+                return
+            }
+            #endif
             do { try await Task.sleep(for: .seconds(4)) } catch { return }
             if social.activeOwner == owner && social.connectedFriend?.id == friend.id {
                 social.dismissInvitation()
