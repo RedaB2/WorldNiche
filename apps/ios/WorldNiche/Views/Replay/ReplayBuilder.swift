@@ -57,7 +57,7 @@ final class ReplayBuilder {
 
     // MARK: From photos
 
-    func searchPhotos(from longitude: Double) {
+    func searchPhotos(from longitude: Double, keeping saved: [ReplayTrip]) {
         guard stage != .building, stage != .asking else { return }
         self.longitude = longitude
         work?.cancel()
@@ -77,29 +77,33 @@ final class ReplayBuilder {
             case .limited, .full: break
             }
             limited = permission == .limited
+            pictures.removeAll()
+            falling.removeAll()
             begin()
             do {
                 let report = try await scan()
                 try Task.checkCancellation()
-                let result = await ReplayTrips.search(report)
+                let result = await ReplayTrips.search(report, keeping: saved)
                 try Task.checkCancellation()
-                found = result
-                guard !found.trips.isEmpty else {
-                    // Everything looked like a stopover or home. Let the person decide.
-                    if !found.stopovers.isEmpty { found.trips = found.stopovers; found.stopovers = [] }
-                    guard !found.trips.isEmpty else {
-                        try await hold(1.8)
-                        stage = .empty
-                        return
-                    }
-                    try await prepare(found.trips)
+                found = result.choices
+                guard !result.selected.isEmpty else {
+                    try await hold(1.8)
+                    stage = .empty
                     return
                 }
-                try await prepare(found.trips)
+                try await prepare(result.selected)
             } catch {
                 if !Task.isCancelled { stage = access == .denied ? .denied : .failed }
             }
         }
+    }
+
+    func chooseMore(from presenter: UIViewController) async {
+        #if DEBUG && targetEnvironment(simulator)
+        if let fixture { fixture.manageSelection(); return }
+        #endif
+        guard access == .limited else { return }
+        await SystemPhotoLibrary().chooseMore(from: presenter)
     }
 
     private func scan() async throws -> PhotoCountryReport {

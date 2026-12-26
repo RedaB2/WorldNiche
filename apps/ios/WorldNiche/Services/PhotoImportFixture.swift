@@ -36,7 +36,7 @@ final class PhotoImportFixture {
 
     var access: PhotoCountryAccess {
         switch mode {
-        case "limited": .limited
+        case "limited", "limited-empty": .limited
         case "denied": .denied
         case "restricted": .restricted
         default: .full
@@ -45,13 +45,16 @@ final class PhotoImportFixture {
 
     func removeFirstCountry() { removed = true }
 
+    private var expanded = false
+    func manageSelection() { expanded = true }
+
     func scan(excluding: Set<String>, progress: @escaping @Sendable (Int, Int) -> Void) async throws -> PhotoCountryReport {
         if mode == "slow" {
             progress(200, 70000)
             try await Task.sleep(for: .seconds(30))
         }
         if mode == "changed" { throw CocoaError(.fileReadNoPermission) }
-        if mode == "empty" { return .init(hints: [], total: 7, located: 0) }
+        if mode == "empty" || (mode == "limited-empty" && !expanded) { return .init(hints: [], total: 7, located: 0) }
         // Feed the real aggregation path. Tokyo was already on April 8.
         let paris = try Date("2023-02-26T14:35:00Z", strategy: .iso8601)
         let lyon = try Date("2023-02-23T12:00:00Z", strategy: .iso8601)

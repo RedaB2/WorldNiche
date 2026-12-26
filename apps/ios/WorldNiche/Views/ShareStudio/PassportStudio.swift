@@ -155,9 +155,13 @@ struct PassportStudio: View {
                     Toggle("Show countries on the card", isOn: $showCountries).accessibilityIdentifier("printCountries")
                     Toggle("Visit count", isOn: $showVisits).accessibilityIdentifier("printVisits")
                     Toggle("Show period (\(summary.period))", isOn: $showPeriod)
+                } header: {
+                    PaperSectionTitle("On your card")
                 } footer: {
                     Text("Only the image is shared. Copies saved or sent outside WorldNiche can’t be revoked.")
                 }
+                .foregroundStyle(Palette.pine)
+                .paperRows()
                 Section {
                     ForEach(summary.stamps) { stamp in
                         let included = !excluded.contains(stamp.id)
@@ -165,6 +169,7 @@ struct PassportStudio: View {
                             if included { excluded.insert(stamp.id) } else { excluded.remove(stamp.id) }
                         } label: {
                             HStack {
+                                Text(stamp.country.flag).accessibilityHidden(true)
                                 Text(stamp.country.name)
                                 Spacer()
                                 Image(systemName: included ? "checkmark.circle.fill" : "circle")
@@ -175,17 +180,20 @@ struct PassportStudio: View {
                         .accessibilityIdentifier("print_\(stamp.id)")
                     }
                 } header: {
-                    Text("Count these countries · \(summary.period)")
+                    PaperSectionTitle("Count these countries · \(summary.period)")
                 } footer: {
                     Text("The stamp book shows up to 12 stamps. Totals include every selected country.")
                 }
-                Section("Text only") {
+                .paperRows()
+                Section {
                     let totals = "WorldNiche · " + proof.summary
                     ShareLink(item: totals) { Label("Share totals as text", systemImage: "text.alignleft") }
-                    Text(totals).font(.footnote)
-                }
+                    Text(totals).font(.footnote).foregroundStyle(Palette.muted)
+                } header: { PaperSectionTitle("Text only") }
+                .paperRows()
             }
-            .navigationTitle("Image details").navigationBarTitleDisplayMode(.inline)
+            .paperList()
+            .navigationTitle("Image details")
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { details = false } } }
         }
     }

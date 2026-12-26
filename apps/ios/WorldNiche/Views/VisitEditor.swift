@@ -3,6 +3,9 @@ import SwiftUI
 struct VisitEditor: View {
     @Environment(SocialStore.self) private var social
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var type
+    private enum Field { case city, days, memory }
+    @FocusState private var field: Field?
     @State private var workspaceID: UUID?
     @State private var draft: TravelVisit
     @State private var days: String
@@ -18,7 +21,7 @@ struct VisitEditor: View {
     @State private var savedVisit: TravelVisit?
     private let reminderSince: Date?
     private let earlierReminderEntry: Date?
-    private let didSave: (() -> Void)?
+    private let didSave: ((TravelVisit) -> Void)?
     private let original: TravelVisit?
     private let initial: TravelVisit
     private let calendar = TravelVisit.tripCalendar
@@ -39,7 +42,7 @@ struct VisitEditor: View {
         case unknown = "Unknown", year = "Year", month = "Month", day = "Day"
     }
 
-    init(country: Country? = nil, editing: TravelVisit? = nil, reminderSince: Date? = nil, didSave: (() -> Void)? = nil) {
+    init(country: Country? = nil, editing: TravelVisit? = nil, reminderSince: Date? = nil, didSave: ((TravelVisit) -> Void)? = nil) {
         self.reminderSince = reminderSince
         // The notification route is consumed as soon as the editor opens.
         // Snapshot its exception before the queue retires that stop.
@@ -127,12 +130,17 @@ struct VisitEditor: View {
             Form {
                 Section {
                     if let country = CountryRepository.country(id: draft.countryId) {
-                        HStack {
-                            Text(country.flag).font(.title)
-                            Text(country.name).font(.title2).fontDesign(.serif)
-                            Spacer()
+                        let layout = type.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading))
+                                                             : AnyLayout(HStackLayout())
+                        layout {
+                            HStack(alignment: .firstTextBaseline) {
+                                Text(country.flag).font(.title).accessibilityHidden(true)
+                                Text(country.name).font(.title2).fontDesign(.serif).foregroundStyle(Palette.pine)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }.frame(maxWidth: .infinity, alignment: .leading)
                             if original == nil {
                                 Button("Change") { chooseCountry = true }.font(.subheadline)
+                                    .fixedSize(horizontal: true, vertical: false)
                             }
                         }
                     } else {
@@ -140,26 +148,32 @@ struct VisitEditor: View {
                             .accessibilityIdentifier("pickVisitCountry")
                     }
                     TextField("City or place (optional)", text: $draft.city)
+                        .focused($field, equals: .city).submitLabel(.done)
                         .accessibilityIdentifier("visitCity")
+                    if draft.city.unicodeScalars.count > 120 {
+                        Text("Shorten the place name to 120 characters.").font(.caption).foregroundStyle(Palette.clay)
+                    }
                     dateFields
-                    HStack {
+                    let layout = type.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading))
+                                                         : AnyLayout(HStackLayout())
+                    layout {
                         Text("Days")
-                        Spacer()
                         TextField("Optional", text: $days)
-                            .multilineTextAlignment(.trailing).keyboardType(.numberPad)
-                            .accessibilityIdentifier("visitDuration")
+                            .multilineTextAlignment(type.isAccessibilitySize ? .leading : .trailing)
+                            .keyboardType(.numberPad).focused($field, equals: .days)
+                            .accessibilityLabel("Days").accessibilityIdentifier("visitDuration")
                     }
                     if !days.isEmpty && !(1...36500).contains(Int(days) ?? 0) {
-                        Text("Enter 1 to 36,500 days.").font(.caption).foregroundStyle(.red)
+                        Text("Enter 1 to 36,500 days.").font(.caption).foregroundStyle(Palette.clay)
                     }
                 } header: {
-                    Text("Visit details")
+                    PaperSectionTitle("Visit details")
                 } footer: {
                     if alreadyLogged {
                         Text("Already logged. Use Log visit in Passport for another trip.")
                     }
-                    if draft.city.unicodeScalars.count > 120 { Text("Shorten the place name to 120 characters.").foregroundStyle(.red) }
                 }
+                .paperRows()
                 Section {
                     AddPhotosButton(visit: candidate,
                         limit: TravelPhotoStore.limit - social.travel.photos.items(for: draft.id).count - pendingPhotos.count,
@@ -185,7 +199,7 @@ struct VisitEditor: View {
                             }
                         }
                     }
-                }
+                }.paperRows()
                 Section {
                     CountryStars(stars: currentStars) { stars = .set($0) }
                         .frame(maxWidth: .infinity)
@@ -193,7 +207,7 @@ struct VisitEditor: View {
                     Text("Your stars for this country")
                 } footer: {
                     if social.sharesStars, !social.travel.hasSharedStars { Text(CountryStars.note) }
-                }
+                }.paperRows()
                 Section("Cost") {
                     Picker("What you spent", selection: $draft.budget) {
                         Text("Skip").tag(Int?.none)
@@ -201,9 +215,10 @@ struct VisitEditor: View {
                             Text(String(repeating: "$", count: tier)).tag(Int?.some(tier))
                         }
                     }.pickerStyle(.segmented)
-                }
+                }.paperRows()
                 Section("Highlights") {
-                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 125))], alignment: .leading) {
+                    let column = type.isAccessibilitySize ? GridItem(.flexible()) : GridItem(.adaptive(minimum: 125))
+                    LazyVGrid(columns: [column], alignment: .leading) {
                         ForEach(TravelStyle.allCases) { style in
                             let active = draft.styles.contains(style.rawValue)
                             Button {
@@ -212,6 +227,7 @@ struct VisitEditor: View {
                             } label: {
                                 Label(style.rawValue, systemImage: style.symbol)
                                     .font(.subheadline.weight(.medium))
+                                    .fixedSize(horizontal: false, vertical: true)
                                     .frame(maxWidth: .infinity, minHeight: 44)
                                     .foregroundStyle(active ? .white : Palette.pine)
                                     .background(active ? Palette.forest : Palette.paper, in: RoundedRectangle(cornerRadius: 14))
@@ -219,27 +235,33 @@ struct VisitEditor: View {
                                 .accessibilityIdentifier("visitStyle_\(style.rawValue)")
                         }
                     }
-                }
+                }.paperRows()
                 Section {
                     TextField("A moment to keep…", text: $draft.memory, axis: .vertical)
+                        .focused($field, equals: .memory)
                         .lineLimit(3...10).accessibilityIdentifier("visitMemory")
                 } header: { Text("Private memory") } footer: {
                     if draft.memory.unicodeScalars.count > 3600 {
                         Text("\(draft.memory.unicodeScalars.count) of 4,000 characters")
-                            .foregroundStyle(draft.memory.unicodeScalars.count > 4000 ? Color.red : Palette.muted)
+                            .foregroundStyle(draft.memory.unicodeScalars.count > 4000 ? Palette.clay : Palette.muted)
                     }
-                }
+                }.paperRows()
                 if original != nil {
                     Button("Delete visit", role: .destructive) { confirmDelete = true }
-                        .accessibilityIdentifier("deleteVisit")
+                        .accessibilityIdentifier("deleteVisit").paperRows()
                 }
             }
             .accessibilityIdentifier("visitForm")
             .scrollDismissesKeyboard(.interactively)
-            .scrollContentBackground(.hidden).background(Palette.paper)
+            .paperList()
             .navigationTitle(original == nil ? "Log visit" : "Edit visit")
-            .navigationBarTitleDisplayMode(.inline)
             .toolbar {
+                ToolbarItemGroup(placement: .keyboard) {
+                    if field == .days || field == .memory {
+                        Spacer()
+                        Button("Done") { field = nil }.accessibilityIdentifier("visitKeyboardDone")
+                    }
+                }
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel") { close() }.accessibilityIdentifier("cancelVisit")
                 }
@@ -323,7 +345,7 @@ struct VisitEditor: View {
         // The saved visit carries the country’s stars. Compare against that if photos need another try.
         savedVisit = social.travel.visits.first { $0.id == entry.id }
         stars = .keep
-        didSave?()
+        didSave?(entry)
         while let next = pendingPhotos.first {
             guard social.travel.photos.add(next, to: entry.id) else { failed = true; return }
             pendingPhotos.removeFirst()

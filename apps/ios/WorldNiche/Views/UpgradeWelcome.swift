@@ -48,23 +48,8 @@ struct UpgradeWelcome: View {
             if visible { arrived = true }
         }
         .sheet(isPresented: $showReminders) {
-            NavigationStack {
-                Form {
-                    PostVisitSettings()
-                    QuizReminderSettings()
-                }
-                .scrollContentBackground(.hidden)
-                .background(Palette.paper)
-                .navigationTitle("Reminders")
-                .navigationBarTitleDisplayMode(.inline)
-                .toolbar {
-                    ToolbarItem(placement: .confirmationAction) {
-                        Button("Done") { showReminders = false }
-                            .accessibilityIdentifier("upgradeRemindersDone")
-                    }
-                }
-            }
-            .presentationDetents([.medium, .large])
+            ReminderPreferences(includeQuiz: true)
+                .presentationDetents([.medium, .large])
         }
     }
 

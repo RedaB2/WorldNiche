@@ -61,6 +61,21 @@ struct ExplorerProfile: Codable, Sendable {
 }
 
 enum ProfileIdentity {
+    static let nameLimit = 32
+
+    static func validationMessage(for name: String) -> String? {
+        let value = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        if value.isEmpty { return "Enter a name or nickname." }
+        if value.caseInsensitiveCompare("Explorer") == .orderedSame {
+            return "Explorer is reserved. Choose another name or nickname."
+        }
+        if value.count > nameLimit { return "Use \(nameLimit) characters or fewer." }
+        if value.contains("://") || value.unicodeScalars.contains(where: CharacterSet.controlCharacters.contains) {
+            return "Choose a name without links or special control characters."
+        }
+        return nil
+    }
+
     static func displayName(for name: String) -> String {
         let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
         return name.isEmpty || name.caseInsensitiveCompare("Explorer") == .orderedSame ? "New friend" : name
@@ -178,6 +193,8 @@ enum InvitationLink {
 }
 
 enum ProfileReportReason: String, CaseIterable, Sendable {
+    static let detailsLimit = 500
+
     case inappropriateName = "inappropriate_name"
     case inappropriatePhoto = "inappropriate_photo"
     case harassment, spam, other

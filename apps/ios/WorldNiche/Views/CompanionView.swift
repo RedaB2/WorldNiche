@@ -21,7 +21,7 @@ struct CompanionView: View {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 28) {
                         introduction
-                        if !companion.availability.isAvailable {
+                        if companion.availability.canRetry {
                             unavailableActions
                         }
                         if companion.messages.isEmpty {

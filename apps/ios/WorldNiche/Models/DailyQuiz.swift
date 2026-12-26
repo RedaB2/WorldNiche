@@ -75,6 +75,7 @@ final class DailyQuizStore {
     private(set) var now = Date()
     private(set) var submitting = false
     private(set) var standingsUnavailable = false
+    private(set) var loadingStandings = false
     var message: String?
     private var generation = UUID()
     private var standingsRequest = UUID()
@@ -100,6 +101,7 @@ final class DailyQuizStore {
         self.owner = owner
         generation = UUID()
         standingsRequest = UUID()
+        loadingStandings = false
         submitting = false
         board = []
         message = nil
@@ -127,6 +129,8 @@ final class DailyQuizStore {
         guard let owner, let api, generation == current else { return }
         let request = UUID()
         standingsRequest = request
+        loadingStandings = true
+        defer { if standingsRequest == request { loadingStandings = false } }
         do {
             let result = try await api.quizStandings(owner: owner)
             guard generation == current, request == standingsRequest, requestedDay == day, !Task.isCancelled else { return }

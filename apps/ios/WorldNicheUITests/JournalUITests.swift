@@ -59,8 +59,11 @@ final class JournalUITests: XCTestCase {
         editor.tap()
         let original = "Ask about the music in Marrakech."
         editor.typeText(original)
+        XCUIDevice.shared.system.open(URL(string: "worldniche-event://test-quiz-reminder")!)
         app.journalSaveButton(country: "Morocco", draft: original).tap()
         XCTAssertTrue(app.staticTexts["Ask about the music in Marrakech."].waitForExistence(timeout: 5))
+        app.buttons["closeLibrary"].tap()
+        XCTAssertTrue(app.buttons["resumeQuizReminder"].waitForExistence(timeout: 5))
         app.terminate()
         app.launchArguments = ["-worldniche-skip-intro", "-worldniche-journal-fixture", "resume"]
         app.launch()

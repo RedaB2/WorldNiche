@@ -17,6 +17,8 @@ extension PostVisitReminders {
 
 struct PostVisitLifecycle: ViewModifier {
     let social: SocialStore
+    @Environment(DiscoveryJournal.self) private var journal
+    @EnvironmentObject private var factCatalog: HistoricalFactCatalog
     @Environment(\.scenePhase) private var phase
     @Environment(\.isEnabled) private var canPresent
     @State private var anchor = UIView()
@@ -77,8 +79,12 @@ struct PostVisitLifecycle: ViewModifier {
                 while let top = presenter.presentedViewController { presenter = top }
                 if presenter.viewIfLoaded?.window != nil, presenter.transitionCoordinator == nil,
                    !presenter.isBeingDismissed, !(presenter is UIAlertController) {
+                    // The new hosting controller starts a separate environment, including for the country picker.
                     let editor = VisitEditor(country: country, reminderSince: stop.since)
-                        .environment(social).tint(Palette.pine)
+                        .environment(social)
+                        .environment(journal)
+                        .environmentObject(factCatalog)
+                        .tint(Palette.pine)
                     let sheet = UIHostingController(rootView: editor)
                     sheet.modalPresentationStyle = .pageSheet
                     reminderSheet = sheet

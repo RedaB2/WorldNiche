@@ -358,8 +358,8 @@ private struct ProfileStringLayout<Portrait: View, Sections: View>: View, Animat
             }
             .foregroundStyle(Palette.pine)
             .disabled(disabled)
-            .onGeometryChange(for: CGFloat.self) { proxy in
-                landed ? max(0, (proxy.size.height + 12 - space.size.height).rounded()) : 0
+            .onGeometryChange(for: CGFloat.self) { [height = space.size.height] proxy in
+                landed ? max(0, (proxy.size.height + 12 - height).rounded()) : 0
             } action: { measured($0) }
             sections
         }

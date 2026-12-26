@@ -66,6 +66,23 @@ final class TravelUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Your changes are saved on this device. Try syncing again when connected."].waitForExistence(timeout: 6))
     }
 
+    @MainActor func testReviewConflictingVisitKeepsChosenVersion() {
+        let app = launch("travel-conflict", account: true)
+        tap(app.buttons["Passport"].firstMatch)
+        let compare = app.buttons["Compare edits"]
+        tap(compare)
+        XCTAssertTrue(app.navigationBars["Review changes"].waitForExistence(timeout: 6))
+        XCTAssertTrue(app.staticTexts["A morning at the pottery studio."].exists)
+        XCTAssertTrue(app.staticTexts["We met the artist by the river."].exists)
+        XCTAssertTrue(app.buttons["Keep account version"].exists)
+        capture("Compare visit edits", app)
+        tap(app.buttons["Use this device’s edit"])
+        XCTAssertTrue(app.navigationBars["Review changes"].waitForNonExistence(timeout: 6))
+        XCTAssertFalse(compare.exists)
+        tap(app.buttons["stamp_JP"])
+        XCTAssertTrue(visit("JP", containing: "Kyoto", in: app).waitForExistence(timeout: 6))
+    }
+
     @MainActor func testPassportEventPreservesVisitDraft() {
         let app = launch()
         let event = URL(string: "worldniche-event://passport")!
@@ -117,6 +134,10 @@ final class TravelUITests: XCTestCase {
         tap(app.buttons["sharePassport"])
         XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS '2 countries'")).firstMatch.waitForExistence(timeout: 4))
         XCTAssertFalse(app.staticTexts.containing(NSPredicate(format: "label CONTAINS 'Lyon'")).firstMatch.exists)
+        tap(app.buttons["closeStudio"])
+        // An undated visit belongs to Lifetime, even when added while viewing 2025.
+        logTokyo(app)
+        XCTAssertTrue(visits.wait(for: \.label, toEqual: "8", timeout: 6))
     }
 
     @MainActor func testStarsSetInPassportShowOnTheStrings() {
@@ -154,6 +175,13 @@ final class TravelUITests: XCTestCase {
         let app = launch("reset")
         tap(app.buttons["Passport"].firstMatch)
         XCTAssertEqual(app.staticTexts["passportVisits"].label, "0")
+        tap(app.buttons["passportMap"])
+        XCTAssertTrue(app.buttons["mapLogVisit"].waitForExistence(timeout: 6))
+        capture("Empty Passport map", app)
+        tap(app.buttons["mapLogVisit"])
+        tap(app.buttons["cancelVisit"])
+        tap(app.buttons["Done"])
+        XCTAssertEqual(app.staticTexts["passportVisits"].label, "0")
         tap(app.buttons["Explore"].firstMatch)
         tap(app.buttons["landingCountry"])
         tap(app.buttons["countryLogVisit"])
@@ -168,6 +196,14 @@ final class TravelUITests: XCTestCase {
         let place = app.textFields["visitCity"]
         tap(place)
         place.typeText("Rabat")
+        let days = app.textFields["visitDuration"]
+        tap(days)
+        days.typeText("0")
+        XCTAssertFalse(app.buttons["saveVisit"].isEnabled)
+        XCTAssertTrue(app.staticTexts["Enter 1 to 36,500 days."].waitForExistence(timeout: 5))
+        days.typeText(XCUIKeyboardKey.delete.rawValue + "2")
+        if app.keyboards.firstMatch.exists { tap(app.buttons["visitKeyboardDone"]) }
+        XCTAssertTrue(app.buttons["saveVisit"].isEnabled)
         tap(app.buttons["saveVisit"])
         XCTAssertTrue(visit("MA", containing: "Rabat", in: app).waitForExistence(timeout: 6))
         app.terminate()

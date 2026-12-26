@@ -153,6 +153,12 @@ struct WorldNicheApp: App {
     }
 
     private func open(_ url: URL) {
+        #if DEBUG && targetEnvironment(simulator)
+        if SocialUITestFixture.isActive, url.absoluteString == "worldniche-event://test-quiz-reminder" {
+            QuizNotifications.shared.openQuiz = UUID()
+            return
+        }
+        #endif
         switch AppLink(url) {
         case .passportEvent:
             guard !social.deletionPending, !social.presentsInvitation, QuizNotifications.shared.openQuiz == nil,

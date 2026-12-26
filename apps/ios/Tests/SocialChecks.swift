@@ -524,7 +524,7 @@ private final class CheckSuite {
         check(store.profile?.shareExploration == false && store.profile?.id == userA, "Private profile belongs to the signed-in account")
         await store.saveProfile(name: String(repeating: "x", count: 33), avatar: "leaf", sharing: false)
         check(store.errorMessage != nil && store.profile?.displayName == "Mira", "Too-long name must not overwrite valid profile")
-        for name in ["", "  ", "bad\nname", "https://spam.example"] {
+        for name in ["", "  ", " eXplorer ", "bad\nname", "https://spam.example"] {
             await store.saveProfile(name: name, avatar: "leaf", sharing: false)
             check(store.errorMessage != nil && store.profile?.displayName == "Mira", "Invalid profile name must preserve prior profile")
         }
@@ -1159,6 +1159,17 @@ private final class CheckSuite {
               "Report payloads must contain server reason codes, never display labels")
         check(reports.allSatisfy { UUID(uuidString: $0.json()["p_user_id"] as? String ?? "") == friendA },
               "Report payloads must identify the selected profile")
+        let full = String(repeating: "x", count: 500)
+        do { try await service.report(friendA, reason: "other", details: full) }
+        catch { check(false, "A report can use its full 500-character allowance") }
+        do {
+            try await service.report(friendA, reason: "other", details: full + "x")
+            check(false, "An oversized report must never be sent or silently shortened")
+        } catch SocialError.rejected {}
+        catch { check(false, "An oversized report should be rejected before sending") }
+        let submitted = fixture.observed("/rest/v1/rpc/report_user")
+        check(submitted.count == reports.count + 1 && submitted.last?.json()["p_details"] as? String == full,
+              "The service receives only the complete in-limit report")
     }
 
     func privateJournalRecovery() async {
@@ -2870,6 +2881,9 @@ private final class CheckSuite {
         await store.signInWithApple(identityToken: appleIdentityToken, nonce: appleNonce, name: "New Apple Name")
         check(store.isSignedIn && !store.hasLoadedProfile && !store.needsProfileSetup && store.errorMessage != nil,
               "A failed account read is not mistaken for a new profile requiring signup")
+        store.errorMessage = nil
+        check(!store.isLoadingProfile && !store.hasLoadedProfile,
+              "Clearing a transient error leaves the failed account read retryable")
         fixture.clearRequests()
         await store.completeProfileSetup(name: "Premature Name", sharing: true, automaticChecks: true)
         check(fixture.observed("/rest/v1/rpc/update_my_profile").isEmpty && !store.hasLoadedProfile,
@@ -2881,6 +2895,21 @@ private final class CheckSuite {
         check(fixture.observed("/rest/v1/rpc/update_my_profile").isEmpty
               && fixture.observed("/rest/v1/rpc/set_profile_check_consent").isEmpty,
               "Restoring a known account makes no signup mutation")
+
+        await store.signOut()
+        fixture.reset()
+        fixture.fail("/rest/v1/rpc/list_friends", statuses: [503])
+        await store.signInWithApple(identityToken: appleIdentityToken, nonce: appleNonce, name: nil)
+        check(store.hasLoadedProfile && store.errorMessage == nil && store.friendsLoadFailed
+              && !store.isLoadingFriends && store.friends.isEmpty && store.canRefreshFriends,
+              "Friend-list failure after Apple authorization keeps the profile and offers a separate retry")
+        await store.refreshVisibleProfiles(force: true)
+        check(!store.friendsLoadFailed && !store.isLoadingFriends && store.friends.count == 2,
+              "A visible retry restores the friend list independently")
+        fixture.respond("/rest/v1/rpc/list_friends", json: "[]")
+        await store.refreshVisibleProfiles(force: true)
+        check(store.friends.isEmpty && !store.friendsLoadFailed && !store.isLoadingFriends,
+              "Only a successful empty result presents the first invitation prompt")
     }
 
     func completedSetupSecondaryFailures() async {
@@ -3022,8 +3051,8 @@ private final class CheckSuite {
         await store.refreshVisibleProfiles(force: true)
         check(store.profile?.displayName == "Mira Rose" && store.profile?.hasPendingContent == false,
               "Friend-list failure must not prevent the owner's approved update from appearing")
-        check(store.friends.count == 2 && store.errorMessage == nil,
-              "A transient friend-list failure retains the last visible friends without an error card")
+        check(store.friends.count == 2 && store.errorMessage == nil && store.friendsLoadFailed,
+              "A transient friend-list failure keeps the last visible friends and offers a local retry")
 
         fixture.respond("/rest/v1/rpc/get_my_profile", data: try! encoder.encode(pending))
         await store.refresh()

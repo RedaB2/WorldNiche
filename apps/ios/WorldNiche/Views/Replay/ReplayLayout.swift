@@ -39,13 +39,15 @@ nonisolated struct ReplayLayout: Sendable, Equatable {
     var photo: CGFloat { wide ? 262 : 556 }
     var caption: CGFloat { wide ? 398 : 708 }
     var shelf: CGFloat { wide ? 512 : 798 }
-    var brand: CGFloat { wide ? 58 : 82 }
-    var title: CGFloat { wide ? 122 : 136 }
-    var fan: CGFloat { wide ? 256 : 508 }
-    var stats: CGFloat { wide ? 372 : 632 }
+    // Leave extra space for the controls on a phone held sideways.
+    private var short: Bool { wide && size.height < 480 }
+    var brand: CGFloat { wide ? (short ? 42 : 58) : 82 }
+    var title: CGFloat { wide ? (short ? 96 : 122) : 136 }
+    var fan: CGFloat { wide ? (short ? 216 : 256) : 508 }
+    var stats: CGFloat { wide ? (short ? 332 : 372) : 632 }
     /// Below everything that is drawn at the end. The buttons go here.
     var actions: CGRect {
-        let page = wide ? CGRect(x: 416, y: 420, width: 360, height: 172) : CGRect(x: 20, y: 672, width: 353, height: 172)
+        let page = wide ? CGRect(x: 416, y: short ? 372 : 420, width: 360, height: 172) : CGRect(x: 20, y: 672, width: 353, height: 172)
         // Text keeps its size on a phone held sideways, so it needs more of the page.
         let center = origin.x + page.midX * unit
         let width = max(page.width * unit, min(353, (size.width - center - 16) * 2))

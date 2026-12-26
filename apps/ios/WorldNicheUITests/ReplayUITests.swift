@@ -110,11 +110,23 @@ final class ReplayUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["replayKeep"].waitForNonExistence(timeout: 5))
         skipAhead(app)
         XCTAssertEqual(app.staticTexts["replayKeep"].label, "All 7 trips go straight into your private Journal.")
+        tap(app.buttons["replayClose"])
+        tap(app.buttons["accountReplay"])
+        watch(app)
+        XCTAssertEqual(app.staticTexts["replayKeep"].label, "All 7 trips go straight into your private Journal.")
+        tap(app.buttons["replayEdit"])
+        for country in ["MA", "JP"] {
+            let row = app.buttons["replayTrip_" + country]
+            XCTAssertTrue(row.waitForExistence(timeout: 6))
+            XCTAssertFalse(row.isSelected)
+        }
+        tap(app.navigationBars.buttons["Cancel"].firstMatch)
         signIn(app)
         XCTAssertTrue(app.descendants(matching: .any)["journalPacked"].firstMatch.waitForExistence(timeout: 15))
         tap(app.buttons["introSkip"])
         assertPassport(7, in: app)
         XCTAssertFalse(app.buttons["stamp_JP"].exists)
+        XCTAssertFalse(app.buttons["stamp_MA"].exists)
     }
 
     @MainActor func testRelaunchBeforeSignInKeepsTheTrips() {
@@ -136,14 +148,23 @@ final class ReplayUITests: XCTestCase {
 
     @MainActor func testSearchesWithoutTripsStillReachSignIn() {
         for (mode, title) in [("denied", "Photos are off"), ("restricted", "Photos aren’t available"),
-                              ("empty", "Your first stamp is waiting"), ("changed", "That didn’t work")] {
-            let app = launch("gate-new", photos: mode)
-            tap(app.buttons["replayStart"])
+                              ("empty", "Your first stamp is waiting"), ("changed", "That didn’t work"),
+                              ("limited-empty", "Your first stamp is waiting")] {
+            let app = launch("gate-new", photos: mode, extra: ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXL"])
+            tap(reveal(app.buttons["replayStart"], in: app))
             let message = app.staticTexts["replayMessage"]
             XCTAssertTrue(message.waitForExistence(timeout: 12), mode)
             XCTAssertEqual(message.label, title)
             assertNothingToShare(app)
-            tap(app.buttons["replayContinue"])
+            if mode == "limited-empty" {
+                tap(reveal(app.buttons["replayChoosePhotos"], in: app))
+                skipAhead(app)
+                XCTAssertTrue(app.buttons["replayApple"].waitForExistence(timeout: 8))
+                app.terminate()
+                continue
+            }
+            XCTAssertFalse(app.buttons["replayChoosePhotos"].exists)
+            tap(reveal(app.buttons["replayContinue"], in: app))
             XCTAssertTrue(app.buttons["accountApple"].waitForExistence(timeout: 8))
             XCTAssertFalse(app.switches["accountKeepTrips"].exists)
             app.terminate()
@@ -251,10 +272,10 @@ final class ReplayUITests: XCTestCase {
         }
         capture("Favorites with large text", app)
         tap(app.buttons["introContinue"])
-        tap(app.buttons["completeProfileWithoutChecks"])
+        tap(reveal(app.buttons["completeProfileWithoutChecks"], in: app))
         XCTAssertTrue(app.descendants(matching: .any)["profileReady"].firstMatch.waitForExistence(timeout: 12))
-        XCTAssertTrue(app.buttons["introShareReplay"].isHittable)
-        XCTAssertTrue(app.buttons["introJournal"].isHittable)
+        XCTAssertTrue(reveal(app.buttons["introShareReplay"], in: app).isHittable)
+        XCTAssertTrue(reveal(app.buttons["introJournal"], in: app).isHittable)
     }
 
     // MARK: Someone with a Journal
@@ -279,7 +300,18 @@ final class ReplayUITests: XCTestCase {
         capture("One year", app)
 
         tap(app.buttons["replayShare"])
-        XCTAssertTrue(app.descendants(matching: .any)["replaySharePreview"].firstMatch.waitForExistence(timeout: 8))
+        let preview = app.descendants(matching: .any)["replaySharePreview"].firstMatch
+        XCTAssertTrue(preview.waitForExistence(timeout: 8))
+        XCTAssertTrue(preview.label.contains(label), preview.label)
+        if label == "2026" {
+            for detail in ["Kyoto, Japan", "May 2026", "Essaouira, Morocco", "February 2026", "2 photos"] {
+                XCTAssertTrue(preview.label.contains(detail), preview.label)
+            }
+            let photos = reveal(app.switches["replaySharePhotos"].firstMatch, in: app)
+            tap(photos.switches.firstMatch.exists ? photos.switches.firstMatch : photos)
+            XCTAssertTrue(preview.label.contains("No photos"), preview.label)
+            XCTAssertFalse(preview.label.contains("with a photo"), preview.label)
+        }
         tap(app.buttons["replayExport"])
         let sheet = app.otherElements["ActivityListView"].firstMatch
         XCTAssertTrue(sheet.waitForExistence(timeout: 90))
@@ -339,7 +371,7 @@ final class ReplayUITests: XCTestCase {
 
     /// Start the replay and go straight to its last scene.
     @MainActor private func watch(_ app: XCUIApplication) {
-        tap(app.buttons["replayStart"])
+        tap(reveal(app.buttons["replayStart"], in: app))
         skipAhead(app)
         XCTAssertTrue(app.buttons["replayApple"].wait(for: \.isHittable, toEqual: true, timeout: 10))
     }

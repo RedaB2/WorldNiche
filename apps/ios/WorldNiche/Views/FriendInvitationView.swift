@@ -10,7 +10,7 @@ struct FriendInvitationPresentation: ViewModifier {
     private var needsHelp: Bool {
         guard isEnabled, social.activeOwner == owner, social.presentsInvitation, !social.invitationConnected else { return false }
         return social.invitationMessage != nil || social.needsProfileSetup || !social.isConfigured
-            || (!social.hasLoadedProfile && social.errorMessage != nil)
+            || (!social.hasLoadedProfile && (!social.isLoadingProfile || social.errorMessage != nil))
     }
 
     func body(content: Content) -> some View {
@@ -22,7 +22,14 @@ struct FriendInvitationPresentation: ViewModifier {
                 FriendInvitationView()
             }
             .overlay(alignment: .top) {
-                if isEnabled, social.activeOwner == owner, let friend = social.connectedFriend {
+                if isEnabled, social.activeOwner == owner, social.isConnectingInvitation, social.hasPendingInvitation, !needsHelp {
+                    ProgressView("Connecting you…")
+                        .tint(Palette.pine).foregroundStyle(Palette.pine)
+                        .padding(.horizontal, 24).padding(.vertical, 12)
+                        .background(Palette.card, in: RoundedRectangle(cornerRadius: 24))
+                        .shadow(color: .black.opacity(0.1), radius: 8, y: 3)
+                        .padding(16).accessibilityIdentifier("connectingFriendInvitation")
+                } else if isEnabled, social.activeOwner == owner, let friend = social.connectedFriend {
                     banner(friend)
                         .transition(reduceMotion ? .opacity : .move(edge: .top).combined(with: .opacity))
                 }
@@ -77,60 +84,64 @@ private struct FriendInvitationView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var showSetup = false
 
-    private func invitationButton(_ title: LocalizedStringKey, action: @escaping () -> Void) -> some View {
-        Button.haptic(action: action) {
-            Text(title).foregroundStyle(.white)
-        }
-        .buttonStyle(.glassProminent).tint(Palette.forest)
-    }
-
     var body: some View {
         NavigationStack {
-            VStack(spacing: 24) {
-                Spacer()
-                if !social.isConfigured {
-                    ContentUnavailableView("Invitations unavailable", systemImage: "person.2", description: Text("Try again later."))
-                } else if social.deletionPending {
-                    ContentUnavailableView("Deletion in progress", systemImage: "person.crop.circle.badge.exclamationmark", description: Text("Finish deleting your account in Settings."))
-                } else if social.isSignedIn && !social.hasLoadedProfile && social.hasPendingInvitation {
-                    if social.isBusy || social.errorMessage == nil {
-                        ProgressView("Loading your profile…")
-                    } else {
-                        Text("We couldn’t load your profile yet.")
-                            .foregroundStyle(Palette.muted).multilineTextAlignment(.center)
-                        invitationButton("Try again") { Task { await social.acceptInvitation() } }
-                            .accessibilityIdentifier("retryInvitationProfile")
-                    }
-                } else if social.needsProfileSetup && social.hasPendingInvitation {
-                    Text("A friend invited you")
-                        .scaledFont(size: 32, design: .serif).multilineTextAlignment(.center)
-                    Text("Choose a name to connect. New friends see your Passport countries and exploration count.")
-                        .foregroundStyle(Palette.muted).multilineTextAlignment(.center)
-                    invitationButton("Finish your profile") { showSetup = true }
-                        .accessibilityIdentifier("finishProfileForInvitation")
-                } else if social.isConnectingInvitation || (social.hasPendingInvitation && social.invitationMessage == nil) {
-                    ProgressView("Connecting you…").accessibilityIdentifier("connectingFriendInvitation")
-                }
-                if !social.invitationConnected, let message = social.invitationMessage {
-                    Text(message).font(.callout).foregroundStyle(Palette.muted).multilineTextAlignment(.center)
-                        .accessibilityIdentifier("invitationError")
-                    if social.canRetryInvitation {
-                        invitationButton("Try again") {
-                            Telemetry.shared.record(.inviteRetried)
-                            Task { await social.acceptInvitation() }
-                        }
+            ScrollView {
+                VStack(spacing: 22) {
+                    if !social.isConfigured {
+                        PaperNotice(symbol: "person.2", title: "Invitations unavailable", detail: "Try again later.")
+                    } else if social.deletionPending {
+                        PaperNotice(symbol: "person.crop.circle.badge.exclamationmark", title: "Deletion in progress",
+                                    detail: "Finish deleting your account in Settings.")
+                    } else if social.isSignedIn && !social.hasLoadedProfile && social.hasPendingInvitation {
+                        ProfileLoadStatus(forInvitation: true)
+                    } else if social.needsProfileSetup && social.hasPendingInvitation {
+                        Image(systemName: "person.2.fill")
+                            .font(.largeTitle).foregroundStyle(Palette.clay).accessibilityHidden(true)
+                        Text("A friend invited you")
+                            .scaledFont(size: 32, design: .serif).accessibilityAddTraits(.isHeader)
+                        Text("Choose a name to connect. New friends see your Passport countries and exploration count.")
+                            .foregroundStyle(Palette.muted)
+                            .accessibilityIdentifier("invitationSharingDisclosure")
+                        Button.haptic("Finish your profile") { showSetup = true }
+                            .buttonStyle(ProfilePrimaryButton())
+                            .accessibilityIdentifier("finishProfileForInvitation")
+                    } else if social.isConnectingInvitation || (social.hasPendingInvitation && social.invitationMessage == nil) {
+                        ProgressView("Connecting you…").accessibilityIdentifier("connectingFriendInvitation")
+                    } else if !social.invitationConnected, let message = social.invitationMessage {
+                        Image(systemName: "envelope.badge").font(.largeTitle).foregroundStyle(Palette.clay)
+                            .accessibilityHidden(true)
+                        Text("Invitation unavailable").scaledFont(size: 30, design: .serif)
+                            .accessibilityAddTraits(.isHeader)
+                        Text(message).foregroundStyle(Palette.muted).accessibilityIdentifier("invitationError")
+                        if social.canRetryInvitation {
+                            Button.haptic("Try again") {
+                                Telemetry.shared.record(.inviteRetried)
+                                Task { await social.acceptInvitation() }
+                            }
+                            .buttonStyle(ProfilePrimaryButton())
                             .disabled(social.isBusy)
                             .accessibilityIdentifier("retryFriendInvitation")
+                        }
                     }
                 }
-                Spacer()
-            }.padding(28).foregroundStyle(Palette.pine).frame(maxWidth: .infinity)
-                .background(Palette.paper)
-                .navigationTitle("Friend invitation").navigationBarTitleDisplayMode(.inline)
-                .toolbar { ToolbarItem(placement: .cancellationAction) { Button.haptic("Close") { social.dismissInvitation(); dismiss() } } }
-                .sheet(isPresented: $showSetup) {
-                    ProfileSetupView(onFinish: { showSetup = false }, onCancel: { showSetup = false })
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: 430).padding(24)
+                .frame(maxWidth: .infinity)
+            }
+            .defaultScrollAnchor(.center, for: .alignment)
+            .scrollBounceBehavior(.basedOnSize)
+            .foregroundStyle(Palette.pine).background(Palette.paper)
+            .navigationTitle("Friend invitation").navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button.haptic("Close") { social.dismissInvitation(); dismiss() }
                 }
+            }
+            .sheet(isPresented: $showSetup) {
+                ProfileSetupView(onFinish: { showSetup = false }, onCancel: { showSetup = false })
+            }
         }
     }
 }
