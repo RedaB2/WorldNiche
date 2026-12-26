@@ -354,6 +354,9 @@ class SimulatorVerdictTests(unittest.TestCase):
 
         def capture(command, path, timeout, check=True, env=None):
             commands.append(command)
+            if command[2] in ("bootstatus", "spawn"):
+                # A hosted simctl client needed 160s to connect during cold startup.
+                self.assertGreater(timeout, 160)
             if "create" in command:
                 path.write_text("fixture-device\n")
             elif "test-without-building" in command:
@@ -371,12 +374,12 @@ class SimulatorVerdictTests(unittest.TestCase):
             self.assertEqual(SIMULATOR.run_tests(), 0)
             self.assertTrue((Path(directory) / "allow/attempt-1/summary.json").exists())
         actions = [command[2] if command[0] == "xcrun" else command[1] for command in commands]
-        self.assertEqual(actions, ["create", "boot", "bootstatus", "spawn", "test-without-building", "get", "shutdown", "delete"])
+        self.assertEqual(actions, ["create", "bootstatus", "spawn", "test-without-building", "get", "shutdown", "delete"])
         self.assertIn(SIMULATOR.RUNTIME, commands[0])
-        self.assertIn("-b", commands[2])
-        self.assertEqual(commands[3], ["xcrun", "simctl", "spawn", "fixture-device", "launchctl", "bootout",
+        self.assertEqual(commands[1], ["xcrun", "simctl", "bootstatus", "fixture-device", "-b"])
+        self.assertEqual(commands[2], ["xcrun", "simctl", "spawn", "fixture-device", "launchctl", "bootout",
                                       "user/501/com.apple.PosterBoard"])
-        invocation = commands[4]
+        invocation = commands[3]
         self.assertIn("platform=iOS Simulator,id=fixture-device", invocation)
         self.assertEqual(invocation[2:4], ["-xctestrun", "app.xctestrun"])
         self.assertNotIn("-project", invocation)
@@ -385,7 +388,8 @@ class SimulatorVerdictTests(unittest.TestCase):
         self.assertTrue(all(command[-1] == "fixture-device" for command in commands[-2:]))
 
     def test_wallpaper_service_is_optional(self):
-        for error in [RuntimeError("Service not loaded"), subprocess.TimeoutExpired("launchctl", 30)]:
+        timeout = subprocess.TimeoutExpired("launchctl", SIMULATOR.SIMULATOR_SETUP_TIMEOUT)
+        for error in [RuntimeError("Service not loaded"), timeout]:
             with self.subTest(error=error), patch.object(SIMULATOR, "capture", side_effect=error), \
                     patch.object(SIMULATOR, "report") as report:
                 SIMULATOR.stop_wallpaper_previews("fixture-device", Path("attempt-1"))

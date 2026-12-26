@@ -13,6 +13,8 @@ PRODUCTS = Path("outputs/ci/Products")
 RUNTIME = "com.apple.CoreSimulator.SimRuntime.iOS-27-2"
 RUNTIME_BUILD = "24B8117"
 DEVICE = "com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro-Max"
+# On a cold hosted Mac, a simctl client took 160s just to connect after boot.
+SIMULATOR_SETUP_TIMEOUT = 300
 PASSED = re.compile(r"^Test Case '-\[WorldNicheUITests\.(\w+) (\w+)\]' passed \((\d+(?:\.\d+)?) seconds\)\.$", re.M)
 
 
@@ -102,11 +104,14 @@ def test_manifest():
 def stop_wallpaper_previews(device_id, directory):
     # On fresh iOS 27.2 phones, rendering the lock screen gallery delayed
     # XCTest's app exit notifications past its 60-second deadline.
+    start = monotonic()
     try:
         capture(["xcrun", "simctl", "spawn", device_id, "launchctl", "bootout", "user/501/com.apple.PosterBoard"],
-                directory / "posterboard.log", 30)
+                directory / "posterboard.log", SIMULATOR_SETUP_TIMEOUT)
     except (RuntimeError, subprocess.TimeoutExpired) as error:
         report(f"Could not stop simulator wallpaper previews. Continuing with all tests. {error}", "warning")
+    else:
+        report(f"Stopped simulator wallpaper previews in {monotonic() - start:.1f}s.")
 
 
 def run_attempt(number, permission, expected):
@@ -121,8 +126,9 @@ def run_attempt(number, permission, expected):
         capture(["xcrun", "simctl", "create", f"WorldNiche-CI-{permission}-{number}", DEVICE, RUNTIME],
                 directory / "device.txt", 60)
         device_id = (directory / "device.txt").read_text().strip()
-        capture(["xcrun", "simctl", "boot", device_id], directory / "boot.log", 60)
-        capture(["xcrun", "simctl", "bootstatus", device_id, "-b"], directory / "bootstatus.log", 300)
+        # Start the phone and wait for it in one simctl process.
+        capture(["xcrun", "simctl", "bootstatus", device_id, "-b"], directory / "bootstatus.log",
+                SIMULATOR_SETUP_TIMEOUT)
         stop_wallpaper_previews(device_id, directory)
         phase = "UI test execution"
         ready = monotonic()
