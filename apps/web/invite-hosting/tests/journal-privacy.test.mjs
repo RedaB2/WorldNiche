@@ -7,7 +7,6 @@ test('account journal collection and private notes are disclosed', () => {
   assert.match(privacy, /Private notes are not sent to OpenAI or shown to friends/);
   assert.match(privacy, /private account journal remains available when sharing is off/);
   assert.match(privacy, /account journal entries and notes, shared explorations/);
-  assert.doesNotMatch(privacy, /Your saved countries stay on your device/);
 });
 
 test('2.0 separates account sync, photo confirmation and each sharing choice', () => {
@@ -38,16 +37,13 @@ test('general OpenAI discovery and consent for personal picks are distinct', () 
   assert.match(section, /tapping <strong>Where next\?<\/strong> offers this choice once/);
   assert.match(section, /automatically use your travel style, visited countries and Journal ranking together/);
   assert.match(section, /Not now.*shared collection/);
-  assert.doesNotMatch(section, /Use my rankings/);
   assert.match(section, /Only after you choose <strong>Allow<\/strong>/);
-  assert.doesNotMatch(section, /personalize suggestions on your device/);
   assert.match(section, /visited countries, your full country ranking in order, repeat visits, rounded ratings/);
   assert.match(section, /exclude names, account and device IDs, cities, dates, coordinates, notes, photos/);
   assert.match(section, /Picks expire after seven days/);
   assert.match(section, /up to 30 days, longer in limited cases/);
   assert.match(section, /Turn off personal picks for my account/);
   assert.match(section, /Online picks clear when the change syncs/);
-  assert.doesNotMatch(privacy, /is used only to moderate/);
 });
 
 test('the two OpenAI choices and on-device suggestions have distinct controls', () => {

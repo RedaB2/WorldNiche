@@ -25,3 +25,18 @@ This review covers the 30 days ending December 26, 2026 at 03:35 UTC. A fix refe
 | SocialChecks.replayRecovery and ReplayChecks.recovery | Drafts could cross accounts after an offline first pull or lose an import choice on relaunch. | Dec 24, [9536b20](https://github.com/RedaB2/WorldNiche/commit/9536b20a7c668675a2dd6040e1ffe92a4d4716a5) |
 | JournalLineUITests.testPageKeepsItsCountryWhenItsStarsDrop | Changing stars switched the selected country. A temporary probe caught it first. | Dec 24, [a2dc993](https://github.com/RedaB2/WorldNiche/commit/a2dc9930f668a8027cbeb1af103445d0a7d73a9d) |
 | InventoryTests.test_unmapped_and_missing_tests_fail_even_when_count_matches | Five new Journal methods were missing from CI routing. | Dec 24, [5622f96](https://github.com/RedaB2/WorldNiche/commit/5622f9662f25fbe08d54c58bb02508765918dcc6) |
+
+## Keep, trim and delete
+
+The review covered 105 test and harness files. The decisions below apply to the pre-change suite. Keep every case outside the listed cuts, including the good tests above. A test can still protect an important boundary even if no failure appeared in the available history.
+
+| Area | Files | Decision |
+| --- | ---: | --- |
+| Swift logic | 26 | Trim duplicate Apple request checks, the second production post-visit run and repeated globe calculations. Keep distinct schedules, event rates, recovery paths and the photo privacy checks. Require the input photo to contain the private fields. |
+| Simulator UI | 20 | Keep all scenarios. Delete checks for retired email recovery, old labels and missing buttons. Keep the active Apple gate, legal links, privacy choices, profile saves and replay results. |
+| Website | 13 | Delete the catalog minimum-only case and the prelaunch wording blacklist. Trim old copy and duplicate preview checks. Keep the real publication gate, disclosures, downloads, sizing and playback behavior. |
+| Database | 30 | Keep the security and migration cases. Trim fixed sleeps and duplicate transaction drivers. Require evidence of lock contention before releasing the first transaction. |
+| Edge Functions | 7 | Keep the distinct authorization, provider failure, deletion, moderation and data isolation cases. |
+| Automation and analytics | 9 | Delete the unused smoke grouping and arbitrary count checks. Test local suite selection directly. Keep exact inventory, failure propagation, consent and release checks. |
+
+Use the same Swift inventory locally and in CI. Run every suite locally with `bash scripts/check.sh swift`. The disposable PostHog crash probe remains separate.

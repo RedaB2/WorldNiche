@@ -2,7 +2,6 @@
 import json
 import os
 from pathlib import Path
-import re
 import subprocess
 import tempfile
 import threading
@@ -84,19 +83,21 @@ class PlanTests(unittest.TestCase):
                 self.assertTrue(selected["build"])
                 self.assertEqual(selected["swift"], sorted(self.suites))
 
-    def test_swift_inventory_matches_local_check_and_rejects_new_unmapped_scripts(self):
-        check = (ROOT / "scripts/check.sh").read_text()
-        suites = re.search(r"swift\)\s+for suite in ([\w ]+);", check).group(1).split()
-        self.assertCountEqual(suites, self.suites)
+    def test_local_swift_runs_every_reviewed_suite_once(self):
+        with patch("scripts.ci_plan.subprocess.run") as run, patch.dict(os.environ, {}, clear=True):
+            run_swift(local=True)
+        self.assertCountEqual([call.args[0][1] for call in run.call_args_list],
+                              [str(script) for script in self.suites.values()])
+
+    def test_swift_inventory_rejects_missing_or_unmapped_scripts(self):
         with tempfile.TemporaryDirectory() as tmp:
             folder = Path(tmp) / "apps/ios/Scripts"
             folder.mkdir(parents=True)
-            names = set(suites) | {"analytics", "travel", "photo_scan", "guest_import", "post_visit_queue"}
-            for name in names | {"posthog"}:
+            for name in set(self.suites) | {"posthog"}:
                 (folder / f"test_{name}.sh").touch()
-            self.assertEqual(set(swift_suites(Path(tmp))), names)
-            (folder / "test_unreviewed.sh").touch()
-            with self.assertRaises(ValueError):
+            self.assertEqual(set(swift_suites(Path(tmp))), set(self.suites))
+            (folder / "test_travel.sh").rename(folder / "test_unreviewed.sh")
+            with self.assertRaisesRegex(ValueError, "unreviewed.*travel"):
                 swift_suites(Path(tmp))
 
     def test_swift_compiles_overlap_and_preserve_exact_evidence(self):

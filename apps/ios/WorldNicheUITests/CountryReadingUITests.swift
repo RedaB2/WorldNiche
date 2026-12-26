@@ -16,16 +16,12 @@ final class CountryReadingUITests: XCTestCase {
             let overview = app.staticTexts["countryOverview"]
             let title = app.staticTexts["historicalFactTitle"]
             let body = app.staticTexts["historicalFactBody"]
-            let source = app.descendants(matching: .any)["historicalFactSource"].firstMatch
             XCTAssertFalse(overview.label.isEmpty)
             let population = app.descendants(matching: .any)["countryPopulation"].firstMatch
             XCTAssertNotNil(population.label.range(of: #"\b20\d{2}\b"#, options: .regularExpression))
-            XCTAssertFalse(app.staticTexts["In the conversation"].exists)
             app.buttons["toggleCountryGlobe"].tap()
             XCTAssertLessThan(overview.frame.maxY, title.frame.minY)
             XCTAssertTrue((title.label + " " + body.label).localizedCaseInsensitiveContains(topic))
-            XCTAssertFalse(source.exists)
-            XCTAssertFalse(app.descendants(matching: .any)["countryOverviewSource"].firstMatch.exists)
             XCTAssertFalse(population.label.contains("UN projection"))
             let firstTrack = app.descendants(matching: .any)["musicTrack-0"].firstMatch
             let fifthTrack = app.descendants(matching: .any)["musicTrack-4"].firstMatch

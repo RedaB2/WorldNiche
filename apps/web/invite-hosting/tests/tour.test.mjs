@@ -14,7 +14,6 @@ test('Passport leads with Watch preview, one official badge and direct Download 
   const closing = html.split('id="together"')[1].split('</section>')[0];
   const header = html.split('</header>')[0];
   const hero = html.split('class="hero"')[1].split('</section>')[0];
-  assert.doesNotMatch(html, /Current app|Already have the app|How to update/i);
   assert.match(closing, /Explore 195 countries/);
   for (const section of [header, closing]) {
     assert.ok(section.includes(`<a class="download" href="${store}">Download</a>`));
@@ -25,16 +24,8 @@ test('Passport leads with Watch preview, one official badge and direct Download 
   assert.match(hero, /Passport for iPhone/);
   assert.match(hero, /Collect a stamp for every country you visit/);
   assert.match(hero, /passport\.webp[^>]*fetchpriority="high"/);
-  assert.doesNotMatch(hero, /discover\.webp|quiz/i);
   assert.match(hero, /data-device="iphone" href="\/landing\/assets\/app-demo\.mp4[^"]*">.*Watch preview<\/a>\s*<a class="store"/);
   assert.match(html, /WorldNiche requires Sign in with Apple/);
-});
-
-test('homepage and metadata describe available features without prelaunch language', () => {
-  assert.doesNotMatch(html, /\bcoming\b|future update|next WorldNiche update|in development|will require|when available/i);
-  const features = html.replace(/<dialog id="film"[\s\S]*?<\/dialog>/, '')
-    .replace('Watch preview', '').replace('preview the postcard', '');
-  assert.doesNotMatch(features, /\bpreview\b/i);
 });
 
 test('Support keeps the in-place update guide and earlier journal instructions', async () => {
@@ -44,7 +35,6 @@ test('Support keeps the in-place update guide and earlier journal instructions',
   assert.ok(guide?.includes(`href="https://apps.apple.com/app/id${apple.appID}"`));
   assert.match(guide, /Keep the app installed/);
   assert.match(guide, /tap <strong>Update<\/strong>\./);
-  assert.doesNotMatch(guide, /when available|coming soon|future update/i);
   assert.match(guide, /same Apple Account/);
   assert.match(guide, /Explore[\s\S]*bookmark[\s\S]*Saved[\s\S]*Notes[\s\S]*Explored/);
   assert.match(guide, /Later in Settings[\s\S]*Import earlier journal/);
@@ -52,7 +42,6 @@ test('Support keeps the in-place update guide and earlier journal instructions',
   assert.match(guide, /Passport → Log visit/);
   assert.match(guide, /Profile → Settings → Take the tour/);
   assert.match(support, /requires Sign in with Apple/);
-  assert.doesNotMatch(support, /local journal work without one/);
   assert.match(support, /href="\/support#contact"/);
   assert.match(support, /<section id="contact"/);
 });

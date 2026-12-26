@@ -42,7 +42,7 @@ def inventory(root: Path) -> dict[str, set[str]]:
 
     groups = {name: set() for name in (
         "globe", "onboarding", "replay", "journal", "profile", "settings", "friends", "quiz", "permission",
-        "reading", "travel", "photo", "account", "analytics", "smoke", "full", "local",
+        "reading", "travel", "photo", "account", "analytics", "full", "local",
     )}
 
     def add(suite, labels, *methods):
@@ -56,15 +56,15 @@ def inventory(root: Path) -> dict[str, set[str]]:
     add("DailyQuizUITests", "full quiz",
         "testDailyQuizRevealAndFriendsStreak",
         "testWrongGuessStillEarnsStreak")
-    add("CountryReadingUITests", "full reading smoke", "testRadioChartShowsStationSampleAndProviderCredit")
     add("CountryReadingUITests", "full reading",
+        "testRadioChartShowsStationSampleAndProviderCredit",
         "testOverviewHistoricalSourceAndChartAcrossCountries",
         "testNextFactPersistsAndMatchesTheCompanionSourceWhenMusicIsUnavailable")
     add("JournalUITests", "full journal",
         "testMarketingJournalShowsSeveralSavedPlacesAndNotes",
         "testNoteSaveRelaunchEditCancelAndErase",
         "testNoteEditorAndJournalWorkWithLargeText")
-    add("JournalUITests", "full profile friends smoke", "testMarketingProfileLoadsOwnerAndFriend")
+    add("JournalUITests", "full profile friends", "testMarketingProfileLoadsOwnerAndFriend")
     add("FriendPassportUITests", "friends travel",
         "testBothVisitedEmptyWhenNoGrantedOverlap",
         "testConnectedCountriesAndExplorationAreAutomatic",

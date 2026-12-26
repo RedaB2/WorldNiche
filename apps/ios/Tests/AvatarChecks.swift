@@ -20,16 +20,22 @@ import UniformTypeIdentifiers
         CGImageDestinationAddImage(destination,context.makeImage()!,[
             kCGImagePropertyGPSDictionary:[kCGImagePropertyGPSLatitude:34.0,kCGImagePropertyGPSLatitudeRef:"N",kCGImagePropertyGPSLongitude:118.0,kCGImagePropertyGPSLongitudeRef:"W"],
             kCGImagePropertyExifDictionary:[kCGImagePropertyExifDateTimeOriginal:"2026:10:18 12:00:00"],
-            kCGImagePropertyTIFFDictionary:[kCGImagePropertyTIFFArtist:"private source metadata"]
+            kCGImagePropertyTIFFDictionary:[kCGImagePropertyTIFFModel:"private source metadata"]
         ] as CFDictionary)
-        check(CGImageDestinationFinalize(destination),"Fixture carries source metadata")
+        precondition(CGImageDestinationFinalize(destination), "Could not write the source JPEG")
+        let original = CGImageSourceCreateWithURL(source as CFURL, nil)!
+        let metadata = CGImageSourceCopyPropertiesAtIndex(original, 0, nil)! as NSDictionary
+        precondition(metadata[kCGImagePropertyGPSDictionary] != nil &&
+                     (metadata[kCGImagePropertyTIFFDictionary] as? NSDictionary)?[kCGImagePropertyTIFFModel] != nil &&
+                     (metadata[kCGImagePropertyExifDictionary] as? NSDictionary)?[kCGImagePropertyExifDateTimeOriginal] != nil,
+                     "Source JPEG must contain the private fields that processing removes")
         let processed = try AvatarPhotoProcessor.jpeg(from:source)
         check(AvatarPhotoReference.isValidJPEG(processed),"Thumbnail is bounded JPEG")
         let image = CGImageSourceCreateWithData(processed as CFData,nil)!
         let properties = CGImageSourceCopyPropertiesAtIndex(image,0,nil)! as NSDictionary
         check(properties[kCGImagePropertyPixelWidth] as? Int == 512 && properties[kCGImagePropertyPixelHeight] as? Int == 512,"Thumbnail is exactly 512 by 512")
         check(properties[kCGImagePropertyGPSDictionary] == nil,"GPS metadata removed")
-        check(properties[kCGImagePropertyTIFFDictionary] == nil,"Source camera/artist metadata removed")
+        check(properties[kCGImagePropertyTIFFDictionary] == nil,"Source camera model removed")
         let exif = properties[kCGImagePropertyExifDictionary] as? NSDictionary
         check(exif?[kCGImagePropertyExifDateTimeOriginal] == nil,"Original capture date removed")
         let files = scratch.appendingPathComponent("private-photos")

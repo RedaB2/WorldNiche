@@ -6,8 +6,9 @@ from pathlib import Path
 import re
 import subprocess
 import sys
-import time
 import uuid
+
+from transaction_race import expect_sqlstate, race as run_race
 
 psql, socket = sys.argv[1:]
 if not re.fullmatch(r"/tmp/worldniche-db-tests\.[A-Za-z0-9]+", socket):
@@ -33,11 +34,8 @@ def call(client, expr):
     return json.loads(run(f"{client} select to_jsonb({expr});") or "null")
 
 
-def denied(client, expr, state="42501"):
-    run(f"""{client} do $$ begin
-        perform {expr};
-        raise exception 'Expected SQLSTATE {state}' using errcode='P0004';
-    exception when sqlstate '{state}' then null; end $$;""")
+def denied(client, expression, state="42501"):
+    run(client + expect_sqlstate(expression, state))
 
 
 def visit(country):
@@ -68,35 +66,9 @@ def revoke(link, user=owner):
 
 
 def race(first, second, rejected=None):
-    """Check overlapping transactions via a confirmed lock wait, without time-based ordering."""
-    with subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True) as left, \
-            subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                             text=True) as right:
-        left.stdin.write("set idle_in_transaction_session_timeout='12s'; begin;" + login(owner)
-                         + f"select pg_backend_pid(); select {first};\n")
-        left.stdin.flush()
-        holder = int(left.stdout.readline())
-        result = json.loads(left.stdout.readline())
-        right.stdin.write("\\set VERBOSITY sqlstate\nset lock_timeout='12s';" + login(owner)
-                          + f"select pg_backend_pid(); select ({second}) is not null;\n")
-        right.stdin.close()
-        waiter = int(right.stdout.readline())
-        try:
-            deadline = time.monotonic() + 6
-            while run(f"select {holder}=any(pg_blocking_pids({waiter}));") != "t":
-                if time.monotonic() > deadline or right.poll() is not None:
-                    raise AssertionError("Racing requests did not serialize")
-                time.sleep(0.02)
-        finally:
-            left.stdin.write("commit;\n")
-            left.stdin.close()
-        assert left.wait(timeout=10) == 0
-        status = right.wait(timeout=10)
-        if rejected:
-            assert status and rejected in right.stderr.read()
-        else:
-            assert status == 0
-        return result
+    statement = expect_sqlstate(second, rejected) if rejected else f"select ({second}) is not null;"
+    rows, _ = run_race(command, login(owner) + f"select {first};", login(owner) + statement)
+    return json.loads(rows[0])
 
 
 sender = login(owner)

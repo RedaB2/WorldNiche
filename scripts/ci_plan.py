@@ -1,5 +1,6 @@
 """Select Swift suites and compilation for development, plus hosted UI tests for releases."""
 from concurrent.futures import ThreadPoolExecutor
+import argparse
 import json
 import os
 from pathlib import Path
@@ -10,15 +11,17 @@ ROOT = Path(__file__).resolve().parents[1]
 APP = "apps/ios/WorldNiche/"
 UI = "apps/ios/WorldNicheUITests/"
 # The PostHog crash probe requires a disposable local simulator and is never a logic suite.
-LOGIC = {"globe", "intro", "replay", "journal", "avatars", "readings", "feeds", "social"}
-FEATURE_LOGIC = {"analytics", "guest_import", "travel", "ratings", "suggestions", "photos",
-                 "photo_countries", "photo_scan", "trip_photos", "post_visits", "post_visit_queue", "reminder_offers"}
+LOGIC = {
+    "globe", "intro", "replay", "journal", "avatars", "readings", "feeds", "social", "analytics",
+    "guest_import", "travel", "ratings", "suggestions", "photos", "photo_countries", "photo_scan",
+    "trip_photos", "post_visits", "post_visit_queue", "reminder_offers",
+}
 
 
 def swift_suites(root):
     scripts = {p.stem[5:]: p for p in (root / "apps/ios/Scripts").glob("test_*.sh")}
     scripts.pop("posthog", None)
-    unknown = set(scripts) - LOGIC - FEATURE_LOGIC
+    unknown = set(scripts) - LOGIC
     missing = LOGIC - set(scripts)
     if unknown or missing:
         raise ValueError(f"Review Swift suites. Unmapped {sorted(unknown)}, missing {sorted(missing)}")
@@ -220,9 +223,9 @@ def plan(changes, groups, suites):
             "deny": [], "diagnostic": False}, sorted(reasons)
 
 
-def run_swift():
-    requested = json.loads(os.environ["CI_SWIFT"])
+def run_swift(*, local=False):
     scripts = swift_suites(ROOT)
+    requested = sorted(scripts) if local else json.loads(os.environ["CI_SWIFT"])
     if not requested or requested != sorted(set(requested)) or not set(requested) <= scripts.keys():
         raise ValueError("Invalid Swift suite selection")
 
@@ -237,9 +240,13 @@ def run_swift():
     with ThreadPoolExecutor(max_workers=3) as workers:
         # Consume every result so a failed child cannot produce gate evidence.
         list(workers.map(run, order))
+    if local:
+        return
     with open(os.environ["GITHUB_OUTPUT"], "a") as output:
         print("verified=" + json.dumps(requested, separators=(",", ":")), file=output)
 
 
 if __name__ == "__main__":
-    run_swift()
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--local", action="store_true", help="Run every Swift suite without GitHub outputs")
+    run_swift(local=parser.parse_args().local)

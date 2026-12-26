@@ -5,8 +5,9 @@ import argparse
 import json
 from pathlib import Path
 import subprocess
-import time
 import uuid
+
+from transaction_race import expect_sqlstate, race as run_race
 
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("--psql", required=True)
@@ -45,10 +46,7 @@ def call(client, expression):
 
 
 def denied(client, expression, state="42501"):
-    run(client + f"""do $$ begin
-        perform {expression};
-        raise exception 'Expected SQLSTATE {state}';
-    exception when sqlstate '{state}' then null; end $$;""")
+    run(client + expect_sqlstate(expression, state))
 
 
 def change(visit, base, country=None, memory=""):
@@ -68,37 +66,9 @@ def request(*changes, order=None, since=0, user=owner):
 
 
 def race(first, second, *, expected_sqlstate=None):
-    # Check the actual PostgreSQL lock wait before committing. This guarantees
-    # overlap even on a slow runner and avoids relying on a sleep to win a race.
-    with subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True) as left, \
-            subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True) as right:
-        left.stdin.write("set idle_in_transaction_session_timeout='10s'; begin;\n" + phone
-                         + f"select pg_backend_pid(); select {first};\n")
-        left.stdin.flush()
-        holder = int(left.stdout.readline())
-        winner = json.loads(left.stdout.readline())
-        statement = f"select {second};"
-        if expected_sqlstate:
-            statement = f"""do $$ begin
-                perform {second};
-                raise exception 'Expected SQLSTATE {expected_sqlstate}';
-            exception when sqlstate '{expected_sqlstate}' then null; end $$;
-            select 'null'::jsonb;"""
-        right.stdin.write("set lock_timeout='10s';\n" + duo + f"select pg_backend_pid(); {statement}\n")
-        right.stdin.close()
-        waiter = int(right.stdout.readline())
-        try:
-            deadline = time.monotonic() + 5
-            while run(f"select {holder}=any(pg_blocking_pids({waiter}));") != "t":
-                if time.monotonic() > deadline or right.poll() is not None:
-                    raise AssertionError("Second device did not serialize behind first device")
-                time.sleep(0.02)
-        finally:
-            left.stdin.write("commit;\n")
-            left.stdin.close()
-        follower = json.loads(right.stdout.readline())
-        assert left.wait(timeout=10) == right.wait(timeout=10) == 0
-        return winner, follower
+    statement = expect_sqlstate(second, expected_sqlstate) if expected_sqlstate else f"select {second};"
+    rows, result = run_race(command, phone + f"select {first};", duo + statement)
+    return json.loads(rows[0]), None if expected_sqlstate else json.loads(result)
 
 
 def check_visit_races():

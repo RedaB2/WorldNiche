@@ -30,8 +30,13 @@ import Foundation
         }
         #if DEBUG && POST_VISIT_CHECKS
         let mode = CommandLine.arguments.last!
-        if ["live", "simulated", "simulated-cold"].contains(mode) {
+        if mode == "other" {
+            check(stay == 10_800 && delay == 1_200, "An unknown flag keeps production timing")
+        } else {
             check(stay == 5 && delay == (mode == "simulated-cold" ? 15 : 7), "Short simulator timing")
+        }
+        // Live and simulated share one schedule. Exercise each distinct shortened schedule once.
+        if mode == "simulated" || mode == "simulated-cold" {
             var detector = PostVisitDetector()
             check(read(&detector, input(paris, 0)) == nil, "First fix abroad")
             let first = read(&detector, input(berlin, stay))!
@@ -44,10 +49,9 @@ import Foundation
             check(detector.currentSince == epoch, "The original stay resumes")
             detector.advance(to: second.due)
             check(!detector.isPending(second.id), "The other stop reaches its original deadline")
-            print("Passed \(checks) timing checks for \(mode).")
-            return
         }
-        #endif
+        print("Passed \(checks) timing checks for \(mode).")
+        #else
         check(stay == 10_800 && delay == 1_200, "Three hours abroad, then twenty minutes after departure")
         check(PostVisitDetector.maximumGap == 30 * day, "Stale baselines expire")
         var detector = PostVisitDetector()
@@ -252,5 +256,6 @@ import Foundation
               && Set(current.keys) == ["countryID", "since", "logged"], "No stored raw locations or travel history")
         check((active["windows"] as! [Any]).isEmpty && ids.count == 192, "No history accumulates after 200 stops")
         print("Passed \(checks) offline post-visit checks across \(route.count) countries.")
+        #endif
     }
 }

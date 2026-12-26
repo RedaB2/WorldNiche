@@ -138,7 +138,8 @@ jobs:
           settings=(CODE_SIGNING_ALLOWED=NO)
           # Full UI runs retain Xcode's default simulator architectures.
           if [[ "$RUN_UI" == false ]]; then
-            settings+=(ARCHS="$(uname -m)" COMPILER_INDEX_STORE_ENABLE=NO)
+            # A clean compile can type-check each module once. Keep Debug assertions enabled.
+            settings+=(ARCHS="$(uname -m)" COMPILER_INDEX_STORE_ENABLE=NO SWIFT_COMPILATION_MODE=wholemodule)
           fi
           mkdir -p outputs/ci
           xcodebuild build-for-testing \

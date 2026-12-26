@@ -4,13 +4,15 @@ import argparse
 import json
 import subprocess
 
+from transaction_race import race as run_race
+
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument('--psql', required=True)
 parser.add_argument('--socket', required=True)
 parser.add_argument('--port', default='55433')
 parser.add_argument('--connected', action='store_true')
 args = parser.parse_args()
-command = [args.psql, '-h', args.socket, '-p', args.port, '-d', 'postgres', '-Atq', '-v', 'ON_ERROR_STOP=1']
+command = [args.psql, '-X', '-h', args.socket, '-p', args.port, '-d', 'postgres', '-Atq', '-v', 'ON_ERROR_STOP=1']
 
 
 def claims(person):
@@ -24,18 +26,7 @@ def run(sql):
 
 
 def race(first, second):
-    process = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
-    process.stdin.write("begin;\n" + first + "\nselect 'LOCK_HELD';\nselect pg_sleep(0.3);\ncommit;\n")
-    process.stdin.close()
-    for line in process.stdout:
-        if line.strip() == 'LOCK_HELD':
-            break
-    else:
-        raise AssertionError(process.stderr.read())
-    result = run(second)
-    if process.wait(timeout=10):
-        raise AssertionError(process.stderr.read())
-    return result
+    return run_race(command, first, second)[1]
 
 
 if args.connected:
