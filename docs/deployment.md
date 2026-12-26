@@ -99,7 +99,9 @@ For wider regression testing, run [Checks](https://github.com/RedaB2/WorldNiche/
 
 The `xcode-27` runner uses Xcode 27.2. The build job gets 20 minutes and compiles once. Only full runs upload the unsigned test products. Up to five Macs download the same build and run `test-without-building` with its `.xctestrun` file. Each job has 120 minutes and uses disposable iPhone 17 Pro Max simulators with iOS 27.2 build 24B8117. The permission test runs Allow and Deny on separate fresh phones in the same job.
 
-[UI scheduling](../scripts/ci_shards.py) assigns the longest tests first to the least busy job. The [timing estimates](../scripts/ci_ui_seconds.json) are rounded seconds from [the 109-test run](https://github.com/RedaB2/WorldNiche/actions/runs/51699056686). Refresh them from successful Allow logs when the groups become uneven. New tests use the median. The inventory selects tests independently of timings.
+[UI scheduling](../scripts/ci_shards.py) reserves one Mac for the first-launch permission test. Each response gets its own XCTest session and a fresh simulator. Before launching the app, the test waits up to 12 minutes for the runner’s notification settings to respond. The other jobs can run throughout that wait.
+
+The remaining four Macs split the other tests, assigning the longest tests first to the least busy job. The [timing estimates](../scripts/ci_ui_seconds.json) are rounded seconds from [the 109-test run](https://github.com/RedaB2/WorldNiche/actions/runs/51699056686). Refresh them from successful Allow logs when the groups become uneven. New tests use the median. The inventory selects tests independently of timings.
 
 Each job reports its exact test IDs. The gate rejects missing or mismatched groups and checks their combined results against the original selection. Test data is synthetic. GitHub retains the shared build, logs, summaries and result bundles for seven days. Only the known XCTest bootstrap stall before the first test can trigger one retry on a fresh phone. Assertions, hangs after test start, missing results and unexpected IDs fail the job.
 

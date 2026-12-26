@@ -210,6 +210,8 @@ class SimulatorVerdictTests(unittest.TestCase):
         self.assertEqual(shards, ui_shards({**plan, "ui": list(reversed(plan["ui"]))}))
         self.assertEqual(ui_shards({"ui": [], "deny": []}), [])
         self.assertEqual([part["number"] for part in shards], list(range(1, MAX_SHARDS + 1)))
+        self.assertEqual(shards[0]["ui"], plan["deny"])
+        self.assertEqual(len(shards[0]["ui"]), 1)
         for key in ("ui", "deny"):
             self.assertCountEqual([test for part in shards for test in part[key]], plan[key])
         for part in shards:
@@ -218,15 +220,22 @@ class SimulatorVerdictTests(unittest.TestCase):
         new = ["FutureTests/testOne", "FutureTests/testTwo"]
         self.assertCountEqual([test for part in ui_shards({"ui": new, "deny": []}) for test in part["ui"]], new)
 
-    def test_longest_tests_and_second_boot_set_the_schedule(self):
+    def test_permission_alone_gets_both_runs_and_no_empty_shards(self):
+        permission = ["QuizReminderUITests/testFirstLaunchQuizReminderPermission"]
+        self.assertEqual(ui_shards({"ui": permission, "deny": permission}),
+                         [{"number": 1, "ui": permission, "deny": permission}])
+
+    def test_only_permission_reserves_a_worker_before_balancing(self):
         names = [f"Suite/test{i}" for i in range(7)]
         costs = dict(zip(names, [1, 100, 80, 60, 40, 20, 10]))
         with patch("scripts.ci_shards.Path.read_text", return_value=json.dumps(costs)):
             parts = ui_shards({"ui": names, "deny": [names[0]]})
-        # The first test is short, but needs a second simulator. Put the two
-        # remaining short tests on the lightest workers, breaking ties by number.
+            ordinary = ui_shards({"ui": names, "deny": []})
+        # The permission test stays alone, even when it has the shortest duration.
         self.assertEqual([p["ui"] for p in parts],
                          [[names[0]], [names[1]], [names[2]], [names[3], names[6]], [names[4], names[5]]])
+        self.assertEqual([p["ui"] for p in ordinary],
+                         [[names[1]], [names[2]], [names[3]], [names[4]], [names[0], names[5], names[6]]])
 
     def test_shared_build_requires_a_single_test_manifest(self):
         with tempfile.TemporaryDirectory() as directory, patch.object(SIMULATOR, "PRODUCTS", Path(directory)):

@@ -1,35 +1,8 @@
 import XCTest
 import UserNotifications
 
-/// A cold simulator can take minutes to answer the runner's first settings
-/// query. Start it during other tests without requesting any permission.
-enum SimulatorNotificationService {
-    private static let readiness: DispatchGroup = {
-        let group = DispatchGroup()
-        group.enter()
-        DispatchQueue.global(qos: .userInitiated).async {
-            UNUserNotificationCenter.current().getNotificationSettings { _ in group.leave() }
-        }
-        return group
-    }()
-
-    static func prepareIfNeeded() {
-        let choice = ProcessInfo.processInfo.environment["WORLDNICHE_REMINDER_PERMISSION"]
-        if choice == "allow" || choice == "deny" { _ = readiness }
-    }
-
-    static func whenReady(_ callback: @escaping @Sendable () -> Void) {
-        readiness.notify(queue: .main, execute: callback)
-    }
-}
-
-// Keep both Settings checks together. The standard alphabetical suite can
-// run the journal and profile tests while the cold notification service starts.
 final class QuizReminderUITests: XCTestCase {
-    override func setUpWithError() throws {
-        continueAfterFailure = false
-        SimulatorNotificationService.prepareIfNeeded()
-    }
+    override func setUpWithError() throws { continueAfterFailure = false }
 
     @MainActor
     func testPreviouslyDisabledQuizReminderStaysOff() {
@@ -48,8 +21,11 @@ final class QuizReminderUITests: XCTestCase {
         // A booted simulator can run apps before SpringBoard finishes loading notification providers.
         // Read the test runner's settings so WorldNiche still starts with untouched permission state.
         let notificationService = expectation(description: "The simulator notification service responds")
-        SimulatorNotificationService.whenReady { notificationService.fulfill() }
-        guard XCTWaiter.wait(for: [notificationService], timeout: 480) == .completed else {
+        DispatchQueue.global(qos: .userInitiated).async {
+            UNUserNotificationCenter.current().getNotificationSettings { _ in notificationService.fulfill() }
+        }
+        // A cold hosted phone took 11 minutes, previously overlapped with other tests.
+        guard XCTWaiter.wait(for: [notificationService], timeout: 12 * 60) == .completed else {
             XCTFail("The simulator notification service did not initialize before the permission test.")
             return
         }
