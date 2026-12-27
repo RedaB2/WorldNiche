@@ -380,18 +380,18 @@ struct ExploreView: View {
                 focus(CountryRepository.country(id: "MA") ?? CountryRepository.countries[0])
             }
             .onChange(of: social.whereNextAIEnabled) { _, enabled in
-                if !enabled && personalMatch { clearMatch(); deck = DiscoveryDeck() }
+                if !enabled && personalMatch { withdrawMatch(); deck = DiscoveryDeck() }
             }
             .onChange(of: social.travel.rankedCountryIDs) {
                 if social.whereNextAIEnabled {
                     deck = DiscoveryDeck()
                     // An in-flight spin can wait for the updated shortlist.
-                    if spinPhase != .waiting { clearMatch() }
+                    if spinPhase != .waiting { withdrawMatch() }
                 }
             }
             .onChange(of: social.travel.visits) {
                 if let match, preferences != nil, lastOption || social.travel.visits.contains(where: { $0.countryId == match.id }) {
-                    clearMatch()
+                    withdrawMatch()
                 }
             }
             .task(id: reviewOwner) {
@@ -483,15 +483,22 @@ struct ExploreView: View {
             .accessibilityAddTraits(.isHeader)
             .accessibilityIdentifier("landingCountry")
             .accessibilityHint("Opens discoveries from \(selected.name).")
-            VStack(spacing: 2) {
-                if let match, !isSpinning {
-                    Text(match.reason)
-                        .scaledFont(size: 15)
-                        .accessibilityIdentifier("matchReason")
-                    if let cost = match.cost, preferences?.budget != nil {
-                        Text(cost).font(.footnote)
+            ZStack(alignment: .top) {
+                // Lay the pick out before it is revealed. The globe then keeps
+                // one size from the start of the flight through the landing.
+                if let match {
+                    VStack(spacing: 2) {
+                        Text(match.reason)
+                            .scaledFont(size: 15)
+                            .accessibilityIdentifier("matchReason")
+                        if let cost = match.cost, preferences?.budget != nil {
+                            Text(cost).font(.footnote)
+                        }
                     }
-                } else {
+                    .opacity(isSpinning ? 0 : 1)
+                    .accessibilityHidden(isSpinning)
+                }
+                if match == nil || isSpinning {
                     Text(isSpinning ? "· · ·" : coordinates)
                         .scaledFont(size: 12, design: .monospaced).tracking(0.9)
                         .accessibilityIdentifier("discoverGuidance")
@@ -541,22 +548,27 @@ struct ExploreView: View {
                 styleButton
             }
             .frame(maxWidth: dynamicTypeSize.isAccessibilitySize ? .infinity : (match != nil && !isSpinning ? 365 : 254))
-            if dynamicTypeSize.isAccessibilitySize, match != nil, !isSpinning {
-                HStack(spacing: 20) {
-                    reaction(like: false)
-                    reaction(like: true)
+            Group {
+                if dynamicTypeSize.isAccessibilitySize, match != nil {
+                    HStack(spacing: 20) {
+                        reaction(like: false)
+                        reaction(like: true)
+                    }
+                }
+                if let match, let settings = preferences,
+                   !settings.interests.isEmpty, SuggestionCompanion.available {
+                    StoryPicker(country: match.country, settings: settings).id(match.id).foregroundStyle(Crossing.cream)
                 }
             }
-            if let match, !isSpinning, let settings = preferences,
-               !settings.interests.isEmpty, SuggestionCompanion.available {
-                StoryPicker(country: match.country, settings: settings).id(match.id).foregroundStyle(Crossing.cream)
-            }
+            .opacity(isSpinning ? 0 : 1)
+            .disabled(isSpinning)
+            .accessibilityHidden(isSpinning)
         }
         .task(id: spinDelay) {
             guard let delay = spinDelay else { return }
             if delay > .zero { try? await Task.sleep(for: delay) }
             guard !Task.isCancelled else { return }
-            if spinPhase == .waiting { drawPick() }
+            if spinPhase == .waiting { withAnimation(reduceMotion ? nil : .smooth(duration: 0.45)) { drawPick() } }
             else { finishSpin() }
         }
         .onDisappear { cancelPendingSpin() }
@@ -574,7 +586,7 @@ struct ExploreView: View {
         switch spinPhase {
         case .idle: nil
         case .waiting: social.isGeneratingWhereNext ? .seconds(18) : .zero
-        case .landing: .seconds(2)
+        case .landing: .seconds(GlobeFlight.longestLanding + 3)
         }
     }
 
@@ -614,11 +626,15 @@ struct ExploreView: View {
     // one caused by a ranking change, can supply the next pick but never opens it.
     private func spin() {
         guard !isSpinning else { return }
-        if social.isGeneratingWhereNext {
-            clearMatch()
-            spinPhase = .waiting
-        } else {
-            drawPick()
+        // Anything making room for the flight moves with it.
+        withAnimation(reduceMotion ? nil : .smooth(duration: 0.45)) {
+            if social.isGeneratingWhereNext {
+                clearMatch()
+                spinPhase = .waiting
+                hasTouchedGlobe = false
+            } else {
+                drawPick()
+            }
         }
     }
 
@@ -648,10 +664,18 @@ struct ExploreView: View {
         spinPhase = .idle
     }
 
+    /// Drop a pick that no longer applies. A plane already on its way still
+    /// lands before the country is named.
+    private func withdrawMatch() {
+        let phase = spinPhase
+        clearMatch()
+        if phase == .landing { spinPhase = .landing }
+    }
+
     private func finishSpin() {
-        guard spinPhase == .landing, let match else { return }
+        guard spinPhase == .landing else { return }
         withAnimation(reduceMotion ? nil : .snappy(duration: 0.28)) { spinPhase = .idle }
-        AccessibilityNotification.Announcement("\(match.country.name). \(match.reason)").post()
+        AccessibilityNotification.Announcement(match.map { "\($0.country.name). \($0.reason)" } ?? selected.name).post()
     }
 
     private var masthead: some View {
@@ -708,25 +732,20 @@ struct ExploreView: View {
         GeometryReader { proxy in
             let height = usesColumns ? min(proxy.size.width, proxy.size.height)
                 : min(proxy.size.width * 1.35, max(150, 2 * (proxy.size.height - 58)))
-            ZStack {
-                WorldGlobeView(countries: CountryRepository.countries, selectedCountry: selected,
-                               spinToken: spinToken, resetToken: globeResetToken,
-                               awaitingPick: spinPhase == .waiting && !reduceMotion,
-                               interactiveHeight: min(proxy.size.height, height * 0.82),
-                               onInteraction: { hasTouchedGlobe = true },
-                               onSpinFinished: finishSpin) { country in
-                    clearMatch()
-                    Telemetry.shared.record(.globeSelected)
-                    selected = country
-                }
-                .allowsHitTesting(!isSpinning)
-                .accessibilityLabel("Interactive world globe")
-                .accessibilityIdentifier("interactiveGlobe")
-                .shadow(color: Crossing.muted.opacity(0.19), radius: 13, y: -4)
-                if !hasTouchedGlobe && spinPhase != .waiting {
-                    CrossingRoute().id(spinToken)
-                }
+            WorldGlobeView(countries: CountryRepository.countries, selectedCountry: selected,
+                           spinToken: spinToken, resetToken: globeResetToken,
+                           awaitingPick: spinPhase == .waiting && !reduceMotion,
+                           interactiveHeight: min(proxy.size.height, height * 0.82),
+                           onInteraction: { hasTouchedGlobe = true },
+                           onSpinFinished: finishSpin) { country in
+                clearMatch()
+                Telemetry.shared.record(.globeSelected)
+                selected = country
             }
+            .allowsHitTesting(!isSpinning)
+            .accessibilityLabel("Interactive world globe")
+            .accessibilityIdentifier("interactiveGlobe")
+            .shadow(color: Crossing.muted.opacity(0.19), radius: 13, y: -4)
             .frame(height: height)
             .mask(LinearGradient(stops: [.init(color: .black, location: 0.51), .init(color: .clear, location: 0.87)],
                                  startPoint: .top, endPoint: .bottom))

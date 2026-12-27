@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 enum Crossing {
     static let cream = Color(red: 1, green: 0.98, blue: 0.91)
@@ -67,44 +68,107 @@ struct CrossingControl: View {
     }
 }
 
-struct CrossingRoute: View {
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var flying = false
+/// The plane and its dotted route, drawn over the globe in the same view so
+/// both always share one size, position and frame.
+final class CrossingFlightView: UIView {
+    private let route = CAShapeLayer()
+    private let shadow = CALayer()
+    private let plane = CALayer()
+    private var heading: CGFloat = 0
+    private static let gold = UIColor(red: 1, green: 0.85, blue: 0.55, alpha: 1)
+    private static let ink = UIColor(red: 0.05, green: 0.15, blue: 0.14, alpha: 1)
 
-    var body: some View {
-        Flight(progress: flying || reduceMotion ? 1 : 0)
-            .shadow(color: .black.opacity(0.4), radius: 2, y: 1)
-            .accessibilityHidden(true)
-            .allowsHitTesting(false)
-            .onAppear { withAnimation(.easeInOut(duration: 1.8)) { flying = true } }
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        isUserInteractionEnabled = false
+        isAccessibilityElement = false
+        accessibilityElementsHidden = true
+        route.fillColor = nil
+        route.strokeColor = Self.gold.cgColor
+        route.lineWidth = 1.7
+        route.lineCap = .round
+        route.lineJoin = .round
+        route.lineDashPattern = [2, 6]
+        let gold = Self.symbol(Self.gold, outline: Self.ink), dark = Self.symbol(.black, outline: nil)
+        for (layer, image) in [(shadow, dark), (plane, gold)] {
+            layer.contents = image.cgImage
+            layer.contentsScale = image.scale
+            layer.bounds = CGRect(origin: .zero, size: image.size)
+        }
+        for layer in [route, shadow, plane] { self.layer.addSublayer(layer) }
+        clear()
     }
 
-    private struct Flight: View, Animatable {
-        var progress: CGFloat
-        nonisolated var animatableData: CGFloat {
-            get { progress }
-            set { progress = newValue }
-        }
+    required init?(coder: NSCoder) { fatalError("init(coder:) is unavailable") }
 
-        var body: some View {
-            Canvas { context, size in
-                func point(_ x: CGFloat, _ y: CGFloat) -> CGPoint {
-                    CGPoint(x: x * size.width, y: y * size.height)
+    func clear() {
+        for layer in [route, shadow, plane] { layer.isHidden = true }
+    }
+
+    /// `points` run backward from the plane. The dashes are measured from the
+    /// plane too, which keeps them from flickering while the ground moves fast.
+    func show(_ points: [CGPoint], width: CGFloat, lift: CGFloat, opacity: CGFloat) {
+        guard let position = points.first else { return clear() }
+        let gap = width * 0.7 + 3
+        let path = CGMutablePath()
+        var covered: CGFloat = 0
+        var tail = position
+        for (near, far) in zip(points, points.dropFirst()) {
+            let length = hypot(far.x - near.x, far.y - near.y)
+            if covered < gap {
+                let fraction = length > 0 ? min(1, (gap - covered) / length) : 1
+                tail = CGPoint(x: near.x + (far.x - near.x) * fraction, y: near.y + (far.y - near.y) * fraction)
+                if covered + length >= gap {
+                    path.move(to: tail)
+                    path.addLine(to: far)
                 }
-                var route = Path()
-                route.move(to: point(-0.02, 0.26))
-                route.addCurve(to: point(0.5, 0.487), control1: point(0.19, 0.13), control2: point(0.33, 0.46))
-                route.addCurve(to: point(1.02, 0.18), control1: point(0.72, 0.54), control2: point(0.82, 0.06))
-                context.stroke(route.trimmedPath(from: 0, to: progress),
-                               with: .color(Crossing.gold), style: StrokeStyle(lineWidth: 1.7, lineCap: .round, dash: [2, 6]))
-                let distance = max(0.002, progress * 0.73)
-                guard let plane = route.trimmedPath(from: 0, to: distance).currentPoint,
-                      let tail = route.trimmedPath(from: 0, to: distance - 0.001).currentPoint else { return }
-                context.translateBy(x: plane.x, y: plane.y)
-                context.rotate(by: .radians(atan2(plane.y - tail.y, plane.x - tail.x)))
-                context.draw(Text(Image(systemName: "airplane")).font(.system(size: 23))
-                    .foregroundColor(Crossing.gold), at: .zero)
+            } else {
+                path.addLine(to: far)
             }
+            covered += length
+        }
+        // A new plane has no route behind it yet. Turn gradually as one appears.
+        let direction = atan2(position.y - tail.y, position.x - tail.x)
+        let weight = min(1, covered / gap)
+        let angle = heading + (direction - heading).remainder(dividingBy: 2 * .pi) * weight
+
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        for layer in [route, shadow, plane] { layer.isHidden = false }
+        route.path = path
+        route.opacity = Float(opacity)
+        let scale = width / Self.pointSize
+        let turned = CGAffineTransform(rotationAngle: angle).scaledBy(x: scale, y: scale)
+        plane.position = position
+        plane.setAffineTransform(turned)
+        plane.opacity = Float(opacity)
+        shadow.position = CGPoint(x: position.x + 2 * lift, y: position.y + 1 + 8 * lift)
+        shadow.setAffineTransform(turned)
+        shadow.opacity = Float(opacity * 0.34)
+        CATransaction.commit()
+        if weight == 1 { heading = angle }
+    }
+
+    /// Call when a plane appears without continuing from one already on screen.
+    func resetHeading() { heading = 0 }
+
+    private static let pointSize: CGFloat = 40
+
+    private static func symbol(_ color: UIColor, outline: UIColor?) -> UIImage {
+        let configuration = UIImage.SymbolConfiguration(pointSize: pointSize)
+        guard let image = UIImage(systemName: "airplane", withConfiguration: configuration) else { return UIImage() }
+        let inset: CGFloat = 4
+        let size = CGSize(width: image.size.width + 2 * inset, height: image.size.height + 2 * inset)
+        return UIGraphicsImageRenderer(size: size).image { _ in
+            if let outline {
+                // Keeps the plane legible when it parks on its gold country.
+                let edge = image.withTintColor(outline, renderingMode: .alwaysOriginal)
+                for step in 0..<16 {
+                    let angle = CGFloat(step) * .pi / 8
+                    edge.draw(at: CGPoint(x: inset + 3 * cos(angle), y: inset + 3 * sin(angle)))
+                }
+            }
+            image.withTintColor(color, renderingMode: .alwaysOriginal).draw(at: CGPoint(x: inset, y: inset))
         }
     }
 }

@@ -122,21 +122,24 @@ struct WorldGlobeView: UIViewRepresentable {
         private var gestureViewport = GlobeViewport()
         private var gesturePoint = CGPoint.zero
         private var displayLink: CADisplayLink?
-        private var animation: NavigationAnimation?
-        private var cruise: (started: TimeInterval, start: GlobeOrientation, viewport: GlobeViewport)?
         private var momentum: GlobeMomentum?
         private var borderGeometry: SCNGeometry?
 
-        private struct NavigationAnimation {
-            let started: TimeInterval
-            let duration: TimeInterval
-            let start: GlobeOrientation
-            let destination: GlobeOrientation
-            let viewport: GlobeViewport
-            let destinationViewport: GlobeViewport
-            let extraTurn: Double
-            let initialTravel: Double
-        }
+        /// Animation time, not wall time. See `animate`.
+        private var clock: TimeInterval?
+        private var turn: (start: GlobeOrientation, destination: GlobeOrientation, elapsed: TimeInterval)?
+        private var framing: (start: GlobeViewport, duration: TimeInterval, elapsed: TimeInterval)?
+        /// Kept after landing so the parked plane follows layout changes.
+        private var flight: GlobeFlight?
+        private var flightTime: TimeInterval = 0
+        private var isFlying = false
+        /// An arriving plane can also cross a globe that is already in place.
+        private var flightTurnsGlobe = false
+        private var reportsLanding = false
+        private var pendingCountry: Country?
+        private var planeFadesIn = false
+        private lazy var flightView = CrossingFlightView()
+        private let markerCore = SCNNode()
         private let atlas = GlobeAtlas.shared
 
         init(onSelect: @escaping (Country) -> Void) { self.onSelect = onSelect }
@@ -204,6 +207,11 @@ struct WorldGlobeView: UIViewRepresentable {
             worldNode.simdOrientation = orientation.quaternion
             buildMarker()
             worldNode.addChildNode(markerNode)
+            if mode == .explore {
+                flightView.frame = view.bounds
+                flightView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+                view.addSubview(flightView)
+            }
             view.onLayout = { [weak self] in self?.updateViewport() }
             updateViewport()
 
@@ -228,116 +236,238 @@ struct WorldGlobeView: UIViewRepresentable {
             tap.require(toFail: navigation)
             tap.delegate = self
             view.addGestureRecognizer(tap)
+            // Nobody sees the rest of a flight that leaves the screen. Finish it
+            // so the country and its name are both there on return.
+            NotificationCenter.default.addObserver(self, selector: #selector(completeFlight),
+                name: UIApplication.didEnterBackgroundNotification, object: nil)
         }
 
         func updateSelection(_ country: Country?, spinToken: Int, awaitingPick: Bool) {
             let isFirstUpdate = lastSpinToken == nil
             let shouldSpin = !isFirstUpdate && lastSpinToken != spinToken
-            if shouldSpin { hasInteracted = false }
+            let isCruising = isFlying && flight?.isCruising == true
             let didChange = selectedID != country?.id
             lastSpinToken = spinToken
             if awaitingPick && !motionDisabled {
-                guard cruise == nil else { return }
-                stopAnimation()
-                markerNode.isHidden = true
-                cruise = (CACurrentMediaTime(), orientation, viewport)
-                startDisplayLink()
+                if !isCruising { takeOff() }
                 return
             }
-            let wasCruising = cruise != nil
             if mode.night && motionDisabled && momentum != nil { stopAnimation() }
-            let settle = mode.night && motionDisabled && animation != nil
-            guard didChange || shouldSpin || isFirstUpdate || wasCruising || settle else { return }
+            let settle = mode.night && motionDisabled && (isFlying || turn != nil)
+            guard didChange || shouldSpin || isFirstUpdate || isCruising || settle else { return }
             selectedID = country?.id
-            if mode == .explore, didChange {
-                surfaceNode.geometry?.firstMaterial?.setValue(atlas.regionNumber(selectedID), forKey: "selectedRegion")
-            }
             guard let country else {
                 stopAnimation()
-                markerNode.isHidden = true
+                show(nil)
                 return
             }
-            let direction = Self.position(latitude: country.latitude, longitude: country.longitude)
-            markerNode.simdPosition = direction * 1.014
-            markerNode.simdOrientation = simd_quatf(from: SIMD3<Float>(0, 1, 0), to: direction)
-            markerNode.isHidden = false
+            if (shouldSpin || isCruising) && !motionDisabled {
+                // A canceled wait lands gently too, on the country already shown.
+                if !isCruising { takeOff() }
+                pendingCountry = country
+                reportsLanding = shouldSpin
+                flight?.land(on: Self.orientation(over: country), at: flightTime)
+                return
+            }
+            let completingSpin = settle && reportsLanding
+            pendingCountry = nil
+            show(country)
             // Discovery browsing changes only the marker. Location previews follow their country.
-            guard isFirstUpdate || shouldSpin || wasCruising || settle || mode == .location || mode == .quiz else { return }
-            let completingSpin = settle && (animation?.extraTurn ?? 0) != 0
-            navigate(to: country, spinning: shouldSpin || completingSpin, animated: !isFirstUpdate)
+            guard isFirstUpdate || shouldSpin || isCruising || settle || mode == .location || mode == .quiz else { return }
+            navigate(to: country, animated: !isFirstUpdate)
+            if shouldSpin || completingSpin { Task { @MainActor in onSpinFinished() } }
         }
 
         func resetIfNeeded(token: Int, country: Country?) {
             defer { lastResetToken = token }
             guard let previous = lastResetToken, previous != token else { return }
-            hasInteracted = false
-            navigate(to: country, spinning: false, animated: true)
+            navigate(to: country, animated: true)
         }
 
-        private func navigate(to country: Country?, spinning: Bool, animated: Bool) {
-            let continuing = spinning && cruise != nil
+        private static func orientation(over country: Country?) -> GlobeOrientation {
+            GlobeOrientation(latitude: country?.latitude ?? 22, longitude: country?.longitude ?? 18)
+        }
+
+        /// Moves the marker and highlight, without moving the globe.
+        private func show(_ country: Country?) {
+            if mode == .explore {
+                surfaceNode.geometry?.firstMaterial?.setValue(atlas.regionNumber(country?.id), forKey: "selectedRegion")
+            }
+            markerNode.isHidden = country == nil
+            guard let country else { return }
+            let direction = Self.position(latitude: country.latitude, longitude: country.longitude)
+            markerNode.simdPosition = direction * 1.014
+            markerNode.simdOrientation = simd_quatf(from: SIMD3<Float>(0, 1, 0), to: direction)
+        }
+
+        /// Center a country the short way round. In Explore the plane flies in to meet it.
+        private func navigate(to country: Country?, animated: Bool) {
             stopAnimation()
-            let destination = GlobeOrientation(latitude: country?.latitude ?? 22, longitude: country?.longitude ?? 18)
-            guard animated && !motionDisabled else {
+            hasInteracted = false
+            reportsLanding = false
+            let destination = Self.orientation(over: country)
+            let moves = animated && !motionDisabled
+            if moves {
+                turn = (orientation, destination, 0)
+                framing = (viewport, 0.55, 0)
+            } else {
                 orientation = destination
                 viewport = restingViewport
-                worldNode.simdOrientation = orientation.quaternion
-                updateViewport()
-                if spinning { Task { @MainActor in onSpinFinished() } }
-                return
             }
-            let duration = spinning ? 1.8 : 0.55
-            animation = NavigationAnimation(started: CACurrentMediaTime(), duration: duration,
-                start: orientation, destination: destination, viewport: viewport,
-                destinationViewport: restingViewport, extraTurn: spinning ? 2 * .pi : 0,
-                initialTravel: continuing ? GlobeOrientation.cruisingSpeed * duration : 0)
+            if mode == .explore, country != nil {
+                let approach = GlobeFlight.approach(to: destination)
+                flight = approach
+                flightTurnsGlobe = false
+                flightTime = motionDisabled ? approach.duration ?? 0 : 0
+                isFlying = !motionDisabled
+                planeFadesIn = false
+                flightView.resetHeading()
+                revealPlane()
+            }
+            worldNode.simdOrientation = orientation.quaternion
+            updateViewport()
+            if moves || isFlying { startDisplayLink() }
+        }
+
+        /// Start turning from exactly what is on screen, whether the globe is at
+        /// rest, was moved by hand or is still in the middle of another flight.
+        private func takeOff() {
+            let speed = isFlying && flightTurnsGlobe ? flight?.speed(at: flightTime) ?? 0 : 0
+            var departure = GlobeFlight.Departure.entering
+            planeFadesIn = true
+            if mode == .explore, !hasInteracted, let flight {
+                let place = orientation.quaternion.act(flight.groundPoint(at: flightTime))
+                if place.z > 0.4 {
+                    departure = .init(position: SIMD2(Double(place.x), Double(place.y)),
+                                      lift: flight.lift(at: flightTime), trail: flight.trail(at: flightTime))
+                    planeFadesIn = false
+                }
+            }
+            stopAnimation()
+            hasInteracted = false
+            reportsLanding = false
+            if mode == .explore && planeFadesIn { flightView.resetHeading() }
+            flight = GlobeFlight(from: orientation, speed: speed, departure: departure)
+            flightTime = 0
+            flightTurnsGlobe = true
+            isFlying = true
+            framing = (viewport, 0.9, 0)
+            revealPlane()
             startDisplayLink()
         }
 
+        private func revealPlane() {
+            guard mode == .explore else { return }
+            flightView.layer.removeAllAnimations()
+            flightView.alpha = 1
+        }
+
         private func startDisplayLink() {
+            displayLink?.invalidate()
+            clock = nil
             let link = CADisplayLink(target: self, selector: #selector(animate(_:)))
             displayLink = link
             link.add(to: .main, forMode: .common)
         }
 
         @objc private func animate(_ link: CADisplayLink) {
-            if let cruise {
-                let elapsed = max(0, link.timestamp - cruise.started)
-                orientation = cruise.start.rotated(horizontal: GlobeOrientation.cruisingSpeed * elapsed, vertical: 0)
-                worldNode.simdOrientation = orientation.quaternion
-                if viewport.scale != GlobeViewport.initialScale || viewport.offset != .zero {
-                    let t = min(1, elapsed / 0.55)
-                    viewport = cruise.viewport.interpolated(to: restingViewport, fraction: t * t * (3 - 2 * t))
-                    updateViewport()
-                }
-                return
-            }
             if let momentum {
                 orientation = momentum.orientation(at: link.timestamp)
                 worldNode.simdOrientation = orientation.quaternion
                 if link.timestamp - momentum.started >= GlobeMomentum.duration { stopAnimation() }
                 return
             }
-            guard let animation else { return }
-            let t = min(1, max(0, (link.timestamp - animation.started) / animation.duration))
-            let eased = t * t * (3 - 2 * t)
-            orientation = animation.start.interpolated(to: animation.destination, fraction: t,
-                extraTurn: animation.extraTurn, initialTravel: animation.initialTravel)
-            viewport = animation.viewport.interpolated(to: animation.destinationViewport, fraction: eased)
+            // Time starts with the first frame and a stall only pauses it. Reading
+            // the wall clock made the globe leap over whatever it had missed.
+            let step = clock.map { min(1.0 / 20, max(0, link.timestamp - $0)) } ?? 0
+            clock = link.timestamp
+            advance(by: step)
+        }
+
+        private func advance(by step: TimeInterval) {
+            if var framing {
+                framing.elapsed += step
+                let t = framing.elapsed / framing.duration
+                viewport = framing.start.interpolated(to: restingViewport, fraction: GlobeFlight.smooth(t))
+                self.framing = t >= 1 ? nil : framing
+            }
+            if var turn {
+                turn.elapsed += step
+                let t = min(1, turn.elapsed / 0.55)
+                orientation = turn.start.interpolated(to: turn.destination, fraction: t)
+                self.turn = t >= 1 ? nil : turn
+            }
+            if isFlying, let flight {
+                flightTime += step
+                if flightTurnsGlobe { orientation = flight.orientation(at: flightTime) }
+                if flight.isComplete(at: flightTime) { isFlying = false }
+                if flightTurnsGlobe { changeMarkerOutOfSight(flight) }
+            }
             worldNode.simdOrientation = orientation.quaternion
             updateViewport()
-            if t == 1 {
-                stopAnimation()
-                if animation.extraTurn != 0 { onSpinFinished() }
+            guard !isFlying && turn == nil && framing == nil else { return }
+            stopAnimation()
+            if reportsLanding {
+                reportsLanding = false
+                onSpinFinished()
             }
+        }
+
+        /// The old marker leaves with its country and the new one is already in
+        /// place when its country comes round.
+        private func changeMarkerOutOfSight(_ flight: GlobeFlight) {
+            let isBehind = markerNode.isHidden || orientation.quaternion.act(markerNode.simdPosition).z < -0.15
+            if let pendingCountry {
+                guard isBehind || flight.landingProgress(at: flightTime) > 0.35 else { return }
+                guard flight.isOnFinalApproach(at: flightTime) else {
+                    if !markerNode.isHidden { show(nil) }
+                    return
+                }
+                self.pendingCountry = nil
+                show(pendingCountry)
+            } else if flight.isCruising && isBehind && !markerNode.isHidden {
+                show(nil)
+            }
+        }
+
+        @objc private func completeFlight() {
+            guard isFlying, let duration = flight?.duration else { return }
+            advance(by: max(1, duration - flightTime))
         }
 
         func stopAnimation() {
             displayLink?.invalidate()
             displayLink = nil
-            animation = nil
-            cruise = nil
+            clock = nil
+            turn = nil
+            framing = nil
             momentum = nil
+            isFlying = false
+            if let pendingCountry {
+                self.pendingCountry = nil
+                show(pendingCountry)
+            }
+        }
+
+        /// Keep the plane and its route on the ground they cover, at the globe's current framing.
+        private func drawFlight(in size: CGSize) {
+            guard mode == .explore, let flight, !hasInteracted else {
+                markerCore.opacity = 1
+                return
+            }
+            let rotation = orientation.quaternion
+            let points = flight.trail(at: flightTime).map(rotation.act)
+            guard let plane = points.first else { return }
+            let lift = flight.lift(at: flightTime)
+            // The parked plane takes the place of the dot inside the ring.
+            markerCore.opacity = CGFloat(lift)
+            let radius = viewport.diameter(in: size) / (2 * viewport.scale)
+            let parked = min(20, max(13, 0.075 * radius)), cruising = min(31, max(20, 0.115 * radius))
+            let visible = GlobeFlight.visible(points).map { viewport.screenPoint(of: $0, in: size) }
+            let emerging = GlobeFlight.smooth(Double(plane.z - 0.2) / 0.25)
+            let entering = planeFadesIn ? GlobeFlight.smooth(flightTime / 0.4) : 1
+            flightView.show(visible, width: parked + (cruising - parked) * lift, lift: lift,
+                            opacity: emerging * entering)
         }
 
         private func buildMarker() {
@@ -352,20 +482,21 @@ struct WorldGlobeView: UIViewRepresentable {
             ring.materials = [ringMaterial]
             let ringNode = SCNNode(geometry: ring)
             markerNode.addChildNode(ringNode)
+            markerNode.addChildNode(markerCore)
             if mode.night {
                 let edge = SCNTorus(ringRadius: 0.026, pipeRadius: 0.006)
                 let ink = SCNMaterial()
                 ink.diffuse.contents = mode == .quiz ? UIColor.systemRed : UIColor(red: 0.2, green: 0.15, blue: 0.1, alpha: 1)
                 ink.lightingModel = .constant
                 edge.materials = [ink]
-                markerNode.addChildNode(SCNNode(geometry: edge))
+                markerCore.addChildNode(SCNNode(geometry: edge))
             }
             let center = SCNSphere(radius: mode.night ? 0.023 : 0.013)
             center.segmentCount = 20
             center.materials = [ringMaterial]
             let centerNode = SCNNode(geometry: center)
             centerNode.position.y = 0.004
-            markerNode.addChildNode(centerNode)
+            markerCore.addChildNode(centerNode)
             if mode == .location, let symbol = UIImage(systemName: "mappin", withConfiguration:
                 UIImage.SymbolConfiguration(pointSize: 64, weight: .semibold))?
                 .withTintColor(accent, renderingMode: .alwaysOriginal) {
@@ -390,6 +521,11 @@ struct WorldGlobeView: UIViewRepresentable {
         private func noteInteraction() {
             guard !hasInteracted else { return }
             hasInteracted = true
+            // The route belongs to the framing it was flown in.
+            if mode == .explore {
+                UIView.animate(withDuration: motionDisabled ? 0 : 0.2) { self.flightView.alpha = 0 }
+            }
+            markerCore.opacity = 1
             onInteraction()
         }
 
@@ -439,6 +575,7 @@ struct WorldGlobeView: UIViewRepresentable {
             // A selection marker must not cover neighboring countries when zoomed in.
             markerNode.simdScale = SIMD3<Float>(repeating: Float(min(1, viewport.scale / GlobeViewport.initialScale)))
             view.accessibilityValue = "\(viewport.zoomPercent)% zoom"
+            drawFlight(in: view.bounds.size)
         }
 
         @objc private func tap(_ recognizer: UITapGestureRecognizer) {

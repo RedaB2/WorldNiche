@@ -68,12 +68,16 @@ final class WorldNicheUITests: XCTestCase {
         spin.tap()
         XCTAssertTrue(app.staticTexts["matchReason"].waitForExistence(timeout: 8))
         XCTAssertNotEqual(landing.label, original)
-        if landing.frame.minY < app.frame.minY {
+        // The unfolded Duo can report portrait app bounds for a landscape window.
+        // The title's coordinates are in the window's orientation.
+        let window = app.windows.firstMatch.frame
+        if landing.frame.minY < window.minY {
             app.staticTexts["matchReason"].swipeDown()
         }
         let destination = landing.label
         XCTAssertTrue(landing.isEnabled)
-        XCTAssertTrue(app.frame.contains(landing.frame))
+        capture("Destination after landing with large text", app: app)
+        XCTAssertTrue(window.contains(landing.frame), "\(destination) at \(landing.frame) outside \(window)")
         // Exercise the visible title itself at the larger size.
         landing.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
         XCTAssertTrue(app.staticTexts["countryTitle"].waitForExistence(timeout: 8))
