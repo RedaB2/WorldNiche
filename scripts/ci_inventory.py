@@ -55,6 +55,7 @@ def inventory(root: Path) -> dict[str, set[str]]:
     add(reminders, "full settings", "testPreviouslyDisabledQuizReminderStaysOff")
     add("DailyQuizUITests", "full quiz",
         "testDailyQuizRevealAndFriendsStreak",
+        "testQuizTicketAndResultWithLargeText",
         "testWrongGuessStillEarnsStreak")
     add("CountryReadingUITests", "full reading",
         "testRadioChartShowsStationSampleAndProviderCredit",

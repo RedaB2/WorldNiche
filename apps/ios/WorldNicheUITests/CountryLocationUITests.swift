@@ -65,7 +65,8 @@ final class CountryLocationUITests: XCTestCase {
             XCTAssertEqual(reopened.pin.x, globe.frame.width / 2, accuracy: 4)
             XCTAssertEqual(reopened.pin.y, globe.frame.height / 2, accuracy: 22)
             capture("\(name) with its location restored", app)
-            app.buttons["Close"].firstMatch.tap()
+            app.navigationBars["A little more local"].buttons["Close"].tap()
+            XCTAssertTrue(app.staticTexts["countryTitle"].waitForNonExistence(timeout: 5))
         }
     }
 
@@ -96,7 +97,9 @@ final class CountryLocationUITests: XCTestCase {
 
     @MainActor
     private func launch(largeText: Bool = false) -> XCUIApplication {
-        XCUIDevice.shared.orientation = .portrait
+        // The unfolded Duo needs a quarter turn for the portrait reading layout.
+        let inner = ProcessInfo.processInfo.environment["WORLDNICHE_UI_TEST_DISPLAY_ID"] == "3"
+        XCUIDevice.shared.orientation = inner ? .landscapeLeft : .portrait
         let app = XCUIApplication()
         app.launchArguments = ["-worldniche-skip-intro", "-worldniche-journal-fixture", "reset",
                                "-worldniche-reading-fixture", "ready"]
@@ -113,10 +116,10 @@ final class CountryLocationUITests: XCTestCase {
     @MainActor
     private func open(_ name: String, in app: XCUIApplication) -> XCUIElement {
         let search = app.searchFields.firstMatch
-        XCTAssertTrue(search.waitForExistence(timeout: 5))
+        XCTAssertTrue(search.wait(for: \.isHittable, toEqual: true, timeout: 5))
         search.tap()
         if let value = search.value as? String, !value.isEmpty, value != search.placeholderValue {
-            search.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: value.count))
+            search.buttons["Clear text"].tap()
         }
         search.typeText(name)
         let row = app.buttons.containing(.staticText, identifier: name).firstMatch

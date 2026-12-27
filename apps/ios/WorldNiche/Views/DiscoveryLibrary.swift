@@ -310,6 +310,7 @@ struct AboutView: View {
                         .padding(.leading, -25)
                         .accessibilityLabel("WorldNiche")
                     Text("A little more local.").scaledFont(size: 24, design: .serif).italic()
+                    Label("Drag to turn the globe. Pinch to zoom or pan with two fingers. Tap a country, then its name to explore.", systemImage: "hand.draw")
                     Text("WorldNiche includes 193 UN member states plus Palestine and the Holy See. Borders follow Natural Earth’s cartographic dataset and aren’t a statement of political recognition.")
                     NavigationLink {
                         ProfilePrivacyView()

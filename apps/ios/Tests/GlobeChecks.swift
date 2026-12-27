@@ -55,6 +55,45 @@ struct GlobeChecks {
         viewport.zoom(by: 2, around: .zero, in: .zero)
         expect(viewport.offset == .zero && viewport.zoomPercent == 100, "A transient zero-sized layout is safe")
 
+        // Explore fills the width on a phone. A tap must project through the
+        // same vertical span on the unfolded display and after a moving pinch.
+        for width in [390.0, 760.0] {
+            let canvas = CGSize(width: width, height: 484)
+            let origin = CGPoint(x: width / 2, y: 242)
+            let point = CGPoint(x: origin.x + 110, y: origin.y)
+            var horizon = GlobeViewport(horizon: true)
+            let surface = horizon.surfacePoint(at: point, in: canvas)
+            expect(abs((surface?.x ?? 0) - 0.5) < 0.000001, "Halfway across the projected radius")
+            expect(horizon.surfacePoint(at: .zero, in: canvas) == nil, "Sky remains scrollable")
+            let rotation = GlobeOrientation(latitude: 0, longitude: 0)
+                .dragging(from: origin, to: point, in: canvas, viewport: horizon)
+            expect(abs(rotation.longitude + 0.5) < 0.000001, "Rotation follows the rendered radius")
+            horizon.transform(from: point, to: origin, magnification: 2, in: canvas)
+            expect(horizon.surfacePoint(at: origin, in: canvas) == surface, "Pinch target stays under the fingers")
+        }
+
+        let horizonSize = CGSize(width: 390, height: 528)
+        let horizonCenter = CGPoint(x: 195, y: 264)
+        let hitHeight: CGFloat = 322
+        for zoom in [1.0, 0.01] {
+            for dx in [-100_000.0, 0, 100_000] {
+                var globe = GlobeViewport(horizon: true)
+                globe.zoom(by: zoom, around: horizonCenter, in: horizonSize)
+                expect(globe.zoomPercent == (zoom == 1 ? 100 : 72), "Check normal and minimum zoom")
+                let destination = CGPoint(x: horizonCenter.x + dx, y: 100_000)
+                globe.transform(from: horizonCenter, to: destination, magnification: 1,
+                                in: horizonSize, interactiveHeight: hitHeight)
+                let x: CGFloat = dx == 0 ? 195 : (dx < 0 ? 20 : 370)
+                expect(globe.surfacePoint(at: CGPoint(x: x, y: hitHeight - 20), in: horizonSize) != nil,
+                       "Downward and diagonal drags leave reachable geography above the controls")
+                let narrower = CGSize(width: 320, height: 420)
+                globe.constrain(to: narrower, interactiveHeight: 235)
+                let newX: CGFloat = dx == 0 ? 160 : (dx < 0 ? 20 : 300)
+                expect(globe.surfacePoint(at: CGPoint(x: newX, y: 215), in: narrower) != nil,
+                       "A smaller layout keeps the offscreen globe in reach")
+            }
+        }
+
         let start = CGPoint(x: center.x + 35, y: center.y - 25)
         let finish = CGPoint(x: center.x - 50, y: center.y + 35)
         let initial = GlobeViewport()

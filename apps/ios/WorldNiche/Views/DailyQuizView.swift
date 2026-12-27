@@ -3,105 +3,300 @@ import SwiftUI
 struct DailyQuizView: View {
     @Environment(SocialStore.self) private var social
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var showingStreak = false
+    @State private var displayedResult: QuizResult?
     var openCountry: (Country) -> Void
-    @State private var reveal: Country?
-    @State private var target: Country?
-    @State private var spin = 0
-    @State private var landed = false
     private var quiz: DailyQuizStore { social.quiz }
+    private var result: QuizResult? { displayedResult ?? quiz.result }
+    private var streak: Int { result?.streak ?? quiz.streak }
 
     var body: some View {
-        NavigationStack {
+        VStack(spacing: 0) {
+            header
             ScrollView {
-                VStack(alignment: .leading, spacing: 20) {
-                    Eyebrow(text: quiz.now.formatted(Date.FormatStyle(timeZone: .gmt).month(.wide).day()))
-                    if let q = quiz.question {
-                        if let attempt = quiz.today, let country = CountryRepository.country(id: q.answer) {
-                            VStack(spacing: 20) {
-                                Label(attempt.correct ? "You got it!" : "Today’s answer", systemImage: attempt.correct ? "checkmark.circle.fill" : "globe")
-                                    .foregroundStyle(Palette.clay)
-                                Text(country.name).scaledFont(size: 38, design: .serif)
-                                if reveal != nil {
-                                    WorldGlobeView(countries: CountryRepository.countries, selectedCountry: target, spinToken: spin,
-                                                   allowsCountrySelection: false, onSpinFinished: { landed = true }, onSelect: { _ in })
-                                        .allowsHitTesting(false)
-                                        .frame(maxWidth: .infinity).frame(height: 270)
-                                        .accessibilityLabel("Globe turning to \(country.name)")
-                                        .task {
-                                            do { try await Task.sleep(for: .milliseconds(300)) } catch { return }
-                                            target = country
-                                            spin += 1
-                                        }
-                                        .task(id: landed) {
-                                            guard landed else { return }
-                                            do { try await Task.sleep(for: .milliseconds(450)) } catch { return }
-                                            openCountry(country)
-                                        }
-                                } else {
-                                    Text(q.prompt).font(.body)
-                                    Button.haptic("Explore \(country.name)") { openCountry(country) }
-                                        .buttonStyle(.borderedProminent).tint(Palette.forest).foregroundStyle(.white)
-                                }
-                                Label("Today counts toward your streak.", systemImage: "flame.fill").foregroundStyle(Palette.clay)
-                            }
-                            .frame(maxWidth: .infinity)
-                            .multilineTextAlignment(.center)
-                        } else {
-                            Text(q.prompt).scaledFont(size: 30, design: .serif)
-                                .fixedSize(horizontal: false, vertical: true)
-                                .accessibilityIdentifier("quizQuestion")
-                            ForEach(Array(q.options.enumerated()), id: \.element) { index, code in
-                                if let country = CountryRepository.country(id: code) {
-                                    Button.haptic {
-                                        Task {
-                                            guard quiz.question?.id == q.id, quiz.today == nil, !quiz.submitting else { return }
-                                            let owner = quiz.owner
-                                            Telemetry.shared.record(.quizSubmitted)
-                                            if await quiz.answer(code, question: q, api: social.api) != nil {
-                                                Telemetry.shared.record(.quizCompleted)
-                                                reveal = CountryRepository.country(id: q.answer)
-                                            } else if quiz.owner == owner, quiz.day == q.day, quiz.message != nil, !Task.isCancelled {
-                                                Telemetry.shared.failure(.quizSubmit, kind: .unavailable)
-                                            }
-                                        }
-                                    } label: {
-                                        HStack(spacing: 14) {
-                                            Text(["A","B","C","D"][index]).font(.caption.monospaced().bold())
-                                                .foregroundStyle(Palette.muted)
-                                            Text(country.name).font(.body.weight(.medium))
-                                            Spacer()
-                                        }
-                                        .padding(16).background(Palette.card, in: RoundedRectangle(cornerRadius: 16))
-                                        .overlay(RoundedRectangle(cornerRadius: 16).stroke(Palette.line))
-                                    }
-                                    .buttonStyle(.plain)
-                                    .accessibilityIdentifier("quizChoice-\(code)")
-                                    .disabled(quiz.submitting || social.deletionPending)
-                                }
-                            }
-                            if quiz.submitting { ProgressView("Checking answer") }
-                            if let message = quiz.message { Text(message).foregroundStyle(Palette.clay) }
-                            Text("One guess a day keeps your streak. Correct answers earn a point.")
-                                .font(.footnote).foregroundStyle(Palette.muted)
-                        }
+                VStack(spacing: 20) {
+                    if let result, let country = CountryRepository.country(id: result.question.answer) {
+                        QuizArrival(country: country, question: result.question, attempt: result.attempt, streak: result.streak,
+                                    openCountry: { openCountry(country) }, back: { dismiss() })
+                            .onAppear { displayedResult = result }
+                            .transition(reduceMotion ? .identity : .opacity.combined(with: .offset(y: 14)))
+                    } else if let q = quiz.question {
+                        question(q)
                     } else {
                         Text("Today’s question is unavailable.").font(.headline)
                         Button.haptic("Try again") {
                             Telemetry.shared.record(.quizRetried)
                             Task { await quiz.refresh(api: social.api) }
                         }
+                        .foregroundStyle(Crossing.gold)
                         .onAppear { Telemetry.shared.failure(.quizLoad, kind: .unavailable) }
                     }
-                }.padding(24).frame(maxWidth: 560).frame(maxWidth: .infinity)
+                }
+                .padding(.horizontal, 23).padding(.vertical, 26)
+                .frame(maxWidth: 520).frame(maxWidth: .infinity)
             }
-            .background(Palette.paper).foregroundStyle(Palette.pine)
-            .navigationTitle("Daily country quiz").navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button.haptic("Close") { dismiss() } } }
+            .scrollBounceBehavior(.basedOnSize)
+            .id(result?.question.day ?? "question-\(quiz.day)")
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.35), value: result != nil)
+        }
+        .foregroundStyle(Crossing.cream)
+        .background(CrossingSky())
+        .sheet(isPresented: $showingStreak) { QuizStreakView(allowOffer: false) }
+    }
+
+    private var header: some View {
+        HStack {
+            Button.haptic { dismiss() } label: { CrossingControl(icon: "chevron.left") }
+                .accessibilityLabel("Close")
+                .accessibilityIdentifier("quizClose")
+                .frame(minWidth: 60, alignment: .leading)
+            Text("Daily quiz")
+                .font(.headline)
+                .multilineTextAlignment(.center)
+                .frame(maxWidth: .infinity)
+                .accessibilityAddTraits(.isHeader)
+            Button.haptic {
+                Telemetry.shared.record(.streakOpened)
+                showingStreak = true
+            } label: {
+                Label("\(streak)", systemImage: "flame.fill")
+                    .font(.headline.monospacedDigit())
+                    .foregroundStyle(Crossing.gold)
+                    .padding(.horizontal, 10).frame(minWidth: 60, minHeight: 44)
+                    .background(Crossing.glass, in: Capsule())
+                    .overlay(Capsule().strokeBorder(Crossing.muted.opacity(0.35)))
+            }
+            .accessibilityLabel("\(streak)-day streak")
+            .accessibilityIdentifier("quizStreak")
+        }
+        .buttonStyle(.plain)
+        .padding(.horizontal, 20).padding(.top, 14)
+        .dynamicTypeSize(...DynamicTypeSize.accessibility1)
+    }
+
+    private func question(_ q: QuizQuestion) -> some View {
+        VStack(spacing: 20) {
+            QuizCompass()
+            let format = Date.FormatStyle(timeZone: .gmt)
+            Text((quiz.now.formatted(format.weekday(.wide)) + " · " + quiz.now.formatted(format.month(.wide).day())).uppercased())
+                .scaledFont(size: 11, weight: .medium, design: .monospaced).tracking(1.5)
+                .foregroundStyle(Crossing.gold)
+                .multilineTextAlignment(.center)
+            Text(q.nightPrompt)
+                .scaledFont(size: 33, design: .serif).tracking(-0.9)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityLabel(q.prompt)
+                .accessibilityIdentifier("quizQuestion")
+                .padding(.bottom, 8)
+            VStack(spacing: 12) {
+                ForEach(Array(q.options.enumerated()), id: \.element) { index, code in
+                    if let country = CountryRepository.country(id: code) {
+                        Button.haptic { submit(code, for: q) } label: {
+                            HStack(spacing: 14) {
+                                Text(["A", "B", "C", "D"][index]).font(.subheadline.monospaced())
+                                    .foregroundStyle(Crossing.gold)
+                                    .padding(5).frame(minWidth: 32, minHeight: 32)
+                                    .overlay(Circle().strokeBorder(Crossing.gold.opacity(0.62)))
+                                Text(country.name).font(.body.weight(.medium))
+                                    .multilineTextAlignment(.leading)
+                                Spacer(minLength: 0)
+                                Image(systemName: "chevron.right").font(.footnote)
+                                    .foregroundStyle(Crossing.gold).accessibilityHidden(true)
+                            }
+                            .padding(.horizontal, 16).padding(.vertical, 11).frame(minHeight: 62)
+                            .background(Crossing.glass.opacity(0.95), in: RoundedRectangle(cornerRadius: 16))
+                            .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(Crossing.muted.opacity(0.43)))
+                            .contentShape(RoundedRectangle(cornerRadius: 16))
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("quizChoice-\(code)")
+                        .disabled(quiz.submitting || social.deletionPending)
+                    }
+                }
+            }
+            if quiz.submitting { ProgressView("Checking answer").tint(Crossing.gold) }
+            if let message = quiz.message { Text(message).foregroundStyle(Crossing.gold) }
+            Text("One guess keeps your streak.\nA correct answer earns one point.")
+                .font(.footnote).foregroundStyle(Crossing.muted)
+                .multilineTextAlignment(.center).lineSpacing(3).padding(.top, 5)
+        }
+    }
+
+    private func submit(_ code: String, for q: QuizQuestion) {
+        Task {
+            guard quiz.question?.id == q.id, quiz.today == nil, !quiz.submitting, !social.deletionPending else { return }
+            let owner = quiz.owner
+            Telemetry.shared.record(.quizSubmitted)
+            if await quiz.answer(code, question: q, api: social.api) != nil {
+                Telemetry.shared.record(.quizCompleted)
+            } else if quiz.owner == owner, quiz.day == q.day, quiz.message != nil, !Task.isCancelled {
+                Telemetry.shared.failure(.quizSubmit, kind: .unavailable)
+            }
         }
     }
 }
 
+private extension QuizQuestion {
+    // Some questions concern legislative seats, multiple capitals or historical
+    // events. Only restate questions whose wording supports the same claim.
+    var capitalInPrompt: String? {
+        let start = "Which country has ", end = " as its capital?"
+        guard prompt.hasPrefix(start), prompt.hasSuffix(end) else { return nil }
+        return String(prompt.dropFirst(start.count).dropLast(end.count))
+    }
+
+    var nightPrompt: AttributedString {
+        var result = AttributedString(prompt)
+        if let capitalInPrompt, let range = result.range(of: capitalInPrompt) {
+            result[range].inlinePresentationIntent = .emphasized
+            result[range].foregroundColor = Crossing.gold
+        }
+        return result
+    }
+}
+
+private struct QuizCompass: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var settled = false
+
+    var body: some View {
+        Canvas { context, size in
+            context.translateBy(x: size.width / 2, y: size.height / 2)
+            let brass = GraphicsContext.Shading.color(Crossing.gold)
+            for radius in [32.0, 44.0] {
+                context.stroke(Path(ellipseIn: CGRect(x: -radius, y: -radius, width: 2 * radius, height: 2 * radius)),
+                               with: brass, lineWidth: 0.7)
+            }
+            for tick in 0..<48 {
+                var mark = Path()
+                mark.move(to: CGPoint(x: 0, y: -41))
+                mark.addLine(to: CGPoint(x: 0, y: tick.isMultiple(of: 3) ? -35 : -38))
+                context.stroke(mark, with: brass, lineWidth: 1)
+                if tick.isMultiple(of: 6) {
+                    for side in [-7.0, 7.0] {
+                        var point = Path()
+                        point.move(to: CGPoint(x: 0, y: -53))
+                        point.addLine(to: CGPoint(x: side, y: -7))
+                        point.addLine(to: .zero)
+                        point.closeSubpath()
+                        if side > 0 { context.fill(point, with: brass) }
+                        context.stroke(point, with: brass, lineWidth: 1)
+                    }
+                }
+                context.rotate(by: .degrees(7.5))
+            }
+            context.fill(Path(ellipseIn: CGRect(x: -4, y: -4, width: 8, height: 8)), with: .color(Crossing.ink))
+        }
+        .frame(width: 108, height: 108)
+        .rotationEffect(.degrees(settled || reduceMotion ? 17 : -95))
+        .onAppear { withAnimation(.spring(duration: 1.15, bounce: 0.35)) { settled = true } }
+        .accessibilityHidden(true)
+    }
+}
+
+private struct QuizArrival: View {
+    let country: Country
+    let question: QuizQuestion
+    let attempt: QuizAttempt
+    let streak: Int
+    let openCountry: () -> Void
+    let back: () -> Void
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var turning = false
+    @State private var landed = false
+    @AccessibilityFocusState private var outcomeFocused: Bool
+
+    private var guess: Country? { CountryRepository.country(id: attempt.choice) }
+
+    private var explanation: String {
+        let answer = question.capitalInPrompt.map { "\($0) is the capital of \(country.nameInSentence)." }
+            ?? "\(question.prompt)\n\(country.name)"
+        guard !attempt.correct, let guess else { return answer }
+        return answer + " Your guess was \(guess.nameInSentence)."
+    }
+
+    var body: some View {
+        VStack(spacing: 22) {
+            Text(attempt.correct ? "CORRECT · +1 POINT" : "TODAY’S ANSWER")
+                .scaledFont(size: 12, weight: .bold, design: .monospaced)
+                .tracking(1.5).foregroundStyle(Crossing.clay)
+            arrivalGlobe
+            Text(attempt.correct ? "You got it!" : country.name)
+                .scaledFont(size: 35, design: .serif).tracking(-1)
+                .accessibilityAddTraits(.isHeader)
+                .accessibilityIdentifier("quizResultTitle")
+                .accessibilityLabel(attempt.correct ? "Correct. You got it!" : "Incorrect. Today’s answer is \(country.nameInSentence).")
+                .accessibilityFocused($outcomeFocused)
+                .onAppear { outcomeFocused = true }
+            Text(explanation)
+                .accessibilityIdentifier("quizExplanation")
+                .foregroundStyle(Crossing.ink.opacity(0.84))
+            Label("\(streak)-day streak · See you tomorrow", systemImage: "flame.fill")
+                .font(.footnote.weight(.semibold)).foregroundStyle(Crossing.clay)
+            Button.haptic(action: openCountry) {
+                HStack {
+                    Text("Explore \(country.name)")
+                    Image(systemName: "arrow.right").accessibilityHidden(true)
+                }
+                .padding(.horizontal, 14).padding(.vertical, 11)
+                .frame(maxWidth: .infinity, minHeight: 54)
+                .foregroundStyle(Crossing.cream)
+                .background(Crossing.ink, in: Capsule())
+            }
+            .font(.body.weight(.medium))
+            .accessibilityIdentifier("quizExploreCountry")
+            Button.haptic("Back to Explore", action: back)
+                .font(.headline)
+                .frame(minHeight: 44)
+                .accessibilityIdentifier("quizBackToExplore")
+        }
+        .buttonStyle(.plain)
+        .multilineTextAlignment(.center)
+        .foregroundStyle(Crossing.ink)
+        .padding(.horizontal, 22).padding(.vertical, 40)
+        .frame(maxWidth: .infinity)
+        .background(Crossing.paper, in: RoundedRectangle(cornerRadius: 20))
+        .overlay(RoundedRectangle(cornerRadius: 20).strokeBorder(Crossing.gold, lineWidth: 2))
+        .sensoryFeedback(.impact(weight: .light), trigger: landed)
+    }
+
+    private var arrivalGlobe: some View {
+        let start = attempt.correct ? CountryRepository.country(id: "MA") : guess
+        return WorldGlobeView(countries: CountryRepository.countries, selectedCountry: turning || reduceMotion ? country : start,
+                       spinToken: turning ? 1 : 0, allowsCountrySelection: false, mode: .quiz,
+                       onSpinFinished: { landed = true }, onSelect: { _ in })
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+            .aspectRatio(1, contentMode: .fit).frame(maxWidth: 245)
+            .overlay {
+                Circle().inset(by: 12).stroke(Color(red: 0.78, green: 0.52, blue: 0.16), lineWidth: 1)
+            }
+            .overlay(alignment: .bottomTrailing) {
+                if landed || reduceMotion {
+                    StampBookArtwork(country: country, index: 3, ground: Crossing.paper)
+                        .frame(width: 94).rotationEffect(.degrees(6))
+                        .shadow(color: .black.opacity(0.2), radius: 4, y: 3)
+                        .transition(.scale(scale: 1.35).combined(with: .opacity))
+                }
+            }
+            .animation(reduceMotion ? nil : .spring(duration: 0.44, bounce: 0.27), value: landed)
+            .task(id: reduceMotion) {
+                if reduceMotion {
+                    turning = true
+                    landed = true
+                    return
+                }
+                guard !turning else { return }
+                do { try await Task.sleep(for: .milliseconds(160)) } catch { return }
+                turning = true
+            }
+    }
+}
+
 struct QuizStreakView: View {
+    var allowOffer = true
     @Environment(SocialStore.self) private var social
     @Environment(\.dismiss) private var dismiss
     @State private var sharing: QuizQuestion?
@@ -131,7 +326,7 @@ struct QuizStreakView: View {
                         }
                         Text("A new quiz opens at midnight UTC.").font(.footnote).foregroundStyle(Palette.muted)
                     }.editorialCard()
-                    if QuizNotifications.shared.canSuggest(social) {
+                    if allowOffer, QuizNotifications.shared.canSuggest(social) {
                         QuizReminderOffer().id(quiz.owner)
                     }
                     Text("Friends leaderboard").font(.title2.bold()).accessibilityAddTraits(.isHeader)

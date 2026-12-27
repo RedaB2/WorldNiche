@@ -1,12 +1,16 @@
 import SwiftUI
 import SceneKit
+import Metal
 import UIKit
 import UIKit.UIGestureRecognizerSubclass
 import simd
 
 /// An offline, tactile world. The texture and hit tests use the same country polygons.
 struct WorldGlobeView: UIViewRepresentable {
-    enum Mode { case explore, location, opening }
+    enum Mode {
+        case explore, location, opening, quiz
+        var night: Bool { self == .explore || self == .quiz }
+    }
 
     let countries: [Country]
     let selectedCountry: Country?
@@ -15,6 +19,7 @@ struct WorldGlobeView: UIViewRepresentable {
     var awaitingPick = false
     var allowsCountrySelection = true
     var mode: Mode = .explore
+    var interactiveHeight: CGFloat? = nil
     var onInteraction: () -> Void = {}
     var firstFrame: (() -> Void)? = nil
     var onSpinFinished: () -> Void = {}
@@ -53,6 +58,8 @@ struct WorldGlobeView: UIViewRepresentable {
         context.coordinator.allowsCountrySelection = allowsCountrySelection
         context.coordinator.mode = mode
         context.coordinator.onInteraction = onInteraction
+        uiView.interactiveHeight = interactiveHeight
+        context.coordinator.reduceMotion = context.environment.accessibilityReduceMotion
         updateAccessibility(uiView)
         context.coordinator.updateSelection(selectedCountry, spinToken: spinToken, awaitingPick: awaitingPick)
         context.coordinator.resetIfNeeded(token: resetToken, country: selectedCountry)
@@ -97,11 +104,15 @@ struct WorldGlobeView: UIViewRepresentable {
         var onSpinFinished: () -> Void = {}
         var onInteraction: () -> Void = {}
         private var hasInteracted = false
-        private weak var view: SCNView?
+        private weak var view: GlobeSceneView?
+        var reduceMotion = false
+        private var motionDisabled: Bool { UIAccessibility.isReduceMotionEnabled || (mode.night && reduceMotion) }
         private let worldNode = SCNNode()
         private let surfaceNode = SCNNode()
         private let markerNode = SCNNode()
         private let cameraNode = SCNNode()
+        private let rim = SCNNode()
+        private var restingViewport: GlobeViewport { GlobeViewport(horizon: mode == .explore) }
         private var selectedID: String?
         private var lastSpinToken: Int?
         private var lastResetToken: Int?
@@ -133,6 +144,7 @@ struct WorldGlobeView: UIViewRepresentable {
         func configure(view: GlobeSceneView, countries: [Country]) {
             self.view = view
             self.countries = countries
+            viewport = restingViewport
             let scene = SCNScene()
             scene.background.contents = UIColor.clear
             view.scene = scene
@@ -150,13 +162,13 @@ struct WorldGlobeView: UIViewRepresentable {
             ambient.light = SCNLight()
             ambient.light?.type = .ambient
             ambient.light?.color = UIColor(red: 0.94, green: 0.96, blue: 0.90, alpha: 1)
-            ambient.light?.intensity = 780
+            ambient.light?.intensity = mode.night ? 690 : 780
             scene.rootNode.addChildNode(ambient)
 
             let sunlight = SCNNode()
             sunlight.light = SCNLight()
             sunlight.light?.type = .omni
-            sunlight.light?.intensity = 440
+            sunlight.light?.intensity = mode.night ? 620 : 440
             sunlight.light?.color = UIColor(red: 1, green: 0.97, blue: 0.90, alpha: 1)
             sunlight.position = SCNVector3(-3, 4, 6)
             scene.rootNode.addChildNode(sunlight)
@@ -164,14 +176,28 @@ struct WorldGlobeView: UIViewRepresentable {
             surfaceNode.name = "world-surface"
             surfaceNode.geometry = Self.makeSphere()
             let material = SCNMaterial()
-            material.diffuse.contents = atlas.texture
+            material.diffuse.contents = mode.night ? atlas.nightMap : atlas.texture
             material.lightingModel = .blinn
-            material.specular.contents = UIColor(white: 0.12, alpha: 1)
-            material.shininess = 0.2
+            material.specular.contents = mode.night ? UIColor(red: 0.085, green: 0.21, blue: 0.19, alpha: 1)
+                : UIColor(white: 0.12, alpha: 1)
+            if mode == .explore, let device = view.device {
+                atlas.configureHighlight(on: material, device: device)
+            }
+            material.shininess = mode.night ? 0.09 : 0.2
             material.isDoubleSided = false
             surfaceNode.geometry?.materials = [material]
             worldNode.addChildNode(surfaceNode)
-            let borders = atlas.makeBorders()
+            if mode == .explore {
+                // The far face extends a point past the limb, even while panning.
+                let edge = SCNMaterial()
+                edge.lightingModel = .constant
+                edge.diffuse.contents = UIColor(red: 0.62, green: 0.78, blue: 0.65, alpha: 1)
+                edge.cullMode = .front
+                rim.geometry = surfaceNode.geometry?.copy() as? SCNGeometry
+                rim.geometry?.materials = [edge]
+                worldNode.addChildNode(rim)
+            }
+            let borders = atlas.makeBorders(night: mode.night)
             borderGeometry = borders
             worldNode.addChildNode(SCNNode(geometry: borders))
             scene.rootNode.addChildNode(worldNode)
@@ -207,9 +233,10 @@ struct WorldGlobeView: UIViewRepresentable {
         func updateSelection(_ country: Country?, spinToken: Int, awaitingPick: Bool) {
             let isFirstUpdate = lastSpinToken == nil
             let shouldSpin = !isFirstUpdate && lastSpinToken != spinToken
+            if shouldSpin { hasInteracted = false }
             let didChange = selectedID != country?.id
             lastSpinToken = spinToken
-            if awaitingPick && !UIAccessibility.isReduceMotionEnabled {
+            if awaitingPick && !motionDisabled {
                 guard cruise == nil else { return }
                 stopAnimation()
                 markerNode.isHidden = true
@@ -218,8 +245,13 @@ struct WorldGlobeView: UIViewRepresentable {
                 return
             }
             let wasCruising = cruise != nil
-            guard didChange || shouldSpin || isFirstUpdate || wasCruising else { return }
+            if mode.night && motionDisabled && momentum != nil { stopAnimation() }
+            let settle = mode.night && motionDisabled && animation != nil
+            guard didChange || shouldSpin || isFirstUpdate || wasCruising || settle else { return }
             selectedID = country?.id
+            if mode == .explore, didChange {
+                surfaceNode.geometry?.firstMaterial?.setValue(atlas.regionNumber(selectedID), forKey: "selectedRegion")
+            }
             guard let country else {
                 stopAnimation()
                 markerNode.isHidden = true
@@ -230,8 +262,9 @@ struct WorldGlobeView: UIViewRepresentable {
             markerNode.simdOrientation = simd_quatf(from: SIMD3<Float>(0, 1, 0), to: direction)
             markerNode.isHidden = false
             // Discovery browsing changes only the marker. Location previews follow their country.
-            guard isFirstUpdate || shouldSpin || wasCruising || mode == .location else { return }
-            navigate(to: country, spinning: shouldSpin, animated: !isFirstUpdate)
+            guard isFirstUpdate || shouldSpin || wasCruising || settle || mode == .location || mode == .quiz else { return }
+            let completingSpin = settle && (animation?.extraTurn ?? 0) != 0
+            navigate(to: country, spinning: shouldSpin || completingSpin, animated: !isFirstUpdate)
         }
 
         func resetIfNeeded(token: Int, country: Country?) {
@@ -245,9 +278,9 @@ struct WorldGlobeView: UIViewRepresentable {
             let continuing = spinning && cruise != nil
             stopAnimation()
             let destination = GlobeOrientation(latitude: country?.latitude ?? 22, longitude: country?.longitude ?? 18)
-            guard animated && !UIAccessibility.isReduceMotionEnabled else {
+            guard animated && !motionDisabled else {
                 orientation = destination
-                viewport = GlobeViewport()
+                viewport = restingViewport
                 worldNode.simdOrientation = orientation.quaternion
                 updateViewport()
                 if spinning { Task { @MainActor in onSpinFinished() } }
@@ -256,7 +289,7 @@ struct WorldGlobeView: UIViewRepresentable {
             let duration = spinning ? 1.8 : 0.55
             animation = NavigationAnimation(started: CACurrentMediaTime(), duration: duration,
                 start: orientation, destination: destination, viewport: viewport,
-                destinationViewport: GlobeViewport(), extraTurn: spinning ? 2 * .pi : 0,
+                destinationViewport: restingViewport, extraTurn: spinning ? 2 * .pi : 0,
                 initialTravel: continuing ? GlobeOrientation.cruisingSpeed * duration : 0)
             startDisplayLink()
         }
@@ -274,7 +307,7 @@ struct WorldGlobeView: UIViewRepresentable {
                 worldNode.simdOrientation = orientation.quaternion
                 if viewport.scale != GlobeViewport.initialScale || viewport.offset != .zero {
                     let t = min(1, elapsed / 0.55)
-                    viewport = cruise.viewport.interpolated(to: GlobeViewport(), fraction: t * t * (3 - 2 * t))
+                    viewport = cruise.viewport.interpolated(to: restingViewport, fraction: t * t * (3 - 2 * t))
                     updateViewport()
                 }
                 return
@@ -308,8 +341,9 @@ struct WorldGlobeView: UIViewRepresentable {
         }
 
         private func buildMarker() {
-            let accent = UIColor(red: 0.13, green: 0.31, blue: 0.24, alpha: 1)
-            let ring = SCNTorus(ringRadius: 0.038, pipeRadius: 0.0045)
+            let accent = mode.night ? UIColor(red: 1.0, green: 0.87, blue: 0.58, alpha: 1)
+                : UIColor(red: 0.13, green: 0.31, blue: 0.24, alpha: 1)
+            let ring = SCNTorus(ringRadius: mode.night ? 0.055 : 0.038, pipeRadius: mode == .quiz ? 0.014 : 0.0045)
             ring.ringSegmentCount = 48
             ring.pipeSegmentCount = 8
             let ringMaterial = SCNMaterial()
@@ -318,7 +352,15 @@ struct WorldGlobeView: UIViewRepresentable {
             ring.materials = [ringMaterial]
             let ringNode = SCNNode(geometry: ring)
             markerNode.addChildNode(ringNode)
-            let center = SCNSphere(radius: 0.013)
+            if mode.night {
+                let edge = SCNTorus(ringRadius: 0.026, pipeRadius: 0.006)
+                let ink = SCNMaterial()
+                ink.diffuse.contents = mode == .quiz ? UIColor.systemRed : UIColor(red: 0.2, green: 0.15, blue: 0.1, alpha: 1)
+                ink.lightingModel = .constant
+                edge.materials = [ink]
+                markerNode.addChildNode(SCNNode(geometry: edge))
+            }
+            let center = SCNSphere(radius: mode.night ? 0.023 : 0.013)
             center.segmentCount = 20
             center.materials = [ringMaterial]
             let centerNode = SCNNode(geometry: center)
@@ -366,7 +408,8 @@ struct WorldGlobeView: UIViewRepresentable {
             if fingerCount == 2 && mode == .explore {
                 viewport = gestureViewport
                 viewport.transform(from: recognizer.startCenter, to: recognizer.center,
-                    magnification: recognizer.span / max(1, recognizer.startSpan), in: view.bounds.size)
+                    magnification: recognizer.span / max(1, recognizer.startSpan), in: view.bounds.size,
+                    interactiveHeight: view.interactiveHeight)
             } else if fingerCount == 1 {
                 orientation = orientation.dragging(from: gesturePoint, to: recognizer.center,
                     in: view.bounds.size, viewport: gestureViewport)
@@ -377,18 +420,22 @@ struct WorldGlobeView: UIViewRepresentable {
             if ending {
                 momentum = GlobeMomentum(orientation: orientation, velocity: recognizer.releaseVelocity,
                     viewport: viewport, size: view.bounds.size, started: CACurrentMediaTime(),
-                    reduceMotion: UIAccessibility.isReduceMotionEnabled)
+                    reduceMotion: motionDisabled)
                 if momentum != nil { startDisplayLink() }
             }
         }
 
         private func updateViewport() {
             guard let view else { return }
-            let diameter = max(1, min(view.bounds.width, view.bounds.height))
+            let diameter = max(1, viewport.diameter(in: view.bounds.size))
+            if mode == .explore {
+                viewport.constrain(to: view.bounds.size, interactiveHeight: view.interactiveHeight)
+                rim.simdScale = SIMD3(repeating: Float(1 + 2 * viewport.scale / diameter))
+            }
             cameraNode.camera?.orthographicScale = viewport.scale * max(1, view.bounds.height) / diameter
             cameraNode.position.x = -Float(viewport.offset.x)
             cameraNode.position.y = -Float(viewport.offset.y)
-            borderGeometry?.setValue(Float(viewport.scale * 0.65 / diameter), forKey: "borderWidth")
+            borderGeometry?.setValue(Float(viewport.scale * (mode.night ? 0.52 : 0.65) / diameter), forKey: "borderWidth")
             // A selection marker must not cover neighboring countries when zoomed in.
             markerNode.simdScale = SIMD3<Float>(repeating: Float(min(1, viewport.scale / GlobeViewport.initialScale)))
             view.accessibilityValue = "\(viewport.zoomPercent)% zoom"
@@ -482,6 +529,13 @@ struct WorldGlobeView: UIViewRepresentable {
 final class GlobeSceneView: SCNView {
     var onLayout: (() -> Void)?
     private let edgeMask = CAGradientLayer()
+    var interactiveHeight: CGFloat? {
+        didSet { if oldValue != interactiveHeight { onLayout?() } }
+    }
+
+    override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
+        point.y < (interactiveHeight ?? bounds.height) && super.point(inside: point, with: event)
+    }
 
     override func layoutSubviews() {
         super.layoutSubviews()
@@ -572,7 +626,10 @@ private final class GlobeNavigationGesture: UIGestureRecognizer {
 final class GlobeAtlas {
     static let shared = GlobeAtlas()
     let regions: [Region]
-    let texture: UIImage
+    private(set) lazy var texture = Self.makeTexture(regions: regions)
+    private(set) lazy var nightMap = Self.makeTexture(regions: regions, night: true)
+    private lazy var indices = Dictionary(uniqueKeysWithValues: zip(CountryRepository.countries.map(\.id), UInt8(1)...UInt8.max))
+    private var regionMask: MTLTexture?
 
     struct Region {
         let iso: String
@@ -610,7 +667,6 @@ final class GlobeAtlas {
             }
         }
         regions = parsed
-        texture = Self.makeTexture(regions: parsed)
     }
 
     func countryIDs(latitude: Double, longitude: Double) -> Set<String> {
@@ -625,7 +681,7 @@ final class GlobeAtlas {
         return ids
     }
 
-    func makeBorders() -> SCNGeometry {
+    func makeBorders(night: Bool = false) -> SCNGeometry {
         var vertices: [SCNVector3] = []
         var sides: [SCNVector3] = []
         var indices: [Int32] = []
@@ -656,7 +712,8 @@ final class GlobeAtlas {
         let geometry = SCNGeometry(sources: [SCNGeometrySource(vertices: vertices), SCNGeometrySource(normals: sides)],
                                    elements: [SCNGeometryElement(indices: indices, primitiveType: .triangles)])
         let material = SCNMaterial()
-        material.diffuse.contents = UIColor(red: 0.46, green: 0.60, blue: 0.49, alpha: 1)
+        material.diffuse.contents = night ? UIColor(red: 0.08, green: 0.21, blue: 0.19, alpha: 1)
+            : UIColor(red: 0.46, green: 0.60, blue: 0.49, alpha: 1)
         material.lightingModel = .constant
         material.isDoubleSided = true
         geometry.materials = [material]
@@ -685,43 +742,118 @@ final class GlobeAtlas {
         return inside
     }
 
-    private static func makeTexture(regions: [Region]) -> UIImage {
-        let size = CGSize(width: 4096, height: 2048)
+    func regionNumber(_ iso: String?) -> Float {
+        guard let iso, let index = indices[iso] else { return -1 }
+        return Float(index)
+    }
+
+    // The multiply slot provides a second UV-aligned, nearest-sampled texture.
+    // Read the index before lighting, then restore neutral multiplication.
+    // Selecting a country now changes only a single shader argument.
+    func configureHighlight(on material: SCNMaterial, device: MTLDevice) {
+        if regionMask == nil { regionMask = makeRegionMask(device: device) }
+        guard let regionMask else { return }
+        material.multiply.contents = regionMask
+        material.multiply.minificationFilter = .nearest
+        material.multiply.magnificationFilter = .nearest
+        material.multiply.mipFilter = .none
+        material.shaderModifiers = [.surface: """
+            #pragma arguments
+            float selectedRegion;
+            #pragma body
+            float region = _surface.multiply.r * 255.0;
+            _surface.multiply = float4(1.0);
+            if (abs(region - selectedRegion) < 0.5) {
+                _surface.diffuse = float4(1.0, 0.36, 0.10, 1.0);
+                _surface.ambient = _surface.diffuse;
+            }
+            """]
+        material.setValue(Float(-1), forKey: "selectedRegion")
+    }
+
+    private func makeRegionMask(device: MTLDevice) -> MTLTexture? {
+        // One linear byte per texel. Zero is water or unselectable territory.
+        // Antialiasing would blend two adjacent indices into a third country.
+        let width = 4096, height = 2048
+        let descriptor = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .r8Unorm, width: width,
+                                                                 height: height, mipmapped: false)
+        descriptor.storageMode = .shared
+        guard let texture = device.makeTexture(descriptor: descriptor),
+              let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8,
+                                      bytesPerRow: width, space: CGColorSpaceCreateDeviceGray(),
+                                      bitmapInfo: CGImageAlphaInfo.none.rawValue),
+              let bytes = context.data else { return nil }
+        let size = CGSize(width: width, height: height)
+        context.translateBy(x: 0, y: size.height)
+        context.scaleBy(x: 1, y: -1)
+        context.setShouldAntialias(false)
+        context.setFillColor(gray: 0, alpha: 1)
+        context.fill(CGRect(origin: .zero, size: size))
+        for region in regions {
+            context.setFillColor(gray: CGFloat(indices[region.iso] ?? 0) / 255, alpha: 1)
+            Self.fill(region, in: context, size: size)
+        }
+        // A microstate can fall entirely between sample centers. Give its
+        // geographic midpoint one texel after surrounding countries are drawn.
+        let resolution = size.width / 360
+        for region in regions where max(region.bounds.width, region.bounds.height) * resolution < 1.5 {
+            guard let index = indices[region.iso] else { continue }
+            context.setFillColor(gray: CGFloat(index) / 255, alpha: 1)
+            context.fill(CGRect(x: floor((region.bounds.midX + 180) * resolution),
+                                y: floor((90 - region.bounds.midY) * resolution), width: 1, height: 1))
+        }
+        texture.replace(region: MTLRegionMake2D(0, 0, width, height), mipmapLevel: 0, withBytes: bytes, bytesPerRow: width)
+        return texture
+    }
+
+    private static func fill(_ region: Region, in context: CGContext, size: CGSize) {
+        func projected(_ point: CGPoint) -> CGPoint {
+            CGPoint(x: (point.x + 180) / 360 * size.width, y: (90 - point.y) / 180 * size.height)
+        }
+        for polygon in region.rings {
+            let path = CGMutablePath()
+            for ring in polygon {
+                guard let first = ring.first else { continue }
+                path.move(to: projected(first))
+                for point in ring.dropFirst() { path.addLine(to: projected(point)) }
+                path.closeSubpath()
+            }
+            context.addPath(path)
+            context.drawPath(using: .eoFill)
+        }
+    }
+
+    private static func makeTexture(regions: [Region], night: Bool = false) -> UIImage {
+        let size = night ? CGSize(width: 3072, height: 1536) : CGSize(width: 4096, height: 2048)
         let format = UIGraphicsImageRendererFormat()
         format.scale = 1
         format.opaque = true
         return UIGraphicsImageRenderer(size: size, format: format).image { renderer in
             let context = renderer.cgContext
-            UIColor(red: 0.69, green: 0.79, blue: 0.73, alpha: 1).setFill()
+            let water = night ? UIColor(red: 0.075, green: 0.23, blue: 0.225, alpha: 1)
+                : UIColor(red: 0.69, green: 0.79, blue: 0.73, alpha: 1)
+            water.setFill()
             context.fill(CGRect(origin: .zero, size: size))
-            context.setStrokeColor(UIColor(red: 0.48, green: 0.65, blue: 0.56, alpha: 0.23).cgColor)
-            context.setLineWidth(1)
-            for longitude in stride(from: -180, through: 180, by: 30) {
+            context.setStrokeColor(UIColor(red: 0.48, green: 0.65, blue: 0.56, alpha: night ? 0.32 : 0.23).cgColor)
+            context.setLineWidth(night ? 2.25 : 1)
+            for longitude in stride(from: -180, through: 180, by: night ? 15 : 30) {
                 let x = (CGFloat(longitude) + 180) / 360 * size.width
                 context.move(to: CGPoint(x: x, y: 0)); context.addLine(to: CGPoint(x: x, y: size.height))
             }
-            for latitude in stride(from: -60, through: 60, by: 30) {
+            for latitude in stride(from: -60, through: 60, by: night ? 15 : 30) {
                 let y = (90 - CGFloat(latitude)) / 180 * size.height
                 context.move(to: CGPoint(x: 0, y: y)); context.addLine(to: CGPoint(x: size.width, y: y))
             }
             context.strokePath()
             for region in regions {
-                let shade = CGFloat(region.iso.unicodeScalars.reduce(0) { $0 + Int($1.value) } % 5) * 0.008
-                context.setFillColor(UIColor(red: 0.92 - shade, green: 0.935 - shade, blue: 0.87 - shade, alpha: 1).cgColor)
-                for polygon in region.rings {
-                    let path = CGMutablePath()
-                    for ring in polygon {
-                        guard let first = ring.first else { continue }
-                        func projected(_ point: CGPoint) -> CGPoint {
-                            CGPoint(x: (point.x + 180) / 360 * size.width, y: (90 - point.y) / 180 * size.height)
-                        }
-                        path.move(to: projected(first))
-                        for point in ring.dropFirst() { path.addLine(to: projected(point)) }
-                        path.closeSubpath()
-                    }
-                    context.addPath(path)
-                    context.drawPath(using: .eoFill)
+                let tone = CGFloat(region.iso.unicodeScalars.reduce(0) { $0 + Int($1.value) } % 5)
+                let shade = tone * (night ? 0.03 : 0.008)
+                if night {
+                    context.setFillColor(red: 0.46 - shade, green: 0.61 - shade, blue: 0.53 - shade, alpha: 1)
+                } else {
+                    context.setFillColor(red: 0.92 - shade, green: 0.935 - shade, blue: 0.87 - shade, alpha: 1)
                 }
+                fill(region, in: context, size: size)
             }
         }
     }

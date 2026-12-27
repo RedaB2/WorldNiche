@@ -66,9 +66,9 @@ final class AdaptiveLayoutUITests: XCTestCase {
 
     @MainActor
     func testCountryDetailPreservesSelectionAndBookmarkThroughRotation() throws {
-        XCUIDevice.shared.orientation = .portrait
         let app = XCUIApplication()
         app.launchDiscovery()
+        rotate(.portrait, app: app)
         app.buttons["Explore"].firstMatch.tap()
         let landing = app.buttons["landingCountry"]
         XCTAssertTrue(landing.waitForExistence(timeout: 10))
@@ -144,7 +144,8 @@ final class AdaptiveLayoutUITests: XCTestCase {
         XCTAssertTrue(search.waitForExistence(timeout: 5))
         XCTAssertEqual(search.value as? String, "Tokyo")
         XCTAssertTrue(japan.exists)
-        XCTAssertGreaterThan(app.frame.width, app.frame.height)
+        let window = app.windows.firstMatch.frame
+        XCTAssertGreaterThan(window.width, window.height)
     }
 
     @MainActor
@@ -182,9 +183,15 @@ final class AdaptiveLayoutUITests: XCTestCase {
         waitUntilHittable(globe)
         XCTAssertEqual(globe.value as? String, "400% zoom")
 
-        globe.pinch(withScale: 0.4, velocity: -1)
-        globe.pinch(withScale: 0.4, velocity: -1)
-        globe.pinch(withScale: 0.4, velocity: -1)
+        // XCTest's default pinch center can miss the planet after the Duo
+        // sidebar shifts the content. Use the visible surface for each pinch.
+        for _ in 0..<3 {
+            let point = CGPoint(x: globe.frame.midX, y: globe.frame.midY)
+            XCTAssertNil(GlobeTestGestures.moveFirst(CGPoint(x: point.x - 60, y: point.y),
+                second: CGPoint(x: point.x + 60, y: point.y),
+                toFirst: CGPoint(x: point.x - 24, y: point.y),
+                toSecond: CGPoint(x: point.x + 24, y: point.y), duration: 0.7))
+        }
         waitForValue("72% zoom", on: globe)
         capture("Globe retains its original zoom-out limit", in: app)
     }
@@ -201,16 +208,20 @@ final class AdaptiveLayoutUITests: XCTestCase {
 
     @MainActor
     private func rotate(_ orientation: UIDeviceOrientation, app: XCUIApplication) {
-        XCUIDevice.shared.orientation = orientation
+        // The inner Duo screen is landscape in the device's portrait pose.
+        let inner = ProcessInfo.processInfo.environment["WORLDNICHE_UI_TEST_DISPLAY_ID"] == "3"
         let landscape = orientation.isLandscape
+        XCUIDevice.shared.orientation = inner ? (landscape ? .portrait : .landscapeLeft) : orientation
         let geometry = NSPredicate { _, _ in
             MainActor.assumeIsolated {
-                landscape ? app.frame.width > app.frame.height : app.frame.height > app.frame.width
+                // While a form sheet is presented the app frame can describe the sheet.
+                let window = app.windows.firstMatch.frame
+                return landscape ? window.width > window.height : window.height > window.width
             }
         }
         let settled = XCTNSPredicateExpectation(predicate: geometry, object: app)
         XCTAssertEqual(XCTWaiter.wait(for: [settled], timeout: 10), .completed,
-                       "The app window must resize to the requested orientation.")
+                       "The app window must resize to the requested orientation. Window \(app.windows.firstMatch.frame), app \(app.frame)")
     }
 
     @MainActor

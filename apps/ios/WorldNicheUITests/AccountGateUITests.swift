@@ -133,7 +133,7 @@ final class AccountGateUITests: XCTestCase {
         let question = app.staticTexts["quizQuestion"]
         XCTAssertTrue(question.waitForExistence(timeout: 10))
         XCTAssertEqual(question.label, "Which country has Vienna as its capital?")
-        tap(app.navigationBars["Daily country quiz"].buttons["Close"])
+        tap(app.buttons["quizClose"])
         XCTAssertTrue(app.buttons["dailyQuiz"].waitForExistence(timeout: 5))
     }
 

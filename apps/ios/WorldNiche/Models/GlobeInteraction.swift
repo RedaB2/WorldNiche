@@ -45,7 +45,7 @@ struct GlobeOrientation {
 
     /// Screen-distance rotation has independent axes and no surface-projection singularity.
     func dragging(from start: CGPoint, to end: CGPoint, in size: CGSize, viewport: GlobeViewport) -> Self {
-        let diameter = min(size.width, size.height)
+        let diameter = viewport.diameter(in: size)
         guard diameter > 0, start.x.isFinite, start.y.isFinite, end.x.isFinite, end.y.isFinite else { return self }
         let radiansPerPoint = 2 * viewport.scale / diameter
         return rotated(horizontal: (end.x - start.x) * radiansPerPoint,
@@ -61,11 +61,18 @@ struct GlobeViewport {
     static let maximumScale = 1.65
     private(set) var scale = initialScale
     private(set) var offset = CGPoint.zero
+    var horizon = false
+
+    // Explore lets the edges of the world extend beyond the screen. Keep
+    // rendering, touch projection, panning limits and inertia on one scale.
+    func diameter(in size: CGSize) -> CGFloat {
+        horizon ? size.height * Self.initialScale / 1.1 : min(size.width, size.height)
+    }
 
     var zoomPercent: Int { Int((Self.initialScale / scale * 100).rounded()) }
 
     func scenePoint(at point: CGPoint, in size: CGSize) -> CGPoint {
-        let diameter = max(1, min(size.width, size.height))
+        let diameter = max(1, diameter(in: size))
         return CGPoint(x: (point.x - size.width / 2) * 2 * scale / diameter - offset.x,
                        y: -(point.y - size.height / 2) * 2 * scale / diameter - offset.y)
     }
@@ -87,22 +94,34 @@ struct GlobeViewport {
     }
 
     /// Apply scale and centroid movement together from one touch snapshot, not callback deltas.
-    mutating func transform(from start: CGPoint, to end: CGPoint, magnification: Double, in size: CGSize) {
-        let diameter = min(size.width, size.height)
+    mutating func transform(from start: CGPoint, to end: CGPoint, magnification: Double, in size: CGSize,
+                            interactiveHeight: CGFloat? = nil) {
+        let diameter = diameter(in: size)
         guard magnification.isFinite, magnification > 0, diameter > 0,
               start.x.isFinite, start.y.isFinite, end.x.isFinite, end.y.isFinite else { return }
         let anchor = scenePoint(at: start, in: size)
         scale = min(Self.maximumScale, max(Self.minimumScale, scale / magnification))
         offset = CGPoint(x: (end.x - size.width / 2) * 2 * scale / diameter - anchor.x,
                          y: -(end.y - size.height / 2) * 2 * scale / diameter - anchor.y)
-        // The center may leave the view, but a useful slice of the sphere stays reachable.
-        let halfWidth = scale * size.width / diameter
-        let halfHeight = scale * size.height / diameter
-        let excess = CGPoint(x: max(0, abs(offset.x) - halfWidth), y: max(0, abs(offset.y) - halfHeight))
+        constrain(to: size, interactiveHeight: interactiveHeight)
+    }
+
+    // Project the closest point in the tappable rectangle into scene coordinates.
+    // Explore draws below the controls, so this rectangle can be shorter than the
+    // scene. Retain enough of the sphere to grab even at the smallest zoom.
+    mutating func constrain(to size: CGSize, interactiveHeight: CGFloat? = nil) {
+        let radius = diameter(in: size) / (2 * scale)
+        let height = min(size.height, interactiveHeight ?? size.height)
+        guard radius > 0, size.width > 0, height > 0 else { return }
+        let halfWidth = size.width / (2 * radius)
+        let top = size.height / (2 * radius)
+        let bottom = top - height / radius
+        let closest = CGPoint(x: min(halfWidth, max(-halfWidth, offset.x)), y: min(top, max(bottom, offset.y)))
+        let excess = CGPoint(x: offset.x - closest.x, y: offset.y - closest.y)
         let distance = hypot(excess.x, excess.y)
-        if distance > 0.85 {
-            offset.x = copysign(min(abs(offset.x), halfWidth) + excess.x * 0.85 / distance, offset.x)
-            offset.y = copysign(min(abs(offset.y), halfHeight) + excess.y * 0.85 / distance, offset.y)
+        let limit = horizon ? min(0.85, max(0.4, 1 - 44 / radius)) : 0.85
+        if distance > limit {
+            offset = CGPoint(x: closest.x + excess.x * limit / distance, y: closest.y + excess.y * limit / distance)
         }
     }
 
@@ -146,7 +165,7 @@ struct GlobeMomentum {
 
     init?(orientation: GlobeOrientation, velocity: CGPoint, viewport: GlobeViewport,
           size: CGSize, started: TimeInterval, reduceMotion: Bool) {
-        let diameter = min(size.width, size.height)
+        let diameter = viewport.diameter(in: size)
         guard !reduceMotion, diameter > 0, velocity.x.isFinite, velocity.y.isFinite,
               hypot(velocity.x, velocity.y) > 120 else { return nil }
         self.initial = orientation

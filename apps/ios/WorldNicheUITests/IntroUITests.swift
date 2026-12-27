@@ -162,7 +162,7 @@ final class IntroUITests: XCTestCase {
     func testQuizNotificationDefersUpgradeAndPassportShortcut() {
         let app = launchUpgrade(account: "quiz", extra: ["-worldniche-test-notification"])
         XCTAssertTrue(app.staticTexts["quizQuestion"].waitForExistence(timeout: 12))
-        app.navigationBars["Daily country quiz"].buttons["Close"].tap()
+        app.buttons["quizClose"].tap()
         assertDiscovery(app)
         app.terminate()
 
@@ -209,7 +209,7 @@ final class IntroUITests: XCTestCase {
         let quiz = launchUpgrade(account: "quiz", extra: ["-worldniche-test-notification"], url: passportEvent)
         XCTAssertTrue(quiz.staticTexts["quizQuestion"].waitForExistence(timeout: 15))
         XCUIDevice.shared.system.open(passportEvent)
-        quiz.navigationBars["Daily country quiz"].buttons["Close"].tap()
+        quiz.buttons["quizClose"].tap()
         assertDiscovery(quiz)
         quiz.terminate()
 

@@ -66,12 +66,18 @@ final class WorldNicheUITests: XCTestCase {
         let landing = app.buttons["landingCountry"]
         let original = landing.label
         spin.tap()
-        expectation(for: NSPredicate(format: "label != %@", original), evaluatedWith: landing)
-        waitForExpectations(timeout: 8)
-        for _ in 0..<5 where !landing.isHittable { app.swipeDown() }
-        XCTAssertTrue(landing.isHittable)
-        landing.tap()
+        XCTAssertTrue(app.staticTexts["matchReason"].waitForExistence(timeout: 8))
+        XCTAssertNotEqual(landing.label, original)
+        if landing.frame.minY < app.frame.minY {
+            app.staticTexts["matchReason"].swipeDown()
+        }
+        let destination = landing.label
+        XCTAssertTrue(landing.isEnabled)
+        XCTAssertTrue(app.frame.contains(landing.frame))
+        // Exercise the visible title itself at the larger size.
+        landing.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
         XCTAssertTrue(app.staticTexts["countryTitle"].waitForExistence(timeout: 8))
+        XCTAssertEqual(app.staticTexts["countryTitle"].label, destination)
     }
 
     @MainActor
@@ -82,10 +88,14 @@ final class WorldNicheUITests: XCTestCase {
         XCTAssertTrue(headline.waitForExistence(timeout: 10))
         XCTAssertTrue(guidance.exists)
         XCTAssertEqual(app.staticTexts.matching(identifier: "discoverGuidance").count, 1)
-        XCTAssertEqual(guidance.label, "Drag to turn. Pinch to zoom. Pan with two fingers.")
+        let landing = app.buttons["landingCountry"]
+        XCTAssertEqual(headline.label, "NORTHERN AFRICA")
+        XCTAssertTrue(landing.label.contains("Morocco"))
+        XCTAssertEqual(guidance.label, "32.0° N · 5.0° W")
         XCTAssertTrue(globe.exists)
         XCTAssertGreaterThan(guidance.frame.height, 0)
-        XCTAssertLessThanOrEqual(headline.frame.maxY, guidance.frame.minY)
+        XCTAssertLessThanOrEqual(headline.frame.maxY, landing.frame.minY)
+        XCTAssertLessThanOrEqual(landing.frame.maxY, guidance.frame.minY)
         if globe.frame.minX >= guidance.frame.maxX {
             XCTAssertGreaterThan(globe.frame.width, 0)
         } else {
@@ -235,9 +245,8 @@ final class WorldNicheUITests: XCTestCase {
         capture("Discover", app: app)
         let original = landing.label
         app.buttons["spinButton"].tap()
-        let changed = NSPredicate(format: "label != %@", original)
-        expectation(for: changed, evaluatedWith: landing)
-        waitForExpectations(timeout: 8)
+        XCTAssertTrue(app.staticTexts["matchReason"].waitForExistence(timeout: 8))
+        XCTAssertNotEqual(landing.label, original)
         landing.tap()
         XCTAssertTrue(app.staticTexts["countryTitle"].waitForExistence(timeout: 10))
         let country = app.staticTexts["countryTitle"].label

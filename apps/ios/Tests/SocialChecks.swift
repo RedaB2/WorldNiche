@@ -484,10 +484,13 @@ private final class CheckSuite {
               "A stale quiz action after logout cannot reveal or overwrite guest history")
         quiz.activate(userA)
         check(quiz.today?.choice == choice && quiz.streak == 1, "Returning to the original account restores its own attempt")
+        let result = quiz.result
         now = QuizClock.calendar.startOfDay(for: day).addingTimeInterval(86400)
         quiz.tick()
         check(quiz.today == nil && quiz.question?.day == "2026-11-26" && quiz.question?.id != q.id,
               "The next quiz becomes playable at midnight UTC")
+        check(quiz.result == nil && result?.question.day == q.day && result?.attempt.choice == choice && result?.streak == 1,
+              "An open result retains its question, guess and streak while the next ticket becomes playable")
         check(quiz.attempts[q.day]?.choice == attempt?.choice && quiz.streak == 1, "Rollover keeps yesterday’s attempt")
         let days: Set<String> = ["2026-11-24", "2026-11-25"]
         check(QuizClock.streak(days: days, on: day.addingTimeInterval(86400)) == 2, "Streak remains active while today's quiz is open")
