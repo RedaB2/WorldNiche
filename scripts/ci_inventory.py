@@ -255,6 +255,7 @@ def inventory(root: Path) -> dict[str, set[str]]:
         "testMovingPinchAnchorAndPredictableOneFingerRotation",
         "testGlobeCenterCanLeaveTheViewAndResetRecoversIt",
         "testOceanAndTransparentCornersDoNotSelectCountries",
+        "testSpinFromPannedGlobeLandsOnTappableDestination",
         "testTransparentCornerLeavesPageScrollingAvailable",
         "testExplorationDemo",
         "testZoomedSweepsAndCircularReversalsKeepPredictableOrientation",

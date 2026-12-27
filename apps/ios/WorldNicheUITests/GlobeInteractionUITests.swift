@@ -305,6 +305,37 @@ final class GlobeInteractionUITests: XCTestCase {
     }
 
     @MainActor
+    func testSpinFromPannedGlobeLandsOnTappableDestination() {
+        let app = launch(socialFixture: "where-next-ranked")
+        let globe = globe(in: app)
+        zoomIn(globe)
+        move(globe, by: CGPoint(x: 100, y: 70))
+        XCTAssertTrue(app.buttons["resetGlobe"].exists)
+
+        app.buttons["spinButton"].tap()
+        let allow = app.buttons["grantAI"]
+        XCTAssertTrue(allow.waitForExistence(timeout: 6))
+        allow.tap()
+        let reason = app.staticTexts["matchReason"]
+        XCTAssertTrue(reason.waitForExistence(timeout: 12))
+        expectCountry("South Korea", app: app)
+        XCTAssertEqual(globe.value as? String, "100% zoom")
+        XCTAssertFalse(app.buttons["resetGlobe"].exists)
+        capture("Landing after a pan at maximum zoom", app: app)
+
+        // A correct heading alone cannot prove that the camera reached the country.
+        let center = CGPoint(x: globe.frame.midX, y: projection(of: globe).midY)
+        coordinate(center, on: globe).tap()
+        XCTAssertTrue(reason.waitForNonExistence(timeout: 3),
+                      "The globe must accept a selection immediately after landing")
+        expectCountry("South Korea", app: app)
+        XCTAssertTrue(app.buttons["resetGlobe"].exists)
+        XCTAssertFalse(app.staticTexts["countryTitle"].exists)
+        tap(latitude: 36, longitude: 138, on: globe, centeredAt: (37, 127.5), zoom: 1)
+        expectCountry("Japan", app: app)
+    }
+
+    @MainActor
     func testTransparentCornerLeavesPageScrollingAvailable() {
         // Large text keeps the shortened landing page tall enough to scroll.
         let app = launch(largeText: true)
@@ -424,11 +455,12 @@ final class GlobeInteractionUITests: XCTestCase {
     }
 
     @MainActor
-    private func launch(largeText: Bool = false) -> XCUIApplication {
+    private func launch(largeText: Bool = false, socialFixture: String? = nil) -> XCUIApplication {
         XCUIDevice.shared.orientation = .portrait
         let app = XCUIApplication()
-        app.launchArguments = ["-worldniche-skip-intro", "-worldniche-journal-fixture", "reset",
-                               "-worldniche-reading-fixture", "ready"]
+        app.launchArguments = ["-worldniche-skip-intro", "-worldniche-reading-fixture", "ready",
+                               socialFixture == nil ? "-worldniche-journal-fixture" : "-worldniche-social-fixture",
+                               socialFixture ?? "reset"]
         if largeText {
             app.launchArguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXL"]
         }
