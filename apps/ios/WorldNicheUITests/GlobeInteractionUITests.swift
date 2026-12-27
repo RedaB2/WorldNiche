@@ -8,13 +8,13 @@ final class GlobeInteractionUITests: XCTestCase {
     func testHorizontalSweepDoesNotPullTowardAPole() {
         let app = launch()
         let globe = globe(in: app)
-        let start = CGPoint(x: globe.frame.midX, y: globe.frame.midY)
+        let start = CGPoint(x: globe.frame.midX, y: projection(of: globe).midY)
         let distance: CGFloat = 140
         let points = (0...90).map { NSValue(cgPoint: CGPoint(x: start.x + distance * CGFloat($0) / 90, y: start.y)) }
         capture("Before the horizontal sweep", app: app)
         XCTAssertNil(GlobeTestGestures.trace(points, duration: 1.5, hold: 0.2))
         capture("Horizontal sweep must preserve latitude", app: app)
-        let longitude = -5 - Double(distance * 2 * 1.18 / min(globe.frame.width, globe.frame.height)) * 180 / .pi
+        let longitude = -5 - Double(distance / projectedRadius(of: globe)) * 180 / .pi
         tap(latitude: 39, longitude: -98, on: globe, centeredAt: (32, longitude), zoom: 1)
         expectCountry("United States", app: app)
     }
@@ -48,7 +48,9 @@ final class GlobeInteractionUITests: XCTestCase {
         let globe = globe(in: app)
         let originalFrame = globe.frame
         let before = try silhouetteEdges(of: globe)
-        XCTAssertEqual((before[0] + before[1]) / 2, globe.frame.width / 2, accuracy: 3)
+        XCTAssertEqual(before[0], before[2], accuracy: 3, "The upper limb must be symmetric")
+        XCTAssertEqual(before[1], projection(of: globe).midY - globe.frame.minY - projectedRadius(of: globe),
+                       accuracy: 3, "The visible rim must match the camera used for touch projection")
         let paths: [(CGVector, CGVector)] = [
             (.init(dx: 0.5, dy: 0.5), .init(dx: 0.98, dy: 0.5)),
             (.init(dx: 0.5, dy: 0.5), .init(dx: 0.02, dy: 0.5)),
@@ -56,7 +58,6 @@ final class GlobeInteractionUITests: XCTestCase {
             (.init(dx: 0.5, dy: 0.5), .init(dx: 0.5, dy: 0.04)),
             (.init(dx: 0.3, dy: 0.3), .init(dx: 0.95, dy: 0.95)),
             (.init(dx: 0.7, dy: 0.7), .init(dx: 0.05, dy: 0.05)),
-            // The lower center is covered by the country-name button on the Duo.
             (.init(dx: 0.5, dy: 0.15), .init(dx: 0.02, dy: 0.98)),
             (.init(dx: 0.85, dy: 0.5), .init(dx: 0.1, dy: 0.9))
         ]
@@ -77,11 +78,11 @@ final class GlobeInteractionUITests: XCTestCase {
         let globe = focusEurope(app)
         zoomIn(globe)
         // Leave an observable curved silhouette in the viewport at 400% zoom.
-        let radius = min(globe.frame.width, globe.frame.height) * 4 / (2 * 1.18)
+        let radius = projectedRadius(of: globe) * 4
         let shift = radius - globe.frame.width * 0.1
         let steps = Int(ceil(shift / 100))
         for _ in 0..<steps { move(globe, by: CGPoint(x: shift / CGFloat(steps), y: 0)) }
-        let before = try silhouetteEdges(of: globe)
+        let before = try silhouetteEdges(of: globe, leftEdge: true)
         XCTAssertGreaterThan(before[0], 20, "The shifted sphere must have a visible left edge")
         for end in [CGVector(dx: 0.99, dy: 0.05), .init(dx: 0.3, dy: 0.9),
                     .init(dx: 0.99, dy: 0.95), .init(dx: 0.3, dy: 0.1)] {
@@ -98,13 +99,14 @@ final class GlobeInteractionUITests: XCTestCase {
     func testFingerCountTransitionsOnlyTranslateDuringTwoFingerMovement() throws {
         let app = launch()
         let globe = globe(in: app)
-        let delta = CGPoint(x: 35, y: -20)
+        // Move down so all three samples stay outside SceneKit's 24-point top fade.
+        let delta = CGPoint(x: 35, y: 20)
         move(globe, by: delta)
         let expected = try silhouetteEdges(of: globe)
         app.buttons["resetGlobe"].tap()
         waitForZoom("100% zoom", globe: globe)
-        let first = CGPoint(x: globe.frame.midX - 30, y: globe.frame.midY + 40)
-        let second = CGPoint(x: globe.frame.midX + 30, y: globe.frame.midY + 40)
+        let first = CGPoint(x: globe.frame.midX - 30, y: projection(of: globe).midY + 40)
+        let second = CGPoint(x: globe.frame.midX + 30, y: projection(of: globe).midY + 40)
         XCTAssertNil(GlobeTestGestures.transitionFirst(first, second: second, translation: delta,
             finalPoint: CGPoint(x: globe.frame.maxX - 8, y: globe.frame.minY + 20)))
         try assertFraming(expected, globe: globe, zoom: "100% zoom")
@@ -115,7 +117,7 @@ final class GlobeInteractionUITests: XCTestCase {
     private func assertFraming(_ expected: [CGFloat], globe: XCUIElement, zoom: String,
                                file: StaticString = #filePath, line: UInt = #line) throws {
         XCTAssertEqual(globe.value as? String, zoom, file: file, line: line)
-        let actualEdges = try silhouetteEdges(of: globe)
+        let actualEdges = try silhouetteEdges(of: globe, leftEdge: zoom == "400% zoom")
         if zip(actualEdges, expected).contains(where: { abs($0 - $1) > 3 }) {
             let attachment = XCTAttachment(screenshot: globe.screenshot())
             attachment.name = "Sphere outline mismatch"
@@ -129,7 +131,7 @@ final class GlobeInteractionUITests: XCTestCase {
     }
 
     @MainActor
-    private func silhouetteEdges(of globe: XCUIElement) throws -> [CGFloat] {
+    private func silhouetteEdges(of globe: XCUIElement, leftEdge: Bool = false) throws -> [CGFloat] {
         let screenshot = globe.screenshot().image
         // Match visual coordinates even when the simulator's display is rotated.
         let image = try XCTUnwrap(UIGraphicsImageRenderer(size: screenshot.size).image { _ in
@@ -141,21 +143,26 @@ final class GlobeInteractionUITests: XCTestCase {
             bytesPerRow: width * 4, space: CGColorSpaceCreateDeviceRGB(),
             bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
         context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
-        let background = Array(pixels[0..<3])
-        func isSphere(x: Int, y: Int) -> Bool {
-            let pixel = (y * width + x) * 4
-            return (0..<3).reduce(0) { $0 + abs(Int(pixels[pixel + $1]) - Int(background[$1])) } > 8
+        // The star field and ocean vary in brightness. Find the fixed sage rim,
+        // using the upper limb at rest and the exposed left limb after a pan.
+        func rim(_ x: Int, _ y: Int) -> Bool {
+            let index = (y * width + x) * 4
+            let red = Int(pixels[index]), green = Int(pixels[index + 1]), blue = Int(pixels[index + 2])
+            return green > red + 20 && green > blue + 12
+                && abs(red - 158) + abs(green - 199) + abs(blue - 166) < 85
         }
-        // Multiple horizontal and vertical chords detect translation even in a clipped close-up.
-        // Exclude the page's 24-point fade, whose opacity varies with land and ocean colors.
-        let inset = Int(ceil(26 * CGFloat(height) / globe.frame.height))
-        return [0.5, 0.25, 0.75].flatMap { fraction -> [CGFloat] in
-            let row = (0..<width).filter { isSphere(x: $0, y: Int(Double(height) * fraction)) }
-            let column = (inset..<(height - inset)).filter { isSphere(x: Int(Double(width) * fraction), y: $0) }
-            return [CGFloat(row.first ?? -1) * globe.frame.width / CGFloat(width),
-                    CGFloat(row.last ?? -1) * globe.frame.width / CGFloat(width),
-                    CGFloat(column.first ?? -1) * globe.frame.height / CGFloat(height),
-                    CGFloat(column.last ?? -1) * globe.frame.height / CGFloat(height)]
+        let frame = globe.frame
+        return try [0.25, 0.5, 0.75].map { fraction in
+            if leftEdge {
+                let row = Int(Double(height) * fraction * 0.65)
+                let x = try XCTUnwrap((0..<width).first { rim($0, row) }, "Missing left globe rim")
+                return CGFloat(x) * frame.width / CGFloat(width)
+            }
+            let column = Int(Double(width) * fraction)
+            // Sample a narrow strip so a subpixel rim still registers on a rotated display.
+            let edge = (0..<height).first { y in (column - 2...column + 2).contains { rim($0, y) } }
+            let y = try XCTUnwrap(edge, "Missing upper globe rim at \(fraction)")
+            return CGFloat(y) * frame.height / CGFloat(height)
         }
     }
 
@@ -166,7 +173,13 @@ final class GlobeInteractionUITests: XCTestCase {
         tap(latitude: 46, longitude: 2, on: globe, centeredAt: (32, -5), zoom: 1)
         expectCountry("France", app: app)
         XCTAssertFalse(app.staticTexts["countryTitle"].exists)
-        // The second coordinate is still relative to Morocco: selecting did not recenter.
+        // Switching to a long label must leave the next geographic tap in place.
+        let originalFrame = globe.frame
+        tap(latitude: 52.5, longitude: -1.9, on: globe, centeredAt: (32, -5), zoom: 1)
+        expectCountry("United Kingdom", app: app)
+        XCTAssertEqual(globe.frame, originalFrame)
+        XCTAssertEqual(app.staticTexts["discoverHeadline"].label, "NORTHERN EUROPE")
+        // The next coordinate is still relative to Morocco: selecting did not recenter.
         tap(latitude: 40, longitude: -4, on: globe, centeredAt: (32, -5), zoom: 1)
         expectCountry("Spain", app: app)
         XCTAssertFalse(app.staticTexts["countryTitle"].exists)
@@ -207,7 +220,7 @@ final class GlobeInteractionUITests: XCTestCase {
         capture("Country hit testing follows two-finger movement", app: app)
         app.buttons["resetGlobe"].tap()
         waitForZoom("100% zoom", globe: globe)
-        globe.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        coordinate(CGPoint(x: globe.frame.midX, y: projection(of: globe).midY), on: globe).tap()
         expectCountry("France", app: app)
         app.buttons["landingCountry"].tap()
         XCTAssertTrue(app.staticTexts["countryTitle"].waitForExistence(timeout: 8))
@@ -224,7 +237,7 @@ final class GlobeInteractionUITests: XCTestCase {
     func testMovingPinchAnchorAndPredictableOneFingerRotation() {
         let app = launch()
         let globe = focusEurope(app)
-        let center = CGPoint(x: globe.frame.midX, y: globe.frame.midY)
+        let center = CGPoint(x: globe.frame.midX, y: projection(of: globe).midY)
         XCTAssertNil(GlobeTestGestures.moveFirst(CGPoint(x: center.x - 30, y: center.y),
             second: CGPoint(x: center.x + 30, y: center.y),
             toFirst: CGPoint(x: center.x - 60, y: center.y),
@@ -243,7 +256,7 @@ final class GlobeInteractionUITests: XCTestCase {
         capture("Moving pinch keeps Switzerland under its centroid", app: app)
         let dragged = CGPoint(x: destination.x - 75, y: destination.y + 20)
         trace(from: destination, to: dragged, duration: 0.8)
-        let factor = 2 * 1.18 / (3 * min(globe.frame.width, globe.frame.height)) * 180 / .pi
+        let factor = 1 / (3 * projectedRadius(of: globe)) * 180 / .pi
         let newCenter = (46 + Double(20 * factor), 2 + Double(75 * factor))
         let offset = CGPoint(x: 45 - (anchor.x - center.x) * 0.5, y: 25 - (anchor.y - center.y) * 0.5)
         tap(latitude: 46.8, longitude: 8.2, on: globe, centeredAt: newCenter, zoom: 3, offset: offset)
@@ -252,7 +265,7 @@ final class GlobeInteractionUITests: XCTestCase {
         capture("Predictable one-finger rotation preserves country hit testing", app: app)
         app.buttons["resetGlobe"].tap()
         waitForZoom("100% zoom", globe: globe)
-        globe.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        coordinate(CGPoint(x: globe.frame.midX, y: projection(of: globe).midY), on: globe).tap()
         expectCountry("Switzerland", app: app)
         XCTAssertTrue(app.buttons["spinButton"].isHittable, "Globe movement must not scroll the containing page")
     }
@@ -268,7 +281,7 @@ final class GlobeInteractionUITests: XCTestCase {
         capture("Planet center outside the viewport", app: app)
         // This French point started at the center. Moving it back remains reversible.
         for _ in 0..<2 { move(globe, by: CGPoint(x: -140, y: -15)) }
-        globe.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        coordinate(CGPoint(x: globe.frame.midX, y: projection(of: globe).midY), on: globe).tap()
         expectCountry("France", app: app)
         app.buttons["resetGlobe"].tap()
         waitForZoom("100% zoom", globe: globe)
@@ -292,6 +305,37 @@ final class GlobeInteractionUITests: XCTestCase {
     }
 
     @MainActor
+    func testSpinFromPannedGlobeLandsOnTappableDestination() {
+        let app = launch(socialFixture: "where-next-ranked")
+        let globe = globe(in: app)
+        zoomIn(globe)
+        move(globe, by: CGPoint(x: 100, y: 70))
+        XCTAssertTrue(app.buttons["resetGlobe"].exists)
+
+        app.buttons["spinButton"].tap()
+        let allow = app.buttons["grantAI"]
+        XCTAssertTrue(allow.waitForExistence(timeout: 6))
+        allow.tap()
+        let reason = app.staticTexts["matchReason"]
+        XCTAssertTrue(reason.waitForExistence(timeout: 12))
+        expectCountry("South Korea", app: app)
+        XCTAssertEqual(globe.value as? String, "100% zoom")
+        XCTAssertFalse(app.buttons["resetGlobe"].exists)
+        capture("Landing after a pan at maximum zoom", app: app)
+
+        // A correct heading alone cannot prove that the camera reached the country.
+        let center = CGPoint(x: globe.frame.midX, y: projection(of: globe).midY)
+        coordinate(center, on: globe).tap()
+        XCTAssertTrue(reason.waitForNonExistence(timeout: 3),
+                      "The globe must accept a selection immediately after landing")
+        expectCountry("South Korea", app: app)
+        XCTAssertTrue(app.buttons["resetGlobe"].exists)
+        XCTAssertFalse(app.staticTexts["countryTitle"].exists)
+        tap(latitude: 36, longitude: 138, on: globe, centeredAt: (37, 127.5), zoom: 1)
+        expectCountry("Japan", app: app)
+    }
+
+    @MainActor
     func testTransparentCornerLeavesPageScrollingAvailable() {
         // Large text keeps the shortened landing page tall enough to scroll.
         let app = launch(largeText: true)
@@ -311,7 +355,7 @@ final class GlobeInteractionUITests: XCTestCase {
         XCTAssertFalse(app.buttons["resetGlobe"].exists)
         capture("Initial globe has no Reset button", app: app)
         Thread.sleep(forTimeInterval: 0.8)
-        let origin = CGPoint(x: globe.frame.midX, y: globe.frame.midY)
+        let origin = CGPoint(x: globe.frame.midX, y: projection(of: globe).midY)
         XCTAssertNil(GlobeTestGestures.trace([NSValue(cgPoint: origin)], duration: 0, hold: 0.15))
         XCTAssertTrue(app.buttons["resetGlobe"].exists)
         capture("Reset appears after the first globe touch", app: app)
@@ -365,7 +409,7 @@ final class GlobeInteractionUITests: XCTestCase {
         zoomIn(globe)
         let offset = CGPoint(x: -75, y: 20)
         move(globe, by: offset)
-        let origin = CGPoint(x: globe.frame.midX, y: globe.frame.midY)
+        let origin = CGPoint(x: globe.frame.midX, y: projection(of: globe).midY)
         // Let synthesized input settle before assertions that intentionally exclude release glide.
         trace(from: origin, to: CGPoint(x: origin.x + 100, y: origin.y), duration: 1.2, hold: 0.5)
         trace(from: origin, to: CGPoint(x: origin.x, y: origin.y - 40), duration: 0.3, hold: 0.5)
@@ -374,7 +418,7 @@ final class GlobeInteractionUITests: XCTestCase {
             return NSValue(cgPoint: CGPoint(x: origin.x + 30 * cos(angle), y: origin.y + 30 * sin(angle)))
         }
         XCTAssertNil(GlobeTestGestures.trace(circle, duration: 1.5, hold: 0.5))
-        let factor = 2 * 1.18 / (4 * min(globe.frame.width, globe.frame.height)) * 180 / .pi
+        let factor = 1 / (4 * projectedRadius(of: globe)) * 180 / .pi
         tap(latitude: 46.8, longitude: 8.2, on: globe,
             centeredAt: (46 - Double(40 * factor), 2 - Double(100 * factor)), zoom: 4, offset: offset)
         expectCountry("Switzerland", app: app)
@@ -388,7 +432,7 @@ final class GlobeInteractionUITests: XCTestCase {
         zoomIn(globe)
         move(globe, by: CGPoint(x: 60, y: 15))
         let reset = app.buttons["resetGlobe"].frame
-        let origin = CGPoint(x: globe.frame.midX, y: globe.frame.midY)
+        let origin = CGPoint(x: globe.frame.midX, y: projection(of: globe).midY)
         let points = (0...60).map { NSValue(cgPoint: CGPoint(x: origin.x + CGFloat($0), y: origin.y)) }
         XCTAssertNil(GlobeTestGestures.reset(at: CGPoint(x: reset.midX, y: reset.midY), thenTrace: points, duration: 1))
         let interrupted = globe.value as? String ?? ""
@@ -411,11 +455,12 @@ final class GlobeInteractionUITests: XCTestCase {
     }
 
     @MainActor
-    private func launch(largeText: Bool = false) -> XCUIApplication {
+    private func launch(largeText: Bool = false, socialFixture: String? = nil) -> XCUIApplication {
         XCUIDevice.shared.orientation = .portrait
         let app = XCUIApplication()
-        app.launchArguments = ["-worldniche-skip-intro", "-worldniche-journal-fixture", "reset",
-                               "-worldniche-reading-fixture", "ready"]
+        app.launchArguments = ["-worldniche-skip-intro", "-worldniche-reading-fixture", "ready",
+                               socialFixture == nil ? "-worldniche-journal-fixture" : "-worldniche-social-fixture",
+                               socialFixture ?? "reset"]
         if largeText {
             app.launchArguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXL"]
         }
@@ -447,7 +492,7 @@ final class GlobeInteractionUITests: XCTestCase {
     private func zoomIn(_ globe: XCUIElement) {
         // XCTest's generic pinch rectangle is off-center on the Duo's sidebar layout.
         // Explicit touch paths keep geographic assertions anchored to the visible center.
-        let center = CGPoint(x: globe.frame.midX, y: globe.frame.midY)
+        let center = CGPoint(x: globe.frame.midX, y: projection(of: globe).midY)
         for _ in 0..<2 {
             XCTAssertNil(GlobeTestGestures.moveFirst(CGPoint(x: center.x - 30, y: center.y),
                 second: CGPoint(x: center.x + 30, y: center.y),
@@ -459,8 +504,8 @@ final class GlobeInteractionUITests: XCTestCase {
 
     @MainActor
     private func move(_ globe: XCUIElement, by delta: CGPoint) {
-        let first = CGPoint(x: globe.frame.midX - 30, y: globe.frame.midY + 40)
-        let second = CGPoint(x: globe.frame.midX + 30, y: globe.frame.midY + 40)
+        let first = CGPoint(x: globe.frame.midX - 30, y: projection(of: globe).midY + 40)
+        let second = CGPoint(x: globe.frame.midX + 30, y: projection(of: globe).midY + 40)
         XCTAssertNil(GlobeTestGestures.moveFirst(first, second: second,
             toFirst: CGPoint(x: first.x + delta.x, y: first.y + delta.y),
             toSecond: CGPoint(x: second.x + delta.x, y: second.y + delta.y), duration: 0.8))
@@ -473,14 +518,32 @@ final class GlobeInteractionUITests: XCTestCase {
                                zoom: zoom, offset: offset), on: globe).tap()
     }
 
+    // XCTest exposes the interactive rectangle. In the stacked layout the
+    // rendered globe continues underneath the actions, beyond that rectangle.
+    @MainActor
+    private func projection(of globe: XCUIElement) -> CGRect {
+        let frame = globe.frame
+        let sideBySide = frame.minX > frame.width / 2
+        let height = sideBySide ? min(frame.width, frame.height)
+            : min(frame.width * 1.35, max(150, 2 * (frame.height - 58)))
+        return CGRect(x: frame.minX, y: sideBySide ? frame.midY - height / 2 : frame.minY,
+                      width: frame.width, height: height)
+    }
+
+    // The Explore camera fits a 2.2-unit vertical span at its initial zoom.
+    @MainActor
+    private func projectedRadius(of globe: XCUIElement) -> CGFloat {
+        projection(of: globe).height / 2.2
+    }
+
     @MainActor
     private func screenPoint(latitude: Double, longitude: Double, on globe: XCUIElement,
                              centeredAt center: (Double, Double), zoom: Double, offset: CGPoint = .zero) -> CGPoint {
         let lat = latitude * .pi / 180, deltaLon = (longitude - center.1) * .pi / 180
         let tilt = center.0 * .pi / 180
-        let radius = min(globe.frame.width, globe.frame.height) / (2 * 1.18) * zoom
+        let radius = projectedRadius(of: globe) * zoom
         return CGPoint(x: globe.frame.midX + cos(lat) * sin(deltaLon) * radius + offset.x,
-            y: globe.frame.midY - (cos(tilt) * sin(lat) - sin(tilt) * cos(lat) * cos(deltaLon)) * radius + offset.y)
+            y: projection(of: globe).midY - (cos(tilt) * sin(lat) - sin(tilt) * cos(lat) * cos(deltaLon)) * radius + offset.y)
     }
 
     @MainActor

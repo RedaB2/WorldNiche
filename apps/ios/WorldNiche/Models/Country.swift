@@ -109,6 +109,11 @@ struct Country: Codable, Identifiable, Hashable, Sendable {
     let population2025: Int?
     let unPopulationLocation: Int?
 
+    var nameInSentence: String {
+        let article = ["AE", "BS", "CD", "CF", "CG", "DO", "GB", "GM", "MH", "MV", "NL", "PH", "SB", "US"]
+        return article.contains(id) ? "the " + name : name
+    }
+
     var overview: String { introduction?.text ?? "A historical overview is unavailable." }
     var overviewSourceName: String { introduction?.sourceName ?? "Country history" }
     var overviewSourceURL: URL { introduction?.sourceURL ?? URL(string: "https://www.un.org/en/about-us/member-states")! }

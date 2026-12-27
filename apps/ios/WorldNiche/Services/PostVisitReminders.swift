@@ -561,8 +561,7 @@ final class PostVisitReminders: NSObject, @preconcurrency CLLocationManagerDeleg
         guard run == epoch, ready, stop.countryID != home,
               let country = CountryRepository.country(id: stop.countryID) else { return }
         let content = UNMutableNotificationContent()
-        let withArticle = ["AE", "BS", "CD", "CF", "CG", "DO", "GB", "GM", "MH", "MV", "NL", "PH", "SB", "US"].contains(country.id)
-        content.title = "Did you visit \(withArticle ? "the " : "")\(country.name)?"
+        content.title = "Did you visit \(country.nameInSentence)?"
         content.body = "Save a memory in your private journal."
         content.sound = .default
         content.threadIdentifier = "worldniche.postvisit"

@@ -55,6 +55,45 @@ struct GlobeChecks {
         viewport.zoom(by: 2, around: .zero, in: .zero)
         expect(viewport.offset == .zero && viewport.zoomPercent == 100, "A transient zero-sized layout is safe")
 
+        // Explore fills the width on a phone. A tap must project through the
+        // same vertical span on the unfolded display and after a moving pinch.
+        for width in [390.0, 760.0] {
+            let canvas = CGSize(width: width, height: 484)
+            let origin = CGPoint(x: width / 2, y: 242)
+            let point = CGPoint(x: origin.x + 110, y: origin.y)
+            var horizon = GlobeViewport(horizon: true)
+            let surface = horizon.surfacePoint(at: point, in: canvas)
+            expect(abs((surface?.x ?? 0) - 0.5) < 0.000001, "Halfway across the projected radius")
+            expect(horizon.surfacePoint(at: .zero, in: canvas) == nil, "Sky remains scrollable")
+            let rotation = GlobeOrientation(latitude: 0, longitude: 0)
+                .dragging(from: origin, to: point, in: canvas, viewport: horizon)
+            expect(abs(rotation.longitude + 0.5) < 0.000001, "Rotation follows the rendered radius")
+            horizon.transform(from: point, to: origin, magnification: 2, in: canvas)
+            expect(horizon.surfacePoint(at: origin, in: canvas) == surface, "Pinch target stays under the fingers")
+        }
+
+        let horizonSize = CGSize(width: 390, height: 528)
+        let horizonCenter = CGPoint(x: 195, y: 264)
+        let hitHeight: CGFloat = 322
+        for zoom in [1.0, 0.01] {
+            for dx in [-100_000.0, 0, 100_000] {
+                var globe = GlobeViewport(horizon: true)
+                globe.zoom(by: zoom, around: horizonCenter, in: horizonSize)
+                expect(globe.zoomPercent == (zoom == 1 ? 100 : 72), "Check normal and minimum zoom")
+                let destination = CGPoint(x: horizonCenter.x + dx, y: 100_000)
+                globe.transform(from: horizonCenter, to: destination, magnification: 1,
+                                in: horizonSize, interactiveHeight: hitHeight)
+                let x: CGFloat = dx == 0 ? 195 : (dx < 0 ? 20 : 370)
+                expect(globe.surfacePoint(at: CGPoint(x: x, y: hitHeight - 20), in: horizonSize) != nil,
+                       "Downward and diagonal drags leave reachable geography above the controls")
+                let narrower = CGSize(width: 320, height: 420)
+                globe.constrain(to: narrower, interactiveHeight: 235)
+                let newX: CGFloat = dx == 0 ? 160 : (dx < 0 ? 20 : 300)
+                expect(globe.surfacePoint(at: CGPoint(x: newX, y: 215), in: narrower) != nil,
+                       "A smaller layout keeps the offscreen globe in reach")
+            }
+        }
+
         let start = CGPoint(x: center.x + 35, y: center.y - 25)
         let finish = CGPoint(x: center.x - 50, y: center.y + 35)
         let initial = GlobeViewport()
@@ -179,31 +218,105 @@ struct GlobeChecks {
                    "Reduce Motion disables release inertia")
         }
 
-        let origin = GlobeOrientation(latitude: 32, longitude: 179)
-        let speed = GlobeOrientation.cruisingSpeed
-        for elapsed in [0.0, 0.03, 0.7, 2.4, 12.75, 18.0] {
-            let cruising = origin.rotated(horizontal: elapsed * speed, vertical: 0)
-            for longitude in [-179.0, -80, 0, 35, 179] {
-                let destination = GlobeOrientation(latitude: -25, longitude: longitude)
-                let duration = 1.8
-                func landing(_ t: Double) -> GlobeOrientation {
-                    cruising.interpolated(to: destination, fraction: t, extraTurn: 2 * .pi, initialTravel: speed * duration)
+        func eastward(_ from: GlobeOrientation, _ to: GlobeOrientation) -> Double {
+            (to.longitude - from.longitude).remainder(dividingBy: 2 * .pi)
+        }
+        func direction(latitude: Double, longitude: Double) -> SIMD3<Float> {
+            let lat = Float(latitude * .pi / 180), lon = Float(longitude * .pi / 180)
+            return SIMD3(cos(lat) * sin(lon), sin(lat), cos(lat) * cos(lon))
+        }
+        let parked = GlobeFlight.Departure(position: .zero, lift: 0)
+        let frame = 1.0 / 60
+        // Nil is an immediate pick. The rest wait for personal picks first.
+        for wait in [nil, 0.0, 0.03, 0.7, 2.4, 18.0] as [Double?] {
+            for departure in [parked, .entering] {
+                for (latitude, longitude) in [(-25.0, -179.0), (65, -80), (0, 0), (47, 35), (32, 179)] {
+                    let origin = GlobeOrientation(latitude: 32, longitude: 179)
+                    let destination = GlobeOrientation(latitude: latitude, longitude: longitude)
+                    var flight = GlobeFlight(from: origin, departure: departure)
+                    let begun = wait ?? 0
+                    let before = (flight.orientation(at: begun), flight.speed(at: begun), flight.planePosition(at: begun),
+                                  flight.lift(at: begun))
+                    flight.land(on: destination, at: begun)
+                    let end = flight.duration!
+                    let after = flight.orientation(at: begun)
+                    expect(abs(eastward(before.0, after)) < 0.000001 && abs(before.0.latitude - after.latitude) < 0.000001,
+                           "A landing starts from the orientation already on screen")
+                    expect(abs(before.1 - flight.speed(at: begun)) < 0.000001, "A landing starts at the speed of the ongoing spin")
+                    expect(simd_distance(before.2, flight.planePosition(at: begun)) < 0.000001
+                               && abs(before.3 - flight.lift(at: begun)) < 0.000001, "A landing does not move the plane")
+                    expect(end - begun <= GlobeFlight.longestLanding + 0.000001 && end - begun >= 2.3, "The landing has time to slow down")
+
+                    var previous = begun, peak = 0.0, peakTime = begun, slowing = true
+                    while previous < end {
+                        let next = min(end, previous + frame)
+                        let turned = eastward(flight.orientation(at: previous), flight.orientation(at: next))
+                        expect(turned > -0.0000001 && turned < 0.1, "The globe always turns the same way, without a leap")
+                        expect(abs(flight.speed(at: next) - flight.speed(at: previous)) < 0.35, "Speed changes gradually")
+                        let climb = flight.orientation(at: next).latitude - flight.orientation(at: previous).latitude
+                        expect(abs(climb) < 0.05, "Latitude changes gradually")
+                        expect(simd_distance(flight.planePosition(at: next), flight.planePosition(at: previous)) < 0.06,
+                               "The plane never jumps")
+                        let speed = flight.speed(at: next)
+                        if speed > peak { peak = speed; peakTime = next }
+                        previous = next
+                    }
+                    var time = peakTime
+                    while time + frame < end {
+                        if flight.speed(at: time + frame) > flight.speed(at: time) + 0.000001 { slowing = false }
+                        time += frame
+                    }
+                    expect(slowing && peakTime - begun <= (end - begun) * 0.4, "Most of the landing is one long deceleration")
+                    expect(flight.speed(at: end - 0.25) < 0.25 && abs(flight.speed(at: end)) < 0.000001, "It eases to a stop")
+                    let rest = flight.orientation(at: end)
+                    expect(rest.latitude == destination.latitude && rest.longitude == destination.longitude
+                               && flight.isComplete(at: end), "The spin lands precisely on the selected country")
+                    let touchdown = flight.groundPoint(at: end)
+                    expect(flight.planePosition(at: end) == .zero && flight.lift(at: end) == 0
+                               && simd_distance(touchdown, direction(latitude: latitude, longitude: longitude)) < 0.00001,
+                           "The plane lands on the destination marker")
+                    let trail = flight.trail(at: end)
+                    expect(trail == flight.trail(at: end + 30) && trail[0] == touchdown, "The finished route stays still")
+                    expect(zip(trail, trail.dropFirst()).allSatisfy { simd_distance($0, $1) < 0.12 }, "The route has no gaps")
                 }
-                let step = 0.00001
-                let distance = (cruising.longitude - landing(step).longitude).remainder(dividingBy: 2 * .pi)
-                expect(abs(distance / (step * duration) - speed) < 0.001,
-                       "The first landing frame carries the speed of the ongoing spin")
-                var previous = cruising
-                for frame in 1...108 {
-                    let next = landing(Double(frame) / 108)
-                    expect((previous.longitude - next.longitude).remainder(dividingBy: 2 * .pi) > 0,
-                           "A result arriving at any longitude keeps turning in the same direction")
-                    previous = next
-                }
-                expect(abs(simd_dot(previous.quaternion.vector, destination.quaternion.vector)) > 0.99999,
-                       "The spin lands precisely on the selected country")
             }
         }
+        // Flying again from a parked plane continues its route from the same place.
+        let home = GlobeOrientation(latitude: 32, longitude: -5)
+        var longFlight = GlobeFlight(from: home)
+        expect(!longFlight.isOnFinalApproach(at: 2), "Cruising cannot give away a destination")
+        longFlight.land(on: GlobeOrientation(latitude: 24, longitude: 90), at: 0)
+        let flightDuration = longFlight.duration!
+        expect(!longFlight.isOnFinalApproach(at: flightDuration / 4) && longFlight.isOnFinalApproach(at: flightDuration / 2),
+               "The marker waits until the last pass around the globe")
+        let arrival = GlobeFlight.approach(to: home)
+        let settled = arrival.duration!
+        expect(arrival.isComplete(at: settled) && arrival.lift(at: settled) == 0
+                   && simd_distance(arrival.groundPoint(at: settled), direction(latitude: 32, longitude: -5)) < 0.00001,
+               "The first plane parks on the country already shown")
+        for latitude in stride(from: -60.0, through: 66, by: 6) {
+            let country = GlobeOrientation(latitude: latitude, longitude: 40)
+            let approach = GlobeFlight.approach(to: country)
+            let route = GlobeFlight.visible(approach.trail(at: approach.duration!).map(country.quaternion.act))
+            expect(route.count > 20 && route.first!.x.magnitude < 0.0001 && route.last!.x < -0.5
+                       && zip(route, route.dropFirst()).allSatisfy { $1.x <= $0.x + 0.0001 },
+                   "The first route runs from the left to the marker at every latitude in the catalog")
+        }
+        let again = GlobeFlight(from: home, departure: .init(position: .zero, lift: arrival.lift(at: settled),
+                                                             trail: arrival.trail(at: settled)))
+        expect(simd_distance(again.groundPoint(at: 0), arrival.groundPoint(at: settled)) < 0.00001
+                   && again.trail(at: 0).count == arrival.trail(at: settled).count, "Takeoff keeps the plane and route in place")
+        expect(again.trail(at: 30).count < 200, "A long wait keeps only the recent route")
+
+        // Drawing and touch use one projection at any framing.
+        var moved = GlobeViewport(horizon: true)
+        moved.transform(from: center, to: CGPoint(x: center.x + 40, y: center.y - 25), magnification: 1.7, in: size)
+        let touched = CGPoint(x: center.x + 30, y: center.y + 12)
+        let back = moved.screenPoint(of: moved.surfacePoint(at: touched, in: size)!, in: size)
+        expect(hypot(back.x - touched.x, back.y - touched.y) < 0.001, "The plane is drawn where its place on the globe is")
+        let nearby = home.interpolated(to: GlobeOrientation(latitude: 10, longitude: 170), fraction: 1)
+        expect(abs(nearby.longitude - 170 * .pi / 180) < 0.000001 && abs(nearby.latitude - 10 * .pi / 180) < 0.000001,
+               "A reset still ends centered on its country")
 
         var orientation = GlobeOrientation(latitude: 32, longitude: -5)
         for step in 0..<2_000 {

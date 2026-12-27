@@ -27,6 +27,13 @@ struct QuizAttempt: Codable, Sendable {
     let correct: Bool
 }
 
+/// A completed ticket can stay open across the next UTC question change.
+struct QuizResult {
+    let question: QuizQuestion
+    let attempt: QuizAttempt
+    let streak: Int
+}
+
 struct QuizRank: Decodable, Identifiable, Sendable {
     let id: UUID
     let name: String
@@ -83,6 +90,11 @@ final class DailyQuizStore {
     var day: String { QuizClock.key(now) }
     var today: QuizAttempt? { attempts[day] }
     var streak: Int { QuizClock.streak(days: Set(attempts.keys), on: now) }
+
+    var result: QuizResult? {
+        guard let question, let today, question.day == today.day else { return nil }
+        return QuizResult(question: question, attempt: today, streak: streak)
+    }
 
     init(defaults: UserDefaults, clock: @escaping () -> Date = Date.init) {
         self.clock = clock

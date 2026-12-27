@@ -12,6 +12,7 @@ struct RootView: View {
     @State private var tour = WelcomeTour()
     @State private var intro: IntroProgress.Presentation?
     @State private var notificationQuiz = false
+    @State private var quizRequest: UUID?
     @State private var quizAfterEditing = false
     @State private var openPage = OpenCountryPage()
     private let notifications = QuizNotifications.shared
@@ -41,7 +42,9 @@ struct RootView: View {
                 })
             case .finished:
                 TabView(selection: $selectedTab) {
-                    Tab("Explore", systemImage: "globe.europe.africa", value: RootTab.discover) { ExploreView(showQuiz: $notificationQuiz) }
+                    Tab("Explore", systemImage: "globe.europe.africa", value: RootTab.discover) {
+                        ExploreView(showQuiz: $notificationQuiz, quizRequest: quizRequest)
+                    }
                     Tab("Journal", systemImage: "book.closed", value: RootTab.journal) { privateJournal { TravelJournalView { selectedTab = .passport } } }
                     Tab("Passport", systemImage: "person.text.rectangle", value: RootTab.passport) { privateJournal { PassportView() } }
                     Tab("Profile", systemImage: "person.crop.circle", value: RootTab.profile) { ProfileView() }
@@ -113,7 +116,12 @@ struct RootView: View {
             guard request != nil, social.activeOwner == owner else { return }
             passportEventPending = false
             notifications.openQuiz = nil
-            guard !notificationQuiz else { return }
+            if notificationQuiz {
+                // A fresh reminder can replace an open result from yesterday.
+                social.quiz.tick()
+                quizRequest = request
+                return
+            }
             // Keep the current editor and its draft intact. Offer the quiz when the user returns.
             if hasOpenEditor || intro == .introduction || social.presentsInvitation || offersTrips {
                 quizAfterEditing = true
@@ -231,7 +239,9 @@ struct ExploreView: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(SocialStore.self) private var social
+    @ScaledMetric(relativeTo: .largeTitle) private var countrySize: CGFloat = 51
     @Binding var showQuiz: Bool
+    let quizRequest: UUID?
     @State private var showStreak = false
     @State private var nextCountry: Country?
     @State private var completedQuizDay: String?
@@ -278,8 +288,6 @@ struct ExploreView: View {
 
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
 
-    private var usesColumns: Bool { (verticalSizeClass == .compact || horizontalSizeClass == .regular) && !dynamicTypeSize.isAccessibilitySize }
-
     var body: some View {
         let canOffer = detail == nil && !showQuiz && !showStreak && !showAbout && !suggestions && library == nil
         let quizOffer = canOffer && completedQuizDay == social.quiz.day && QuizNotifications.shared.canSuggest(social)
@@ -288,39 +296,42 @@ struct ExploreView: View {
             GeometryReader { geometry in
                 ScrollViewReader { scroll in
                     ScrollView {
-                        sections {
-                            masthead
-                            heading.padding(.top, 12)
-                            searchControls.id(TourStop.search).tourTarget(.search).padding(.top, 16)
-                            quickActions.padding(.top, 6)
-                            if quizOffer {
-                                QuizReminderOffer()
-                            } else if visitOffer && !dynamicTypeSize.isAccessibilitySize {
-                                PostVisitOffer(inExplore: true)
+                        let compact = geometry.size.height < 520
+                        let usesColumns = (verticalSizeClass == .compact || horizontalSizeClass == .regular)
+                            && geometry.size.width >= geometry.size.height && !dynamicTypeSize.isAccessibilitySize
+                        let layout = usesColumns ? AnyLayout(HStackLayout(spacing: 0)) : AnyLayout(VStackLayout(spacing: 0))
+                        layout {
+                            VStack(spacing: 0) {
+                                masthead
+                                if usesColumns { Spacer(minLength: 8) }
+                                heading(usesColumns: usesColumns).padding(.top, usesColumns ? 0 : (geometry.size.height >= 655 ? 24 : 10))
+                                if quizOffer {
+                                    QuizReminderOffer()
+                                } else if visitOffer {
+                                    PostVisitOffer(inExplore: true)
+                                }
+                                if usesColumns {
+                                    Spacer(minLength: 8)
+                                    ticket
+                                }
                             }
-
-                            HStack(spacing: 6) {
-                                Image(systemName: "hand.draw").accessibilityHidden(true)
-                                Text("Drag to turn. Pinch to zoom. Pan with two fingers.")
-                                    .accessibilityIdentifier("discoverGuidance")
+                            .padding(.horizontal, 20)
+                            .frame(maxWidth: usesColumns ? .infinity : 640)
+                            .padding(.top, compact ? 4 : 6)
+                            .frame(maxWidth: .infinity)
+                            .fixedSize(horizontal: false, vertical: !usesColumns)
+                            VStack(spacing: 0) {
+                                globe(usesColumns: usesColumns)
+                                    .frame(minHeight: compact ? 145 : 190, idealHeight: 285)
+                                    .layoutPriority(-1)
+                                spinControls.id(TourStop.spin).padding(.horizontal, 16)
+                                if !usesColumns { ticket.frame(maxWidth: 465).padding(.top, 21).padding(.horizontal, 20) }
                             }
-                            .scaledFont(size: 12)
-                            .multilineTextAlignment(.center)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .foregroundStyle(Palette.muted)
-                            .padding(.top, 6)
-                        } destination: {
-                            globe(preferredHeight: max(200, min(geometry.size.width - 30, usesColumns ? 400 : 355)))
-                                .layoutPriority(-1)
-                                .padding(.horizontal, usesColumns ? 0 : -26)
-                                .padding(.top, 2)
-
-                            spinControls.id(TourStop.spin).padding(.bottom, usesColumns ? 8 : 24)
-                            if visitOffer && dynamicTypeSize.isAccessibilitySize { PostVisitOffer(inExplore: true) }
+                            .frame(maxWidth: .infinity)
                         }
+                        .padding(.bottom, compact ? 4 : 14)
                         .frame(idealHeight: dynamicTypeSize.isAccessibilitySize ? nil : geometry.size.height)
-                        .padding(.horizontal, 26)
-                        .frame(maxWidth: usesColumns ? .infinity : 620)
+                        .frame(maxWidth: usesColumns ? 1080 : .infinity)
                         .frame(maxWidth: .infinity)
                     }
                     .scrollBounceBehavior(.basedOnSize, axes: .vertical)
@@ -332,27 +343,27 @@ struct ExploreView: View {
                     }
                 }
             }
-            .background(Palette.paper)
+            .background(CrossingSky())
+            .toolbarColorScheme(.dark, for: .navigationBar, .tabBar)
             .toolbar(.hidden, for: .navigationBar)
             .sheet(item: $detail) { CountryDetailView(country: $0) }
             .onChange(of: showQuiz, initial: true) { _, open in
-                if open { Telemetry.shared.record(.quizOpened) }
+                if open && social.quiz.today == nil { Telemetry.shared.record(.quizOpened) }
             }
             .sheet(isPresented: $showQuiz, onDismiss: {
-                if let country = nextCountry { clearMatch(); selected = country; detail = country; nextCountry = nil }
-                // The answer first takes you to its country. Offer a reminder
-                // inline on return, without interrupting that transition.
+                if let country = nextCountry { focus(country); detail = country; nextCountry = nil }
+                // If the player chose to explore, show the reminder on return.
                 completedQuizDay = social.quiz.today?.day
             }) {
                 DailyQuizView { country in nextCountry = country; showQuiz = false }
                     .id(social.quiz.owner)
-                    .id(social.quiz.day)
+                    .id(quizRequest)
             }
             .sheet(isPresented: $showStreak) { QuizStreakView() }
             .onChange(of: social.quiz.owner) { completedQuizDay = nil }
             .sheet(isPresented: $showAbout) { AboutView() }
             .sheet(item: $library) { initial in
-                DiscoveryLibrary(initial: initial) { clearMatch(); selected = $0 }
+                DiscoveryLibrary(initial: initial) { focus($0) }
                     .id(social.travel.owner)
             }
             .sheet(isPresented: $suggestions) {
@@ -366,22 +377,21 @@ struct ExploreView: View {
                 suggestions = false
                 personalRequest = nil
                 deck = DiscoveryDeck()
-                clearMatch()
-                selected = CountryRepository.country(id: "MA") ?? CountryRepository.countries[0]
+                focus(CountryRepository.country(id: "MA") ?? CountryRepository.countries[0])
             }
             .onChange(of: social.whereNextAIEnabled) { _, enabled in
-                if !enabled && personalMatch { clearMatch(); deck = DiscoveryDeck() }
+                if !enabled && personalMatch { withdrawMatch(); deck = DiscoveryDeck() }
             }
             .onChange(of: social.travel.rankedCountryIDs) {
                 if social.whereNextAIEnabled {
                     deck = DiscoveryDeck()
                     // An in-flight spin can wait for the updated shortlist.
-                    if spinPhase != .waiting { clearMatch() }
+                    if spinPhase != .waiting { withdrawMatch() }
                 }
             }
             .onChange(of: social.travel.visits) {
                 if let match, preferences != nil, lastOption || social.travel.visits.contains(where: { $0.countryId == match.id }) {
-                    clearMatch()
+                    withdrawMatch()
                 }
             }
             .task(id: reviewOwner) {
@@ -423,56 +433,90 @@ struct ExploreView: View {
         }
     }
 
-    private func sections<Heading: View, Destination: View>(
-        @ViewBuilder heading: () -> Heading, @ViewBuilder destination: () -> Destination
-    ) -> some View {
-        let layout = usesColumns ? AnyLayout(HStackLayout(spacing: 24)) : AnyLayout(VStackLayout(spacing: 0))
-        return layout {
-            VStack(spacing: 0, content: heading)
-                .frame(maxWidth: .infinity)
-                .fixedSize(horizontal: false, vertical: true)
-            VStack(spacing: 0, content: destination)
-                .frame(maxWidth: .infinity)
-        }
+    private func focus(_ country: Country) {
+        clearMatch()
+        selected = country
+        hasTouchedGlobe = false
+        globeResetToken += 1
     }
 
-    @ViewBuilder private var heading: some View {
-        if let match, !isSpinning {
-            VStack(spacing: 5) {
-                Text(match.country.name)
-                    .scaledFont(size: 30, design: .serif)
-                    .tracking(-0.6)
-                    .accessibilityAddTraits(.isHeader)
-                Text(match.reason)
-                    .scaledFont(size: 16)
-                    .accessibilityIdentifier("matchReason")
-                if let cost = match.cost, preferences?.budget != nil {
-                    Text(cost).font(.footnote).foregroundStyle(Palette.muted)
+    private var coordinates: String {
+        String(format: "%.1f° %@ · %.1f° %@", abs(selected.latitude), selected.latitude < 0 ? "S" : "N",
+               abs(selected.longitude), selected.longitude < 0 ? "W" : "E")
+    }
+
+    private func heading(usesColumns: Bool) -> some View {
+        // Keep the projection stationary when a tap swaps in a longer name.
+        // Two lines of smaller type share the same space as one large title.
+        let size = usesColumns ? countrySize * 0.8 : countrySize
+        let accessible = dynamicTypeSize.isAccessibilitySize
+        return VStack(spacing: 4) {
+            Text(isSpinning ? "IN FLIGHT" : selected.region.uppercased())
+                .scaledFont(size: 11, weight: .semibold, design: .monospaced).tracking(2.7)
+                .foregroundStyle(Crossing.gold)
+                .lineLimit(accessible ? 2 : 1).minimumScaleFactor(0.65)
+                .accessibilityIdentifier("discoverHeadline")
+            Button.haptic {
+                Telemetry.shared.record(.globeCardTapped)
+                detail = selected
+            } label: {
+                HStack(spacing: 9) {
+                    Text(isSpinning ? "En route" : selected.name)
+                        .font(.system(size: size, design: .serif))
+                        .tracking(-1.6)
+                        .lineLimit(selected.name.contains(" ") ? 2 : 1)
+                        .minimumScaleFactor(0.38)
+                        .foregroundStyle(Crossing.cream)
+                        .contentTransition(.opacity)
+                    if !isSpinning {
+                        Image(systemName: "chevron.right")
+                            .font(.system(size: 15, weight: .semibold)).foregroundStyle(Crossing.gold)
+                    }
+                }
+                .frame(maxWidth: .infinity)
+                .frame(height: max(44, size * 1.23))
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .disabled(isSpinning)
+            .accessibilityLabel(isSpinning ? "En route" : selected.name)
+            .accessibilityAddTraits(.isHeader)
+            .accessibilityIdentifier("landingCountry")
+            .accessibilityHint("Opens discoveries from \(selected.name).")
+            ZStack(alignment: .top) {
+                // Lay the pick out before it is revealed. The globe then keeps
+                // one size from the start of the flight through the landing.
+                if let match {
+                    VStack(spacing: 2) {
+                        Text(match.reason)
+                            .scaledFont(size: 15)
+                            .accessibilityIdentifier("matchReason")
+                        if let cost = match.cost, preferences?.budget != nil {
+                            Text(cost).font(.footnote)
+                        }
+                    }
+                    .opacity(isSpinning ? 0 : 1)
+                    .accessibilityHidden(isSpinning)
+                }
+                if match == nil || isSpinning {
+                    Text(isSpinning ? "· · ·" : coordinates)
+                        .scaledFont(size: 12, design: .monospaced).tracking(0.9)
+                        .accessibilityIdentifier("discoverGuidance")
                 }
             }
-            .multilineTextAlignment(.center)
-            .fixedSize(horizontal: false, vertical: true)
-            .foregroundStyle(Palette.pine)
-            .frame(maxWidth: .infinity, minHeight: 80)
-            .transition(.opacity)
-        } else {
-            Text("The world is full\nof little wonders.")
-                .scaledFont(size: 34, weight: .regular, design: .serif)
-                .fixedSize(horizontal: false, vertical: true)
-                .tracking(-1.5)
-                .lineSpacing(-2)
-                .multilineTextAlignment(.center)
-                .foregroundStyle(Palette.pine)
-                .accessibilityAddTraits(.isHeader)
-                .accessibilityIdentifier("discoverHeadline")
-                .frame(maxWidth: .infinity)
+            .frame(minHeight: accessible || usesColumns ? nil : 36, alignment: .top)
         }
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.3), value: isSpinning)
+        .multilineTextAlignment(.center)
+        .fixedSize(horizontal: false, vertical: true)
+        .foregroundStyle(Crossing.muted)
+        .padding(.bottom, accessible || usesColumns ? 6 : 0)
     }
 
     private var spinControls: some View {
         VStack(spacing: 6) {
             HStack(spacing: 10) {
-                if match != nil && !isSpinning { reaction(like: false) }
+                if match != nil && !isSpinning && !dynamicTypeSize.isAccessibilitySize { reaction(like: false) }
                 Button {
                     if lastOption && !isSpinning { suggestions = true }
                     else if social.shouldOfferPersonalPicks {
@@ -480,15 +524,19 @@ struct ExploreView: View {
                     } else { spin() }
                 } label: {
                     HStack(spacing: 10) {
-                        Image(systemName: isSpinning ? "globe.europe.africa" : (lastOption ? "safari" : "shuffle"))
-                            .accessibilityHidden(true)
+                        if !dynamicTypeSize.isAccessibilitySize {
+                            Image(systemName: isSpinning ? "globe.europe.africa" : (lastOption ? "safari" : "shuffle"))
+                                .accessibilityHidden(true)
+                        }
                         Text(isSpinning ? "Spinning…" : (lastOption ? "Edit style" : (match == nil ? "Where next?" : "Spin again")))
                             .scaledFont(size: 17, weight: .semibold)
                     }
-                    .padding(.horizontal, 12)
-                    .frame(maxWidth: .infinity, minHeight: 57)
-                    .foregroundStyle(isSpinning ? Color.primary : .white)
-                    .background(isSpinning ? Color(uiColor: .systemGray4) : Palette.forest, in: Capsule())
+                    .padding(.horizontal, 17).padding(.vertical, 9)
+                    .frame(maxWidth: .infinity, minHeight: 54)
+                    .foregroundStyle(Crossing.ink)
+                    .background(Crossing.gold, in: Capsule())
+                    .overlay(Capsule().strokeBorder(.white.opacity(0.36)))
+                    .shadow(color: .black.opacity(0.2), radius: 6, y: 3)
                 }
                 .buttonStyle(.plain)
                 .fixedSize(horizontal: false, vertical: true)
@@ -496,18 +544,31 @@ struct ExploreView: View {
                 .accessibilityIdentifier("spinButton")
                 .tourTarget(.spin)
                 .sensoryFeedback(.impact(weight: .light), trigger: spinToken)
-                if match != nil && !isSpinning { reaction(like: true) }
+                if match != nil && !isSpinning && !dynamicTypeSize.isAccessibilitySize { reaction(like: true) }
+                styleButton
             }
-            if let match, !isSpinning, let settings = preferences,
-               !settings.interests.isEmpty, SuggestionCompanion.available {
-                StoryPicker(country: match.country, settings: settings).id(match.id)
+            .frame(maxWidth: dynamicTypeSize.isAccessibilitySize ? .infinity : (match != nil && !isSpinning ? 365 : 254))
+            Group {
+                if dynamicTypeSize.isAccessibilitySize, match != nil {
+                    HStack(spacing: 20) {
+                        reaction(like: false)
+                        reaction(like: true)
+                    }
+                }
+                if let match, let settings = preferences,
+                   !settings.interests.isEmpty, SuggestionCompanion.available {
+                    StoryPicker(country: match.country, settings: settings).id(match.id).foregroundStyle(Crossing.cream)
+                }
             }
+            .opacity(isSpinning ? 0 : 1)
+            .disabled(isSpinning)
+            .accessibilityHidden(isSpinning)
         }
         .task(id: spinDelay) {
             guard let delay = spinDelay else { return }
             if delay > .zero { try? await Task.sleep(for: delay) }
             guard !Task.isCancelled else { return }
-            if spinPhase == .waiting { drawPick() }
+            if spinPhase == .waiting { withAnimation(reduceMotion ? nil : .smooth(duration: 0.45)) { drawPick() } }
             else { finishSpin() }
         }
         .onDisappear { cancelPendingSpin() }
@@ -525,7 +586,7 @@ struct ExploreView: View {
         switch spinPhase {
         case .idle: nil
         case .waiting: social.isGeneratingWhereNext ? .seconds(18) : .zero
-        case .landing: .seconds(2)
+        case .landing: .seconds(GlobeFlight.longestLanding + 3)
         }
     }
 
@@ -540,11 +601,12 @@ struct ExploreView: View {
             else { personalRequest = PersonalRequest(action: like ? .like : .pass, workspace: social.travel.workspaceID) }
         } label: {
             Image(systemName: like ? (liked ? "heart.fill" : "heart") : "hand.thumbsdown")
-                .font(.title3)
-                .foregroundStyle(liked ? Palette.clay : Palette.pine)
-                .frame(width: 48, height: 48)
+                .font(.system(size: 20))
+                .foregroundStyle(liked ? Crossing.gold : Crossing.cream)
+                .frame(width: 46, height: 46).background(Crossing.glass, in: Circle())
+                .overlay(Circle().strokeBorder(Crossing.muted.opacity(0.45)))
         }
-        .buttonStyle(.glass).buttonBorderShape(.circle)
+        .buttonStyle(.plain)
         .accessibilityLabel(like ? (liked ? "Undo like" : "More like this") : "Pass and spin again")
         .accessibilityIdentifier(like ? "likePick" : "passPick")
     }
@@ -564,11 +626,15 @@ struct ExploreView: View {
     // one caused by a ranking change, can supply the next pick but never opens it.
     private func spin() {
         guard !isSpinning else { return }
-        if social.isGeneratingWhereNext {
-            clearMatch()
-            spinPhase = .waiting
-        } else {
-            drawPick()
+        // Anything making room for the flight moves with it.
+        withAnimation(reduceMotion ? nil : .smooth(duration: 0.45)) {
+            if social.isGeneratingWhereNext {
+                clearMatch()
+                spinPhase = .waiting
+                hasTouchedGlobe = false
+            } else {
+                drawPick()
+            }
         }
     }
 
@@ -587,6 +653,7 @@ struct ExploreView: View {
         match = pick
         spinPhase = .landing
         selected = pick.country
+        hasTouchedGlobe = false
         spinToken += 1
     }
 
@@ -597,108 +664,78 @@ struct ExploreView: View {
         spinPhase = .idle
     }
 
+    /// Drop a pick that no longer applies. A plane already on its way still
+    /// lands before the country is named.
+    private func withdrawMatch() {
+        let phase = spinPhase
+        clearMatch()
+        if phase == .landing { spinPhase = .landing }
+    }
+
     private func finishSpin() {
-        guard spinPhase == .landing, let match else { return }
+        guard spinPhase == .landing else { return }
         withAnimation(reduceMotion ? nil : .snappy(duration: 0.28)) { spinPhase = .idle }
-        AccessibilityNotification.Announcement("\(match.country.name). \(match.reason)").post()
-    }
-
-    private var searchControls: some View {
-        HStack(spacing: 10) {
-            Button.haptic {
-                Telemetry.shared.record(.atlasOpened)
-                library = .all
-            } label: {
-                HStack(spacing: 10) {
-                    Image(systemName: "magnifyingglass")
-                    Text("Country or capital")
-                    Spacer(minLength: 0)
-                }
-                .font(.body)
-                .foregroundStyle(Palette.pine)
-                .padding(.horizontal, 18).frame(minHeight: 48)
-                .background(Palette.card, in: Capsule())
-                .overlay(Capsule().stroke(Palette.line))
-                .contentShape(Capsule())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Search countries or capitals")
-            .accessibilityIdentifier("countrySearch")
-            Button.haptic { library = .saved } label: {
-                Image(systemName: "bookmark").frame(width: 44, height: 44)
-            }
-            .buttonStyle(.glass).buttonBorderShape(.circle)
-            .accessibilityLabel("Saved countries, notes and discoveries")
-            .accessibilityIdentifier("openSaved")
-        }
-    }
-
-    private var quickActions: some View {
-        let layout = dynamicTypeSize.isAccessibilitySize
-            ? AnyLayout(VStackLayout(spacing: 4)) : AnyLayout(HStackLayout(spacing: 12))
-        return layout {
-            if social.quiz.today == nil {
-                Button.haptic {
-                    Telemetry.shared.record(.quizRequested)
-                    showQuiz = true
-                } label: {
-                    Label("Daily quiz", systemImage: "questionmark.circle")
-                        .frame(minHeight: 44)
-                }
-                .accessibilityIdentifier("dailyQuiz")
-                if !dynamicTypeSize.isAccessibilitySize { Divider().frame(height: 16) }
-            }
-            Button.haptic { suggestions = true } label: {
-                let persona = preferences?.persona
-                Label(persona?.title ?? "Travel style", systemImage: persona?.symbol ?? "safari")
-                    .frame(minHeight: 44)
-            }
-            .accessibilityIdentifier("suggestionPreferences")
-            .accessibilityHint("Edit your travel style and private recommendations.")
-        }
-        .buttonStyle(.plain).foregroundStyle(Palette.pine)
-        .scaledFont(size: 15, weight: .semibold)
+        AccessibilityNotification.Announcement(match.map { "\($0.country.name). \($0.reason)" } ?? selected.name).post()
     }
 
     private var masthead: some View {
-        ZStack {
-            Image("AppLogo")
-                .renderingMode(.template)
-                .resizable().scaledToFit()
-                .frame(width: 52, height: 52)
-                .accessibilityLabel("WorldNiche")
-            HStack {
-                Button.haptic {
-                    Telemetry.shared.record(.streakOpened)
-                    showStreak = true
-                } label: {
-                    Label("\(social.quiz.streak)", systemImage: "flame.fill")
-                        .font(.headline.monospacedDigit()).foregroundStyle(Palette.clay)
-                        .padding(.horizontal, 10).frame(minHeight: 44)
+        HStack(spacing: 8) {
+            Button.haptic { showAbout = true } label: {
+                HStack(spacing: 5) {
+                    Image("AppLogo")
+                        .renderingMode(.template)
+                        .resizable().scaledToFit().frame(width: 42, height: 42)
+                    Text("WorldNiche")
+                        .font(.system(size: 22, weight: .semibold, design: .serif))
+                        .tracking(-0.7).lineLimit(1).minimumScaleFactor(0.68)
                 }
-                .buttonStyle(.glass)
-                .accessibilityLabel("\(social.quiz.streak)-day streak")
-                .accessibilityIdentifier("quizStreak")
-                Spacer()
-                Button.haptic { showAbout = true } label: {
-                    Image(systemName: "info")
-                        .scaledFont(size: 14, weight: .medium)
-                        .frame(width: 38, height: 38)
-                }
-                .buttonStyle(.glass)
-                .buttonBorderShape(.circle)
-                .accessibilityLabel("About WorldNiche")
+                .frame(minHeight: 44).foregroundStyle(Crossing.gold)
             }
+            .accessibilityLabel("About WorldNiche")
+            Spacer(minLength: 0)
+            Button.haptic {
+                Telemetry.shared.record(.atlasOpened)
+                library = .all
+            } label: { CrossingControl(icon: "magnifyingglass") }
+            .accessibilityLabel("Search countries or capitals")
+            .accessibilityIdentifier("countrySearch")
+            .id(TourStop.search)
+            .tourTarget(.search)
+            Button.haptic { library = .saved } label: { CrossingControl(icon: "bookmark") }
+                .accessibilityLabel("Saved countries, notes and discoveries")
+                .accessibilityIdentifier("openSaved")
         }
-        .foregroundStyle(Palette.pine)
-        .padding(.top, 12)
+        .buttonStyle(.plain)
     }
 
-    private func globe(preferredHeight: CGFloat) -> some View {
-        ZStack(alignment: .bottom) {
+    private var ticket: some View {
+        QuizTicket(quiz: social.quiz) {
+            if social.quiz.today == nil { Telemetry.shared.record(.quizRequested) }
+            showQuiz = true
+        } streak: {
+            Telemetry.shared.record(.streakOpened)
+            showStreak = true
+        }
+    }
+
+    private var styleButton: some View {
+        Button.haptic { suggestions = true } label: {
+            CrossingControl(icon: "slider.horizontal.3", size: 52)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(preferences?.persona?.title ?? "Travel style")
+        .accessibilityIdentifier("suggestionPreferences")
+        .accessibilityHint("Edit your travel style and private recommendations.")
+    }
+
+    private func globe(usesColumns: Bool) -> some View {
+        GeometryReader { proxy in
+            let height = usesColumns ? min(proxy.size.width, proxy.size.height)
+                : min(proxy.size.width * 1.35, max(150, 2 * (proxy.size.height - 58)))
             WorldGlobeView(countries: CountryRepository.countries, selectedCountry: selected,
                            spinToken: spinToken, resetToken: globeResetToken,
                            awaitingPick: spinPhase == .waiting && !reduceMotion,
+                           interactiveHeight: min(proxy.size.height, height * 0.82),
                            onInteraction: { hasTouchedGlobe = true },
                            onSpinFinished: finishSpin) { country in
                 clearMatch()
@@ -708,53 +745,29 @@ struct ExploreView: View {
             .allowsHitTesting(!isSpinning)
             .accessibilityLabel("Interactive world globe")
             .accessibilityIdentifier("interactiveGlobe")
-            .frame(minHeight: 160, idealHeight: preferredHeight, maxHeight: preferredHeight)
-
-            Button.haptic {
-                Telemetry.shared.record(.globeCardTapped)
-                detail = selected
-            } label: {
-                HStack(spacing: 12) {
-                    Text(selected.flag).scaledFont(size: 26)
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text(selected.name).scaledFont(size: 16, weight: .semibold, design: .serif)
-                        Text(match == nil ? selected.region.uppercased() : "EXPLORE  ↗")
-                            .scaledFont(size: 11, weight: .medium, design: .monospaced).tracking(1.5)
-                    }
-                }
-                .foregroundStyle(Palette.pine)
-                .padding(.horizontal, 18).padding(.vertical, 12)
-                .glassEffect(.regular, in: Capsule())
-                .contentShape(Capsule())
-            }
-            .buttonStyle(.plain)
-            .opacity(isSpinning ? 0 : 1)
-            .allowsHitTesting(!isSpinning)
-            .accessibilityHidden(isSpinning)
-            .accessibilityIdentifier("landingCountry")
-            .accessibilityHint("Opens discoveries from \(selected.name).")
-            .padding(.bottom, 13)
+            .shadow(color: Crossing.muted.opacity(0.19), radius: 13, y: -4)
+            .frame(height: height)
+            .mask(LinearGradient(stops: [.init(color: .black, location: 0.51), .init(color: .clear, location: 0.87)],
+                                 startPoint: .top, endPoint: .bottom))
+            .frame(width: proxy.size.width, height: proxy.size.height,
+                   alignment: usesColumns ? .center : .top)
+            .contentShape(Rectangle())
         }
         .overlay(alignment: .topTrailing) {
             if hasTouchedGlobe && !isSpinning {
                 Button.haptic {
                     hasTouchedGlobe = false
                     globeResetToken += 1
-                } label: {
-                    Image(systemName: "arrow.counterclockwise")
-                        .font(.system(size: 14, weight: .medium))
-                        .frame(width: 44, height: 44)
-                }
-                .buttonStyle(.glass)
-                .buttonBorderShape(.circle)
-                .foregroundStyle(Palette.pine)
+                } label: { CrossingControl(icon: "arrow.counterclockwise") }
+                .buttonStyle(.plain)
                 .accessibilityLabel("Reset globe view")
                 .accessibilityHint("Zooms out and centers \(selected.name).")
                 .accessibilityIdentifier("resetGlobe")
-                .padding(.trailing, 24).padding(.top, 18)
+                .padding(.trailing, 20).padding(.top, 8)
             }
         }
     }
+
 }
 
 /// The country page open over the Journal strings, so a link can close it.

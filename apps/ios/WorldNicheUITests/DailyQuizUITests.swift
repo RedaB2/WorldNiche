@@ -43,6 +43,10 @@ final class QuizReminderUITests: XCTestCase {
         XCTAssertFalse(permission.exists)
         quiz.tap()
         app.buttons["quizChoice-AT"].tap()
+        XCTAssertTrue(app.buttons["quizExploreCountry"].waitForExistence(timeout: 10))
+        XCTAssertFalse(offer.exists)
+        XCTAssertFalse(permission.exists)
+        app.buttons["quizExploreCountry"].tap()
         XCTAssertTrue(app.staticTexts["countryTitle"].waitForExistence(timeout: 12))
         XCTAssertFalse(offer.exists)
         XCTAssertFalse(permission.exists)
@@ -172,12 +176,24 @@ final class DailyQuizUITests: XCTestCase {
         XCTAssertEqual(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'quizChoice-'")).count, 4)
         try await holdForRecording()
         app.buttons["quizChoice-AT"].tap()
+        let explore = app.buttons["quizExploreCountry"]
+        XCTAssertTrue(explore.wait(for: \.isHittable, toEqual: true, timeout: 10))
+        XCTAssertTrue(explore.label.contains("Austria"))
+        XCTAssertTrue(app.buttons["quizBackToExplore"].isHittable)
+        XCTAssertFalse(app.buttons["quizChoice-AT"].exists)
+        XCTAssertEqual(app.staticTexts["quizResultTitle"].label, "Correct. You got it!")
+        // Wait beyond the previous automatic hand-off to the country sheet.
+        XCTAssertFalse(app.staticTexts["countryTitle"].waitForExistence(timeout: 3))
+        XCTAssertTrue(explore.isHittable)
+        try await holdForRecording()
+        explore.tap()
         let title = app.staticTexts["countryTitle"]
         XCTAssertTrue(title.waitForExistence(timeout: 12))
         XCTAssertEqual(title.label, "Austria")
         try await holdForRecording()
         app.buttons["Close"].tap()
         XCTAssertFalse(play.exists)
+        XCTAssertTrue(app.buttons["landingCountry"].label.contains("Austria"))
         try await holdForRecording()
         let streak = app.buttons["quizStreak"]
         XCTAssertEqual(streak.label, "2-day streak")
@@ -200,10 +216,57 @@ final class DailyQuizUITests: XCTestCase {
         app.launch()
         app.buttons["dailyQuiz"].tap()
         app.buttons["quizChoice-HU"].tap()
+        let back = app.buttons["quizBackToExplore"]
+        XCTAssertTrue(back.wait(for: \.isHittable, toEqual: true, timeout: 10))
+        XCTAssertTrue(app.buttons["quizExploreCountry"].label.contains("Austria"))
+        XCTAssertEqual(app.staticTexts["quizExplanation"].label, "Vienna is the capital of Austria. Your guess was Hungary.")
+        XCTAssertFalse(app.buttons["quizChoice-HU"].exists)
+        back.tap()
+        XCTAssertTrue(app.buttons["quizStreak"].waitForExistence(timeout: 6))
+        XCTAssertFalse(app.staticTexts["countryTitle"].exists)
+        XCTAssertTrue(app.buttons["landingCountry"].label.contains("Morocco"))
+        XCTAssertEqual(app.buttons["quizStreak"].label, "2-day streak")
+        XCTAssertFalse(app.buttons["dailyQuiz"].exists)
+
+        // Opening the completed ticket must show the answer without another guess.
+        app.buttons["quizResult"].tap()
+        let explore = app.buttons["quizExploreCountry"]
+        XCTAssertTrue(explore.wait(for: \.isHittable, toEqual: true, timeout: 6))
+        XCTAssertFalse(app.buttons["quizChoice-AT"].exists)
+        XCTAssertTrue(app.staticTexts["quizExplanation"].label.contains("Your guess was Hungary."))
+        explore.tap()
         XCTAssertTrue(app.staticTexts["countryTitle"].waitForExistence(timeout: 12))
         XCTAssertEqual(app.staticTexts["countryTitle"].label, "Austria")
         app.buttons["Close"].tap()
         XCTAssertEqual(app.buttons["quizStreak"].label, "2-day streak")
-        XCTAssertFalse(app.buttons["dailyQuiz"].exists)
+    }
+
+    @MainActor
+    func testQuizTicketAndResultWithLargeText() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-worldniche-skip-intro", "-worldniche-social-fixture", "quiz",
+                               "-worldniche-reading-fixture", "unavailable",
+                               "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXL"]
+        app.launch()
+        let ticket = app.buttons["dailyQuiz"]
+        XCTAssertTrue(ticket.waitForExistence(timeout: 12))
+        if !ticket.isHittable {
+            // Drag from the heading, outside the globe's pan recognizer.
+            app.buttons["landingCountry"].swipeUp()
+        }
+        XCTAssertTrue(ticket.isHittable)
+        ticket.tap()
+        let answer = app.buttons["quizChoice-AT"]
+        XCTAssertTrue(answer.waitForExistence(timeout: 6))
+        for _ in 0..<4 where !answer.isHittable { app.swipeUp() }
+        XCTAssertTrue(answer.isHittable)
+        answer.tap()
+        let back = app.buttons["quizBackToExplore"]
+        XCTAssertTrue(back.waitForExistence(timeout: 8))
+        for _ in 0..<4 where !back.isHittable { app.swipeUp() }
+        XCTAssertTrue(back.isHittable)
+        back.tap()
+        XCTAssertTrue(app.buttons["quizResult"].waitForExistence(timeout: 6))
+        XCTAssertEqual(app.buttons["quizStreak"].label, "2-day streak")
     }
 }
